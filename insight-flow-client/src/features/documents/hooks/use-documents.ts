@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import { isAxiosError } from "axios"
 import { toast } from "sonner"
 
@@ -41,10 +42,19 @@ export function useDocument(documentId: string | null | undefined) {
 }
 
 export function useUploadDocument() {
-  return useAppMutation<Document, Error, File>(({ queryClient }) => ({
+  const [progress, setProgress] = useState(0)
+
+  const mutation = useAppMutation<Document, Error, File>(({ queryClient }) => ({
     mutationKey: [...documentKeys.all, "upload"],
-    mutationFn: uploadDocument,
+    mutationFn: (file) =>
+      uploadDocument(file, {
+        onProgress: setProgress,
+      }),
+    onMutate: () => {
+      setProgress(0)
+    },
     onSuccess: (document) => {
+      setProgress(100)
       void queryClient.invalidateQueries({ queryKey: documentKeys.list() })
       if (document.profile) {
         toast.success(
@@ -57,7 +67,12 @@ export function useUploadDocument() {
     onError: (error) => {
       toast.error(apiErrorMessage(error, "Could not upload document"))
     },
+    onSettled: () => {
+      setProgress(0)
+    },
   }))
+
+  return { ...mutation, progress }
 }
 
 export function useProfileDocument() {

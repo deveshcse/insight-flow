@@ -11,11 +11,27 @@ export async function getDocument(documentId: string) {
   return data
 }
 
-export async function uploadDocument(file: File) {
+export type UploadDocumentOptions = {
+  onProgress?: (progress: number) => void
+}
+
+export async function uploadDocument(
+  file: File,
+  options?: UploadDocumentOptions
+) {
   const formData = new FormData()
   formData.append("file", file)
 
-  const { data } = await apiClient.post<Document>("/documents", formData)
+  const { data } = await apiClient.post<Document>("/documents", formData, {
+    onUploadProgress: (event) => {
+      if (!event.total) return
+      const percent = Math.min(
+        100,
+        Math.round((event.loaded * 100) / event.total)
+      )
+      options?.onProgress?.(percent)
+    },
+  })
   return data
 }
 
