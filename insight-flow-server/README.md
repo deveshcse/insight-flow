@@ -1,22 +1,20 @@
 # InsightFlow Server
 
-Python FastAPI backend for InsightFlow AI (uv + PostgreSQL/Neon).
+Python FastAPI backend for InsightFlow AI (uv + Supabase PostgreSQL/Storage).
+
+Auth is implemented in this API (access + refresh tokens). Supabase Auth is not used.
 
 ## Requirements
 
 - Python **3.13** (managed by uv)
 - [uv](https://docs.astral.sh/uv/)
-- Neon PostgreSQL connection string in the repo-root `.env`
+- Repo-root `.env` with `DATABASE_URL`, `JWT_SECRET`, and (later) Resend + Storage keys
 
 ## Setup
-
-From this directory:
 
 ```bash
 uv sync
 ```
-
-Ensure repo-root `.env` has `DATABASE_URL` set (see `../.env.example`).
 
 ## Run
 

@@ -163,7 +163,9 @@ The frontend will provide:
 | SQLAlchemy | MySQL/PostgreSQL connectivity |
 | SQLGlot | SQL parsing and validation |
 | PyMuPDF / pdfplumber | PDF processing |
-| SQLite | Initial persistence and checkpoint storage |
+| Supabase | PostgreSQL persistence and private object storage (Auth not used) |
+| Custom FastAPI auth | Register/login/refresh/logout + access/refresh tokens |
+| Resend | Password reset emails |
 
 The backend will handle agent execution, data processing, database connectivity, memory, and analytical workflows.
 
@@ -556,7 +558,7 @@ The system should understand that "it" refers to total revenue.
 
 Use LangGraph checkpointers to persist workflow state and conversation context.
 
-For the initial implementation, use SQLite-backed checkpoint storage.
+For the initial implementation, prefer PostgreSQL-backed checkpoint storage on the same Supabase database when practical. A local fallback may be used only during early development if needed.
 
 Each conversation should have a unique thread ID.
 
@@ -594,7 +596,7 @@ This allows the application to build on earlier analysis without repeating every
 
 | Memory type | Storage | Lifetime |
 |---|---|---|
-| Short-term | LangGraph checkpointer / SQLite | Conversation or thread |
+| Short-term | LangGraph checkpointer / PostgreSQL (Supabase) | Conversation or thread |
 | Long-term user preferences | Persistent memory tables | Across conversations |
 | Analytical memory | Database records | Across conversations and analyses |
 
@@ -699,8 +701,10 @@ For the MVP:
 - Avoid trusting client-provided MIME types.
 - Restrict supported file types.
 - Handle malformed and oversized documents.
-- Store uploads outside publicly accessible directories.
-- Clean up temporary files.
+- Store uploads in **private Supabase Storage** under user-scoped paths.
+- Enforce document ownership in Postgres before any download, signed URL, or processing step.
+- Clean up temporary local processing files.
+- Never expose the Supabase service role key to the frontend.
 
 ## 8.4 Database Connection Security
 
@@ -811,89 +815,55 @@ Allow configuration of:
 # 10. Suggested Project Structure
 
 ```text
-insightflow-ai/
+insight-flow/
 │
-├── frontend/
+├── insight-flow-client/          # Next.js
 │   ├── app/
-│   │   ├── dashboard/
-│   │   ├── data-sources/
-│   │   ├── analyst/
-│   │   ├── reports/
-│   │   ├── memory/
-│   │   └── settings/
+│   │   ├── (auth)/
+│   │   ├── (protected)/
+│   │   │   ├── dashboard/
+│   │   │   ├── data-sources/
+│   │   │   ├── analyst/
+│   │   │   ├── reports/
+│   │   │   ├── memory/
+│   │   │   └── settings/
+│   │   └── ...
 │   │
 │   ├── components/
-│   │   ├── analyst/
-│   │   ├── agents/
-│   │   ├── charts/
-│   │   ├── data-sources/
-│   │   ├── reports/
-│   │   └── ui/
-│   │
 │   ├── lib/
+│   │   └── supabase/
 │   ├── hooks/
 │   ├── types/
 │   └── package.json
 │
-├── backend/
+├── insight-flow-server/          # FastAPI (uv + Python 3.13)
 │   ├── app/
 │   │   ├── main.py
-│   │   │
 │   │   ├── api/
 │   │   │   ├── routes/
 │   │   │   └── agui/
-│   │   │
 │   │   ├── agents/
-│   │   │   ├── supervisor.py
-│   │   │   ├── planner.py
-│   │   │   ├── discovery.py
-│   │   │   ├── sql_analyst.py
-│   │   │   ├── data_analyst.py
-│   │   │   ├── critic.py
-│   │   │   ├── visualization.py
-│   │   │   └── reporter.py
-│   │   │
 │   │   ├── workflows/
-│   │   │   ├── graph.py
-│   │   │   ├── state.py
-│   │   │   └── nodes.py
-│   │   │
 │   │   ├── connectors/
-│   │   │   ├── base.py
-│   │   │   ├── csv_connector.py
-│   │   │   ├── excel_connector.py
-│   │   │   ├── pdf_connector.py
-│   │   │   ├── mysql_connector.py
-│   │   │   └── postgres_connector.py
-│   │   │
 │   │   ├── tools/
-│   │   │   ├── sql_executor.py
-│   │   │   ├── data_profiler.py
-│   │   │   ├── data_analyzer.py
-│   │   │   └── chart_generator.py
-│   │   │
 │   │   ├── memory/
-│   │   │   ├── checkpointer.py
-│   │   │   ├── long_term.py
-│   │   │   └── analytical_memory.py
-│   │   │
-│   │   ├── services/
-│   │   │   ├── model_provider.py
-│   │   │   ├── ingestion.py
-│   │   │   └── report_service.py
-│   │   │
+│   │   ├── services/             # includes Supabase Storage client
 │   │   ├── models/
 │   │   ├── schemas/
-│   │   └── core/
-│   │
-│   └── requirements.txt
+│   │   ├── db/
+│   │   └── core/                 # config, JWT/password security
+│   ├── pyproject.toml
+│   └── uv.lock
 │
-├── docker-compose.yml
 ├── .env.example
+├── project-plan.md
+├── project-auth-plan.md
 └── README.md
 ```
 
 This structure is a starting point. Avoid creating unnecessary abstractions before the core workflow is working.
+
+Authentication, database, and file storage decisions are defined in `project-auth-plan.md` (custom FastAPI auth + Supabase Postgres/Storage + Resend).
 
 ---
 
@@ -903,29 +873,34 @@ The project has a strict one-week timeline. The priority is to build a working e
 
 ## Day 1 — Foundation and Architecture
 
-**Goal:** Establish the frontend, backend, and AI infrastructure.
+**Goal:** Establish the frontend, backend, custom auth, Supabase Postgres/Storage wiring, and AI infrastructure.
 
 Tasks:
 
 - Create Next.js frontend.
-- Create FastAPI backend.
+- Create FastAPI backend (uv).
 - Configure Tailwind and Shadcn UI.
-- Set up Python environment.
+- Configure env vars for Postgres, JWT, Resend, and Supabase Storage.
+- Implement FastAPI auth routes: register, login, refresh, logout, `/auth/me`.
+- Issue access + refresh tokens; implement `get_current_user`.
+- Build Next.js auth UI that calls FastAPI only.
 - Install LangGraph and required model integrations.
 - Implement model provider abstraction.
-- Configure environment variables.
-- Create basic application layout.
+- Create basic application layout and protected route shell.
 - Define shared workflow state.
 
-**Expected result:** Frontend and backend running, with a basic model interaction working.
+**Expected result:** Frontend and backend running, custom auth tokens working, with a basic model interaction working.
 
 ## Day 2 — File Upload and Data Processing
 
-**Goal:** Support CSV, Excel, and PDF ingestion.
+**Goal:** Password reset + CSV/Excel/PDF ingestion via private Supabase Storage.
 
 Tasks:
 
-- Implement file upload APIs.
+- Implement forgot/reset password with Resend.
+- Implement authenticated file upload APIs.
+- Store objects in private Supabase Storage under user-scoped paths.
+- Persist document metadata with `user_id` ownership.
 - Add file validation.
 - Implement CSV processing.
 - Implement Excel processing.
@@ -1214,17 +1189,17 @@ The initial deployment can use separate frontend and backend hosting.
 |---|---|---|
 | Frontend | Vercel | Next.js deployment |
 | Backend | Free-tier container hosting | Verify Python/FastAPI support and runtime limits |
-| Initial persistence | SQLite | Suitable for a small demonstration |
-| Alternative persistence | PostgreSQL | Useful if persistent hosted storage is available |
+| Database / Storage | Supabase | Postgres + private object storage (Auth not used) |
+| Auth / email | FastAPI + Resend | Access/refresh tokens; password reset email |
 | AI inference | Hosted free-tier provider | Subject to quotas and model availability |
 
 Deployment constraints:
 
 - Free hosting plans may suspend services.
 - Some providers do not support long-running background tasks.
-- Persistent SQLite storage may not be available on ephemeral hosting.
 - Streaming connections need appropriate proxy and timeout configuration.
 - External database connections may be restricted by hosting providers.
+- Keep Supabase service role keys server-only.
 
 For the portfolio MVP, deployment should prioritize a reliable demo path over supporting every hosting configuration.
 
@@ -1249,9 +1224,12 @@ The following decisions define the initial project direction.
 | Charts | Recharts | Frontend visualization |
 | Short-term memory | LangGraph checkpointer | Thread-based conversation continuity |
 | Long-term memory | Persistent application storage | Retain useful user preferences |
-| Initial database | SQLite | Low setup complexity |
+| Database | Supabase PostgreSQL | Single shared hosted database |
+| Authentication | Custom FastAPI auth | Access + refresh tokens; Next.js calls API only |
+| Email | Resend | Password reset |
+| File storage | Supabase Storage | Private user-scoped uploads via server |
 | AI inference | Hosted free-tier providers | Avoid local hardware dependency |
-| Security | Read-only execution | Protect connected databases |
+| Security | Read-only execution + ownership checks | Protect connected DBs and user data |
 
 ---
 
@@ -1341,6 +1319,9 @@ Use these official resources during implementation. Package versions and integra
 | CopilotKit | https://docs.copilotkit.ai/ |
 | LangGraph | https://docs.langchain.com/oss/python/langgraph/overview |
 | FastAPI | https://fastapi.tiangolo.com/ |
+| Supabase Storage | https://supabase.com/docs/guides/storage |
+| Supabase Database | https://supabase.com/docs/guides/database |
+| Resend | https://resend.com/docs |
 | DuckDB | https://duckdb.org/docs/ |
 | Pandas | https://pandas.pydata.org/docs/ |
 | SQLAlchemy | https://docs.sqlalchemy.org/ |
@@ -1361,6 +1342,8 @@ The architecture will combine:
 - Python tools for deterministic data processing.
 - DuckDB for uploaded structured files.
 - SQLAlchemy for external database connectivity.
+- Custom FastAPI auth (access + refresh tokens) with Resend for password reset.
+- Supabase for PostgreSQL and private document storage.
 - Persistent memory for conversational and analytical context.
 - Configurable hosted AI providers to avoid depending on paid API credits.
 
