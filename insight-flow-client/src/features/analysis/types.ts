@@ -4,6 +4,18 @@ export type AgentStep = {
   detail: string
 }
 
+export type ChartType = "bar" | "line" | "area" | "pie" | "table"
+
+export type ChartSpec = {
+  type: ChartType
+  title?: string | null
+  x_key?: string | null
+  y_keys?: string[]
+  name_key?: string | null
+  value_key?: string | null
+  data: Record<string, unknown>[]
+}
+
 export type AskResponse = {
   conversation_id: string
   thread_id: string
@@ -13,6 +25,7 @@ export type AskResponse = {
   plan_steps: string[]
   explorer_code: string | null
   query_result: Record<string, unknown> | null
+  charts: ChartSpec[]
   steps: AgentStep[]
   error: string | null
 }
@@ -48,6 +61,7 @@ export type ChatMessage = {
   id: string
   role: "user" | "assistant" | "system"
   content: string
+  charts?: ChartSpec[]
 }
 
 export type LiveStep = {

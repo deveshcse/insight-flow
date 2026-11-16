@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from ag_ui.core import (
+    CustomEvent,
     RunErrorEvent,
     RunFinishedEvent,
     RunFinishedSuccessOutcome,
@@ -250,7 +251,14 @@ async def stream_agui_run(
         await producer
 
         answer = (final_state.get("answer") or "").strip() or "No answer was produced."
+        charts = final_state.get("charts") or []
         message_id = str(uuid4())
+
+        if charts:
+            yield encode(
+                CustomEvent(name="charts", value={"charts": charts})
+            )
+
         yield encode(
             TextMessageStartEvent(message_id=message_id, role="assistant")
         )
@@ -265,6 +273,7 @@ async def stream_agui_run(
             "plan_steps": final_state.get("plan_steps") or [],
             "explorer_code": final_state.get("explorer_code") or None,
             "query_result": final_state.get("query_result") or None,
+            "charts": charts,
             "steps": final_state.get("steps") or [],
             "error": final_state.get("error") or None,
             "document_id": str(doc.id),
@@ -296,6 +305,7 @@ async def stream_agui_run(
                     "created": created_new,
                     "plan_steps": meta["plan_steps"],
                     "explorer_code": meta["explorer_code"],
+                    "charts": charts,
                     "steps": meta["steps"],
                     "error": meta["error"],
                 },

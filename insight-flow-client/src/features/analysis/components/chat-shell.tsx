@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { PromptComposer } from "@/components/prompt-composer"
+import { AssistantMessage } from "@/features/analysis/components/assistant-message"
 import { useAguiRun } from "@/features/analysis/hooks/use-agui-run"
 import { useConversation } from "@/features/analysis/hooks/use-conversations"
+import { chartsFromMeta } from "@/features/analysis/lib/chart-spec"
 import type { ChatMessage } from "@/features/analysis/types"
 import type { Document } from "@/features/documents/types"
 
@@ -27,6 +29,7 @@ export function ChatShell({
     isRunning,
     liveMessages,
     liveSteps,
+    liveCharts,
     streamingText,
     error,
     resetLive,
@@ -44,11 +47,12 @@ export function ChatShell({
         id: m.id,
         role: m.role as "user" | "assistant",
         content: m.content,
+        charts:
+          m.role === "assistant" ? chartsFromMeta(m.meta) : undefined,
       }))
   }, [conversation?.messages])
 
   const messages = useMemo(() => {
-    // When streaming on an existing thread, append live turn after history.
     if (!conversationId) return liveMessages
     if (liveMessages.length === 0) return historyMessages
     return [...historyMessages, ...liveMessages]
@@ -56,7 +60,7 @@ export function ChatShell({
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" })
-  }, [messages, streamingText, liveSteps])
+  }, [messages, streamingText, liveSteps, liveCharts])
 
   useEffect(() => {
     if (error) toast.error(error)
@@ -75,7 +79,6 @@ export function ChatShell({
       if (!conversationId || result.created) {
         router.push(`/app/c/${result.conversationId}`)
       } else {
-        // History refetch now includes this turn; drop the live buffer.
         resetLive()
       }
     } catch (err) {
@@ -101,21 +104,29 @@ export function ChatShell({
           <div className="flex h-full items-center justify-center px-4">
             <p className="max-w-md text-center text-sm text-muted-foreground">
               Attach a CSV and ask a question. Discovery, planning, and the CSV
-              Explorer will stream here over AG-UI.
+              Explorer prepare data on the backend; charts render here.
             </p>
           </div>
         ) : (
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-1">
-            {messages.map((message) => (
-              <div key={message.id} className="space-y-1">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                  {message.role === "user" ? "You" : "InsightFlow"}
-                </p>
-                <p className="whitespace-pre-wrap text-sm leading-6">
-                  {message.content}
-                </p>
-              </div>
-            ))}
+            {messages.map((message) =>
+              message.role === "assistant" ? (
+                <AssistantMessage
+                  key={message.id}
+                  content={message.content}
+                  charts={message.charts}
+                />
+              ) : (
+                <div key={message.id} className="space-y-1">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                    You
+                  </p>
+                  <p className="whitespace-pre-wrap text-sm leading-6">
+                    {message.content}
+                  </p>
+                </div>
+              )
+            )}
 
             {liveSteps.length > 0 ? (
               <div className="space-y-2 rounded-lg border border-border/70 px-3 py-2">
@@ -138,15 +149,11 @@ export function ChatShell({
             ) : null}
 
             {streamingText ? (
-              <div className="space-y-1">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                  InsightFlow
-                </p>
-                <p className="whitespace-pre-wrap text-sm leading-6">
-                  {streamingText}
-                  <span className="ml-0.5 inline-block h-4 w-1 animate-pulse bg-foreground/70 align-middle" />
-                </p>
-              </div>
+              <AssistantMessage
+                content={streamingText}
+                charts={liveCharts}
+                streaming
+              />
             ) : null}
             <div ref={bottomRef} />
           </div>

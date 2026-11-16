@@ -7,8 +7,9 @@ import { v4 as uuidv4 } from "uuid"
 
 import { env } from "@/config/env"
 import { analysisKeys } from "@/features/analysis/api/query-keys"
+import { parseCharts } from "@/features/analysis/lib/chart-spec"
 import { useAuthStore } from "@/features/auth/store"
-import type { ChatMessage, LiveStep } from "@/features/analysis/types"
+import type { ChartSpec, ChatMessage, LiveStep } from "@/features/analysis/types"
 
 type RunArgs = {
   question: string
@@ -19,6 +20,7 @@ type RunArgs = {
 type RunResult = {
   conversationId: string
   created: boolean
+  charts: ChartSpec[]
 }
 
 export function useAguiRun() {
@@ -26,18 +28,22 @@ export function useAguiRun() {
   const [isRunning, setIsRunning] = useState(false)
   const [liveMessages, setLiveMessages] = useState<ChatMessage[]>([])
   const [liveSteps, setLiveSteps] = useState<LiveStep[]>([])
+  const [liveCharts, setLiveCharts] = useState<ChartSpec[]>([])
   const [streamingText, setStreamingText] = useState("")
   const [error, setError] = useState<string | null>(null)
   const agentRef = useRef<HttpAgent | null>(null)
   const assistantIdRef = useRef<string | null>(null)
+  const chartsRef = useRef<ChartSpec[]>([])
   const resultRef = useRef<RunResult | null>(null)
 
   const resetLive = useCallback(() => {
     setLiveMessages([])
     setLiveSteps([])
+    setLiveCharts([])
     setStreamingText("")
     setError(null)
     assistantIdRef.current = null
+    chartsRef.current = []
     resultRef.current = null
   }, [])
 
@@ -55,11 +61,14 @@ export function useAguiRun() {
       setIsRunning(true)
       setError(null)
       setLiveSteps([])
+      setLiveCharts([])
       setStreamingText("")
       assistantIdRef.current = null
+      chartsRef.current = []
       resultRef.current = {
         conversationId: conversationId || "",
         created: !conversationId,
+        charts: [],
       }
 
       const userMessage: ChatMessage = {
@@ -118,6 +127,17 @@ export function useAguiRun() {
                 )
               )
             },
+            onCustomEvent: ({ event }) => {
+              if (event.name !== "charts") return
+              const value = event.value as { charts?: unknown } | unknown
+              const charts = parseCharts(
+                value && typeof value === "object" && "charts" in (value as object)
+                  ? (value as { charts: unknown }).charts
+                  : value
+              )
+              chartsRef.current = charts
+              setLiveCharts(charts)
+            },
             onTextMessageStartEvent: ({ event }) => {
               assistantIdRef.current = event.messageId
               setStreamingText("")
@@ -129,7 +149,12 @@ export function useAguiRun() {
               const id = event.messageId || assistantIdRef.current || uuidv4()
               setLiveMessages((prev) => [
                 ...prev,
-                { id, role: "assistant", content: textMessageBuffer },
+                {
+                  id,
+                  role: "assistant",
+                  content: textMessageBuffer,
+                  charts: chartsRef.current,
+                },
               ])
               setStreamingText("")
             },
@@ -138,6 +163,22 @@ export function useAguiRun() {
               const nested = (params.result || {}) as {
                 conversation_id?: string
                 created?: boolean
+                charts?: unknown
+              }
+              const charts = parseCharts(nested.charts)
+              if (charts.length) {
+                chartsRef.current = charts
+                setLiveCharts(charts)
+                setLiveMessages((prev) => {
+                  const next = [...prev]
+                  for (let i = next.length - 1; i >= 0; i -= 1) {
+                    if (next[i].role === "assistant") {
+                      next[i] = { ...next[i], charts }
+                      break
+                    }
+                  }
+                  return next
+                })
               }
               resultRef.current = {
                 conversationId:
@@ -148,6 +189,7 @@ export function useAguiRun() {
                   typeof nested.created === "boolean"
                     ? nested.created
                     : Boolean(resultRef.current?.created),
+                charts: chartsRef.current,
               }
             },
             onRunErrorEvent: ({ event }) => {
@@ -162,14 +204,18 @@ export function useAguiRun() {
         const nested = (runResult.result || {}) as {
           conversation_id?: string
           created?: boolean
+          charts?: unknown
         }
-        if (nested.conversation_id) {
+        if (nested.conversation_id || nested.charts) {
+          const charts = parseCharts(nested.charts)
           resultRef.current = {
-            conversationId: nested.conversation_id,
+            conversationId:
+              nested.conversation_id || resultRef.current?.conversationId || "",
             created:
               typeof nested.created === "boolean"
                 ? nested.created
                 : Boolean(resultRef.current?.created),
+            charts: charts.length ? charts : chartsRef.current,
           }
         }
 
@@ -205,6 +251,7 @@ export function useAguiRun() {
     isRunning,
     liveMessages,
     liveSteps,
+    liveCharts,
     streamingText,
     error,
     setLiveMessages,

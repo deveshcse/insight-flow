@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -27,15 +27,49 @@ class PandasAnalysis(BaseModel):
     code: str = Field(
         description=(
             "Python code that analyzes the DataFrame `df` using pandas (`pd`). "
-            "Assign the final answer payload to a variable named `result`. "
-            "Do not import modules or use file/network APIs."
+            "Assign the final tabular answer payload to a variable named `result`. "
+            "Do not import modules, plot, or use file/network APIs."
         )
     )
     rationale: str = Field(description="Brief reason for this analysis")
 
 
+class ChartSpec(BaseModel):
+    type: Literal["bar", "line", "area", "pie", "table"] = Field(
+        description="Chart type for the frontend renderer"
+    )
+    title: str | None = Field(default=None, description="Optional chart title")
+    x_key: str | None = Field(
+        default=None, description="Category / x-axis field name in data rows"
+    )
+    y_keys: list[str] = Field(
+        default_factory=list,
+        description="Numeric series keys for bar/line/area charts",
+    )
+    name_key: str | None = Field(
+        default=None, description="Label field for pie charts (defaults to x_key)"
+    )
+    value_key: str | None = Field(
+        default=None, description="Value field for pie charts"
+    )
+    data: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Row objects the frontend will plot (max ~50 rows)",
+    )
+
+
 class FinalAnswer(BaseModel):
-    answer: str = Field(description="Clear natural-language answer for the user")
+    answer: str = Field(
+        description="Clear natural-language answer; do not describe ASCII charts"
+    )
+    charts: list[ChartSpec] = Field(
+        default_factory=list,
+        description=(
+            "Zero or more chart specs derived from the analysis result. "
+            "Include charts when the user asks for graphs/visuals or when "
+            "the result is naturally visual (comparisons, trends, breakdowns)."
+        ),
+    )
 
 
 def _append_step(
@@ -82,6 +116,9 @@ def planner_node(state: CsvQAState) -> dict[str, Any]:
                     "You are the Planner for InsightFlow. "
                     "Given a CSV schema and a user question, produce a short "
                     "ordered analytical plan for pandas DataFrame analysis. "
+                    "If the user wants charts/graphs, plan to compute tabular "
+                    "aggregations suitable for frontend charting — never plan "
+                    "matplotlib/seaborn plots. "
                     "Do not invent columns that are not in the schema."
                 )
             ),
@@ -124,9 +161,12 @@ def csv_explorer_node(state: CsvQAState, *, df: pd.DataFrame) -> dict[str, Any]:
                         "You are the CSV Explorer for InsightFlow. "
                         "Write short pandas code that analyzes DataFrame `df`. "
                         "You may use `pd` (pandas). Assign the final value to `result`. "
-                        "No imports, no file or network access, no dunder attributes. "
-                        "Prefer groupby/agg/value_counts/describe/filters as needed. "
-                        "Use only columns from the provided schema."
+                        "CRITICAL: Never plot. Do not call .plot, .hist, matplotlib, "
+                        "seaborn, or any visualization API. "
+                        "Return clean tabular data (DataFrame/Series/dict/list) that "
+                        "the frontend can chart. Prefer groupby/agg/value_counts/"
+                        "describe/filters. Use only columns from the provided schema. "
+                        "No imports, no file or network access, no dunder attributes."
                     )
                 ),
                 HumanMessage(
@@ -171,6 +211,23 @@ def csv_explorer_node(state: CsvQAState, *, df: pd.DataFrame) -> dict[str, Any]:
         }
 
 
+def _normalize_charts(charts: list[ChartSpec]) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for chart in charts:
+        payload = chart.model_dump()
+        rows = payload.get("data") or []
+        if not isinstance(rows, list):
+            continue
+        payload["data"] = rows[:50]
+        if payload["type"] == "pie":
+            if not payload.get("name_key"):
+                payload["name_key"] = payload.get("x_key")
+            if not payload.get("value_key") and payload.get("y_keys"):
+                payload["value_key"] = payload["y_keys"][0]
+        normalized.append(payload)
+    return normalized
+
+
 def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
     if state.get("error") and not state.get("query_result"):
         answer = (
@@ -179,6 +236,7 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
         )
         return {
             "answer": answer,
+            "charts": [],
             "steps": _append_step(
                 state.get("steps"),
                 agent="synthesizer",
@@ -194,10 +252,16 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
         [
             SystemMessage(
                 content=(
-                    "You are the Report Writer for InsightFlow. "
+                    "You are the Report Writer / Visualization planner for InsightFlow. "
                     "Answer the user's question using the pandas analysis result. "
-                    "Be concise and factual. Mention uncertainty if the result "
-                    "looks incomplete. Do not invent numbers."
+                    "Be concise and factual. Do not invent numbers. "
+                    "IMPORTANT: Never render charts yourself and never ask for "
+                    "matplotlib. If charts/graphs are requested or useful, fill "
+                    "`charts` with structured specs using ONLY data present in the "
+                    "analysis result (copy real values into chart.data rows). "
+                    "Prefer bar for comparisons, line/area for trends, pie for "
+                    "simple share breakdowns, table for raw grids. "
+                    "Keep each chart.data to at most 50 rows."
                 )
             ),
             HumanMessage(
@@ -215,12 +279,18 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
             ),
         ]
     )
+    charts = _normalize_charts(final.charts)
     return {
         "answer": final.answer.strip(),
+        "charts": charts,
         "steps": _append_step(
             state.get("steps"),
             agent="synthesizer",
             status="completed",
-            detail="Final answer ready",
+            detail=(
+                f"Final answer ready · {len(charts)} chart(s)"
+                if charts
+                else "Final answer ready"
+            ),
         ),
     }

@@ -111,6 +111,7 @@ async def ask(
         "plan_steps": result.get("plan_steps") or [],
         "explorer_code": result.get("explorer_code") or None,
         "query_result": result.get("query_result") or None,
+        "charts": result.get("charts") or [],
         "steps": result.get("steps") or [],
         "error": result.get("error") or None,
         "document_id": str(doc.id),
@@ -150,6 +151,7 @@ async def ask(
         plan_steps=list(result.get("plan_steps") or []),
         explorer_code=result.get("explorer_code") or None,
         query_result=result.get("query_result") or None,
+        charts=list(result.get("charts") or []),
         steps=steps,
         error=result.get("error") or None,
     )

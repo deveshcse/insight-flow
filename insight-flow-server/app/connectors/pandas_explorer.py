@@ -43,8 +43,31 @@ FORBIDDEN_NAMES = {
     "memoryview",
     "exit",
     "quit",
+    "plt",
+    "pyplot",
+    "matplotlib",
+    "seaborn",
+    "sns",
 }
-MAX_RESULT_ROWS = 50
+# Rendering belongs on the frontend — block pandas/matplotlib plot APIs.
+FORBIDDEN_ATTRS = {
+    "plot",
+    "hist",
+    "boxplot",
+    "scatter",
+    "pie",
+    "area",
+    "bar",
+    "barh",
+    "hexbin",
+    "kde",
+    "density",
+    "show",
+    "savefig",
+    "imshow",
+    "matshow",
+}
+MAX_RESULT_ROWS = 200
 
 
 class PandasExplorerError(Exception):
@@ -80,8 +103,14 @@ def validate_pandas_code(code: str) -> ast.Module:
             )
         if isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
             raise PandasExplorerError(f"Disallowed name: {node.id}")
-        if isinstance(node, ast.Attribute) and node.attr.startswith("__"):
-            raise PandasExplorerError("Dunder attribute access is not allowed")
+        if isinstance(node, ast.Attribute):
+            if node.attr.startswith("__"):
+                raise PandasExplorerError("Dunder attribute access is not allowed")
+            if node.attr in FORBIDDEN_ATTRS:
+                raise PandasExplorerError(
+                    f"Plotting is not allowed on the backend ({node.attr}). "
+                    "Return tabular data in `result` for frontend charts."
+                )
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             if node.func.id in FORBIDDEN_NAMES:
                 raise PandasExplorerError(f"Disallowed call: {node.func.id}")
@@ -129,8 +158,6 @@ def execute_pandas_code(df: pd.DataFrame, code: str) -> dict[str, Any]:
 
     value = local_ns.get("result", None)
     if value is None:
-        # Fall back to last expression-like assignment to `result` missing —
-        # use printed output or df describe summary.
         printed = stdout.getvalue().strip()
         if printed:
             value = printed

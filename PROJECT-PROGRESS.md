@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
 **Last updated:** 2026-11-16  
-**Current focus:** Phase 5/7 — CSV Explorer + AG-UI chat UI (Phase 4 deferred)
+**Current focus:** Phase 6 partial — chart specs from backend, Recharts on frontend
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -21,7 +21,7 @@ Related specs:
 | File ingestion / profiling | CSV done (Excel/PDF later) |
 | DB connectors (user MySQL/Postgres) | Deferred until CSV Q&A works |
 | LangGraph multi-agent | CSV path working (Discovery → Planner → CSV Explorer → Synthesizer) |
-| Charts / reports | Not started |
+| Charts / reports | Chart specs + Recharts renderer started |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
 | Deploy + polish | Not started |
 
@@ -147,9 +147,9 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 ## Phase 6 — Verification, viz, reports
 
 - [ ] Verification / critic step
-- [ ] Visualization agent → chart spec JSON
-- [ ] Report writer summary
-- [ ] Recharts on frontend
+- [x] Visualization via synthesizer → chart spec JSON (no backend plotting)
+- [x] Report writer answer text (synthesizer)
+- [x] Recharts dynamic renderer (`AnalysisVisuals`)
 - [ ] `reports` table + user-owned CRUD
 - [ ] Frontend reports view
 

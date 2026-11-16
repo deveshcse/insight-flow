@@ -21,5 +21,6 @@ class CsvQAState(TypedDict, total=False):
     explorer_code: str
     query_result: dict[str, Any]
     answer: str
+    charts: list[dict[str, Any]]
     error: str
     steps: list[AgentStep]
