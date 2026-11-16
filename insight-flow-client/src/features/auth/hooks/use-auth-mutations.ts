@@ -17,11 +17,13 @@ function useCredentialMutation<TPayload>({
   mutationFn,
   successMessage,
   errorMessage,
+  redirectTo,
 }: {
   key: string
   mutationFn: (payload: TPayload) => Promise<AuthResponse>
   successMessage: string
   errorMessage: string
+  redirectTo: string
 }) {
   const setAuth = useAuthStore((state) => state.setAuth)
 
@@ -32,8 +34,9 @@ function useCredentialMutation<TPayload>({
       onSuccess: (data) => {
         setAuth(data.user, data.access_token)
         queryClient.setQueryData(authKeys.session(), data.user)
+        void queryClient.invalidateQueries({ queryKey: authKeys.bootstrap() })
         toast.success(successMessage)
-        router.push("/app")
+        router.push(redirectTo)
       },
       onError: () => {
         toast.error(errorMessage)
@@ -42,21 +45,23 @@ function useCredentialMutation<TPayload>({
   )
 }
 
-export function useLogin() {
+export function useLogin(redirectTo: string) {
   return useCredentialMutation<LoginPayload>({
     key: "login",
     mutationFn: login,
     successMessage: "Logged in successfully",
     errorMessage: "Invalid email or password",
+    redirectTo,
   })
 }
 
-export function useRegister() {
+export function useRegister(redirectTo: string) {
   return useCredentialMutation<RegisterPayload>({
     key: "register",
     mutationFn: register,
     successMessage: "Account created",
     errorMessage: "Could not create account",
+    redirectTo,
   })
 }
 

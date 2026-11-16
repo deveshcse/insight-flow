@@ -19,8 +19,13 @@ import {
 import { Input } from "@/components/ui/input"
 import { useRegister } from "@/features/auth/hooks/use-auth-mutations"
 
-export function RegisterForm({ ...props }: React.ComponentProps<typeof Card>) {
-  const register = useRegister()
+export function RegisterForm({
+  redirectTo,
+  ...props
+}: React.ComponentProps<typeof Card> & {
+  redirectTo: string
+}) {
+  const register = useRegister(redirectTo)
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()

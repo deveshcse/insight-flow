@@ -22,9 +22,12 @@ import { useLogin } from "@/features/auth/hooks/use-auth-mutations"
 
 export function LoginForm({
   className,
+  redirectTo,
   ...props
-}: React.ComponentProps<"div">) {
-  const login = useLogin()
+}: React.ComponentProps<"div"> & {
+  redirectTo: string
+}) {
+  const login = useLogin(redirectTo)
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
