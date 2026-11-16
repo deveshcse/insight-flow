@@ -1,0 +1,166 @@
+"""Run authenticated CSV Q&A through LangGraph and persist the thread."""
+
+from __future__ import annotations
+
+from uuid import UUID, uuid4
+
+from fastapi import HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agents.graph import run_csv_qa
+from app.models.user import User
+from app.repositories import conversations as conversation_repo
+from app.repositories import documents as document_repo
+from app.schemas.analysis import (
+    AgentStepPublic,
+    AskRequest,
+    AskResponse,
+    ConversationDetail,
+    ConversationMessagePublic,
+    ConversationPublic,
+)
+from app.services import storage_service
+
+
+def _title_from_question(question: str) -> str:
+    cleaned = " ".join(question.strip().split())
+    if len(cleaned) <= 80:
+        return cleaned
+    return f"{cleaned[:77]}..."
+
+
+async def ask(
+    session: AsyncSession, *, user: User, payload: AskRequest
+) -> AskResponse:
+    question = payload.question.strip()
+    if not question:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Question is required"
+        )
+
+    doc = await document_repo.get_for_user(
+        session, document_id=payload.document_id, user_id=user.id
+    )
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    if (doc.file_type or "").lower() != "csv":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="CSV Q&A currently supports CSV documents only",
+        )
+
+    conversation = None
+    if payload.conversation_id:
+        conversation = await conversation_repo.get_for_user(
+            session, conversation_id=payload.conversation_id, user_id=user.id
+        )
+        if not conversation:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
+            )
+        if (
+            conversation.document_id
+            and conversation.document_id != payload.document_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Conversation is bound to a different document",
+            )
+
+    if conversation is None:
+        conversation_id = uuid4()
+        conversation = await conversation_repo.create_conversation(
+            session,
+            conversation_id=conversation_id,
+            user_id=user.id,
+            document_id=doc.id,
+            title=_title_from_question(question),
+            thread_id=str(conversation_id),
+        )
+
+    csv_bytes = storage_service.download_bytes(doc.storage_path)
+    result = run_csv_qa(
+        question=question,
+        document_id=doc.id,
+        filename=doc.filename,
+        profile=doc.profile,
+        csv_bytes=csv_bytes,
+    )
+
+    answer = (result.get("answer") or "").strip() or "No answer was produced."
+    meta = {
+        "plan_steps": result.get("plan_steps") or [],
+        "sql": result.get("sql") or None,
+        "query_result": result.get("query_result") or None,
+        "steps": result.get("steps") or [],
+        "error": result.get("error") or None,
+        "document_id": str(doc.id),
+        "filename": doc.filename,
+    }
+
+    await conversation_repo.add_message(
+        session,
+        conversation=conversation,
+        role="user",
+        content=question,
+    )
+    await conversation_repo.add_message(
+        session,
+        conversation=conversation,
+        role="assistant",
+        content=answer,
+        meta=meta,
+    )
+    await session.commit()
+
+    steps = [
+        AgentStepPublic(
+            agent=str(step.get("agent", "")),
+            status=str(step.get("status", "")),
+            detail=str(step.get("detail", "")),
+        )
+        for step in (result.get("steps") or [])
+    ]
+
+    return AskResponse(
+        conversation_id=conversation.id,
+        thread_id=conversation.thread_id,
+        document_id=doc.id,
+        question=question,
+        answer=answer,
+        plan_steps=list(result.get("plan_steps") or []),
+        sql=result.get("sql") or None,
+        query_result=result.get("query_result") or None,
+        steps=steps,
+        error=result.get("error") or None,
+    )
+
+
+async def list_conversations(
+    session: AsyncSession, *, user: User
+) -> list[ConversationPublic]:
+    rows = await conversation_repo.list_for_user(session, user.id)
+    return [ConversationPublic.model_validate(row) for row in rows]
+
+
+async def get_conversation(
+    session: AsyncSession, *, user: User, conversation_id: UUID
+) -> ConversationDetail:
+    conversation = await conversation_repo.get_for_user(
+        session, conversation_id=conversation_id, user_id=user.id
+    )
+    if not conversation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    return ConversationDetail(
+        id=conversation.id,
+        document_id=conversation.document_id,
+        title=conversation.title,
+        thread_id=conversation.thread_id,
+        created_at=conversation.created_at,
+        updated_at=conversation.updated_at,
+        messages=[
+            ConversationMessagePublic.model_validate(message)
+            for message in conversation.messages
+        ],
+    )

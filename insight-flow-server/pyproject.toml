@@ -23,6 +23,12 @@ dependencies = [
     "alembic>=1.20.1",
     "supabase>=2.0",
     "pandas>=2.2",
+    "langgraph",
+    "langchain-core",
+    "langchain-google-genai",
+    "langchain-groq",
+    "duckdb",
+    "sqlglot",
 ]
 
 [project.scripts]

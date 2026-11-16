@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
+    from app.models.conversation import Conversation
     from app.models.document import Document
     from app.models.password_reset import PasswordResetToken
     from app.models.refresh_token import RefreshToken
@@ -44,4 +45,7 @@ class User(Base):
     )
     documents: Mapped[list[Document]] = relationship(
         "Document", back_populates="user", cascade="all, delete-orphan"
+    )
+    conversations: Mapped[list[Conversation]] = relationship(
+        "Conversation", back_populates="user", cascade="all, delete-orphan"
     )

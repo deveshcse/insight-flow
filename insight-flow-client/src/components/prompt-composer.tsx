@@ -1,11 +1,15 @@
 "use client"
 
-import { useRef, useState } from "react"
-import { ArrowRightIcon } from "lucide-react"
+import { useRef, useState, type FormEvent } from "react"
+import { ArrowRightIcon, LoaderCircleIcon, XIcon } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DocumentAttachmentPicker } from "@/features/documents/components/document-attachment-picker"
+import { useAskQuestion } from "@/features/analysis/hooks/use-ask"
+import type { AskResponse } from "@/features/analysis/types"
+import type { Document } from "@/features/documents/types"
 
 function insertMention(value: string, mention: string, caret: number | null) {
   const at = caret ?? value.length
@@ -20,13 +24,32 @@ function insertMention(value: string, mention: string, caret: number | null) {
   }
 }
 
-export function PromptComposer() {
-  const [value, setValue] = useState("")
-  const inputRef = useRef<HTMLInputElement>(null)
+function mentionToken(filename: string) {
+  return filename.includes(" ") ? `@"${filename}"` : `@${filename}`
+}
 
-  function handleMention(mention: string) {
+type PromptComposerProps = {
+  conversationId?: string | null
+  onAnswer?: (response: AskResponse) => void
+}
+
+export function PromptComposer({
+  conversationId = null,
+  onAnswer,
+}: PromptComposerProps) {
+  const [value, setValue] = useState("")
+  const [selectedDocument, setSelectedDocument] = useState<Document | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const ask = useAskQuestion()
+
+  function handleSelectDocument(document: Document) {
+    setSelectedDocument(document)
     const caret = inputRef.current?.selectionStart ?? value.length
-    const { nextValue, nextCaret } = insertMention(value, mention, caret)
+    const { nextValue, nextCaret } = insertMention(
+      value,
+      mentionToken(document.filename),
+      caret
+    )
     setValue(nextValue)
     requestAnimationFrame(() => {
       inputRef.current?.focus()
@@ -34,24 +57,84 @@ export function PromptComposer() {
     })
   }
 
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const question = value.trim()
+    if (!question) return
+    if (!selectedDocument) {
+      toast.error("Select a CSV document before asking.")
+      return
+    }
+    if (selectedDocument.file_type?.toLowerCase() !== "csv") {
+      toast.error("CSV Q&A currently supports CSV files only.")
+      return
+    }
+
+    try {
+      const response = await ask.mutateAsync({
+        question,
+        document_id: selectedDocument.id,
+        conversation_id: conversationId,
+      })
+      setValue("")
+      onAnswer?.(response)
+    } catch (error) {
+      const detail =
+        (error as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail || "Could not run analysis."
+      toast.error(typeof detail === "string" ? detail : "Could not run analysis.")
+    }
+  }
+
   return (
     <form
-      className="flex w-full items-center gap-2 rounded-xl border border-input bg-background p-2 shadow-xs"
-      onSubmit={(event) => event.preventDefault()}
+      className="flex w-full flex-col gap-2"
+      onSubmit={handleSubmit}
     >
-      <DocumentAttachmentPicker onSelect={handleMention} />
-      <Input
-        ref={inputRef}
-        type="text"
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        placeholder="Ask a question or describe what you need…"
-        className="border-0 shadow-none focus-visible:ring-0"
-        aria-label="Prompt"
-      />
-      <Button type="submit" size="icon" aria-label="Submit">
-        <ArrowRightIcon />
-      </Button>
+      {selectedDocument ? (
+        <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
+          <span>
+            Analyzing{" "}
+            <span className="font-medium text-foreground">
+              {selectedDocument.filename}
+            </span>
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Clear selected document"
+            onClick={() => setSelectedDocument(null)}
+          >
+            <XIcon />
+          </Button>
+        </div>
+      ) : null}
+      <div className="flex w-full items-center gap-2 rounded-xl border border-input bg-background p-2 shadow-xs">
+        <DocumentAttachmentPicker onSelect={handleSelectDocument} />
+        <Input
+          ref={inputRef}
+          type="text"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          placeholder="Ask a question about your CSV…"
+          className="border-0 shadow-none focus-visible:ring-0"
+          aria-label="Prompt"
+          disabled={ask.isPending}
+        />
+        <Button
+          type="submit"
+          size="icon"
+          aria-label="Submit"
+          disabled={ask.isPending || !value.trim()}
+        >
+          {ask.isPending ? (
+            <LoaderCircleIcon className="animate-spin" />
+          ) : (
+            <ArrowRightIcon />
+          )}
+        </Button>
+      </div>
     </form>
   )
 }

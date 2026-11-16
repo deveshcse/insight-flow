@@ -38,12 +38,8 @@ function formatBytes(size: number | null) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function mentionToken(filename: string) {
-  return filename.includes(" ") ? `@"${filename}"` : `@${filename}`
-}
-
 type DocumentAttachmentPickerProps = {
-  onSelect: (mention: string) => void
+  onSelect: (document: Document) => void
 }
 
 export function DocumentAttachmentPicker({
@@ -58,7 +54,7 @@ export function DocumentAttachmentPicker({
   const remove = useDeleteDocument()
 
   function handleSelect(document: Document) {
-    onSelect(mentionToken(document.filename))
+    onSelect(document)
     setOpen(false)
   }
 

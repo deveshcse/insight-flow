@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
 **Last updated:** 2026-11-16  
-**Current focus:** Phase 4 — External DB connectors (or LangGraph CSV Q&A next)
+**Current focus:** Phase 5 — LangGraph CSV Q&A (Phase 4 DB connectors deferred)
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -19,8 +19,8 @@ Related specs:
 | Auth (API + UI + cookies) | Done (forgot/reset + Resend wired) |
 | Document upload (Storage + APIs + UI picker) | Done |
 | File ingestion / profiling | CSV done (Excel/PDF later) |
-| DB connectors (user MySQL/Postgres) | Not started |
-| LangGraph multi-agent | Not started |
+| DB connectors (user MySQL/Postgres) | Deferred until CSV Q&A works |
+| LangGraph multi-agent | In progress (CSV first) |
 | Charts / reports | Not started |
 | Memory + AG-UI / CopilotKit | Not started |
 | Deploy + polish | Not started |
@@ -106,9 +106,11 @@ Goal: after upload, user can inspect dataset shape (columns, types, nulls, sampl
 
 ---
 
-## Phase 4 — External DB connectors
+## Phase 4 — External DB connectors *(deferred)*
 
 Goal: user connects MySQL/Postgres and browses schema (read-only).
+
+**Deferred until Phase 5 CSV Q&A works.** Other sources should plug into the same agent interface.
 
 - [ ] `data_sources` model + migration (`user_id`, type, encrypted/config fields)
 - [ ] APIs: create / list / get / delete / test connection / list schema
@@ -128,16 +130,17 @@ Goal: user connects MySQL/Postgres and browses schema (read-only).
 
 Goal: natural-language question runs a multi-agent graph for an owned document/source.
 
-- [ ] Model provider abstraction (Gemini / Groq / OpenRouter)
-- [ ] Env keys wired (`GOOGLE_API_KEY` etc.)
-- [ ] LangGraph shared state
-- [ ] Supervisor + Planner + Discovery nodes
-- [ ] SQL Analyst and/or Data Analyst tools (DuckDB/Pandas on uploads; SQLAlchemy on connectors)
-- [ ] Conversations table (`user_id`, `thread_id`) + APIs
-- [ ] Authenticated user/thread isolation on every run
-- [ ] Basic chat UI calling analyst API (REST first is OK)
+- [x] Model provider abstraction (Gemini / Groq; OpenRouter stubbed)
+- [x] Env keys wired (`GOOGLE_API_KEY` etc. — **set a real key in `.env`**)
+- [x] LangGraph shared state (`CsvQAState`)
+- [x] Discovery + Planner + SQL Analyst + Synthesizer nodes (CSV path; supervisor simplified as linear graph)
+- [x] SQL Analyst tools via DuckDB + SQLGlot validation on uploads
+- [x] Conversations table (`user_id`, `thread_id`) + `/analysis` APIs
+- [x] Authenticated ownership checks on ask/conversation routes
+- [x] Basic chat UI calling `POST /analysis/ask` (REST)
 
-**Done when:** ask “total rows?” on an uploaded CSV and get a correct answer.
+**Done when:** ask “total rows?” on an uploaded CSV and get a correct answer.  
+*(Needs a configured LLM key — `GOOGLE_API_KEY` or `GROQ_API_KEY`.)*
 
 ---
 
@@ -183,9 +186,10 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 
 ## Suggested next 3 tasks (in order)
 
-1. **Phase 5 start** — LangGraph CSV Q&A using stored profile + file bytes  
-2. **Phase 4** — External DB connectors (if needed before agents)  
-3. **Phase 2 leftover** — Confirm document isolation (User B cannot access User A’s files)
+1. **Set `GOOGLE_API_KEY` (or switch to Groq)** and verify ask → answer on a sample CSV  
+2. **Phase 6 start** — Verification + chart spec on the same CSV path  
+3. **Phase 2 leftover** — Confirm document isolation (User B cannot access User A’s files)  
+   *(Phase 4 DB connectors stay deferred until CSV answer path is solid)*
 
 ---
 
