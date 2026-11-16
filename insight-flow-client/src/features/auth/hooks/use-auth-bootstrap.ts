@@ -1,20 +1,17 @@
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
-
 import { refreshSession } from "@/features/auth/api/auth"
 import { authKeys } from "@/features/auth/api/query-keys"
 import { useAuthStore } from "@/features/auth/store"
+import { useAppQuery } from "@/hooks/use-app-query"
 
-/**
- * On load, restore the in-memory access token via the HTTP-only refresh cookie.
- */
+/** Restore the in-memory access token via the HTTP-only refresh cookie. */
 export function useAuthBootstrap() {
   const setAuth = useAuthStore((state) => state.setAuth)
   const clearAuth = useAuthStore((state) => state.clearAuth)
   const accessToken = useAuthStore((state) => state.accessToken)
 
-  return useQuery({
+  return useAppQuery(() => ({
     queryKey: authKeys.bootstrap(),
     queryFn: async () => {
       try {
@@ -31,5 +28,5 @@ export function useAuthBootstrap() {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-  })
+  }))
 }

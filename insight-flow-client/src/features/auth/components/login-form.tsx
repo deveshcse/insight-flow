@@ -18,7 +18,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { useLogin } from "@/features/auth/hooks/use-login"
+import { useLogin } from "@/features/auth/hooks/use-auth-mutations"
 
 export function LoginForm({
   className,

@@ -17,7 +17,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { useRegister } from "@/features/auth/hooks/use-register"
+import { useRegister } from "@/features/auth/hooks/use-auth-mutations"
 
 export function RegisterForm({ ...props }: React.ComponentProps<typeof Card>) {
   const register = useRegister()
