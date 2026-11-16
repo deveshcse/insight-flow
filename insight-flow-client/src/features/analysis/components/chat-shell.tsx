@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { PromptComposer } from "@/components/prompt-composer"
+import { Separator } from "@/components/ui/separator"
+import { SidebarTrigger } from "@/components/ui/sidebar"
 import { AssistantMessage } from "@/features/analysis/components/assistant-message"
 import { useAguiRun } from "@/features/analysis/hooks/use-agui-run"
 import { useConversation } from "@/features/analysis/hooks/use-conversations"
@@ -90,17 +92,25 @@ export function ChatShell({
 
   const headerTitle = conversation?.title || title
   const lockedDocumentId = conversation?.document_id || null
+  const isEmpty = messages.length === 0 && !streamingText && !isLoading
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center border-b bg-background/95 px-1 backdrop-blur">
+    <div className="absolute inset-0">
+      <header className="absolute inset-x-0 top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
+        <SidebarTrigger className="-ml-1" />
+        <Separator
+          orientation="vertical"
+          className="mr-1 data-vertical:h-4 data-vertical:self-auto"
+        />
         <h1 className="truncate text-sm font-medium">{headerTitle}</h1>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto pb-36 pt-4">
+      <div className="absolute inset-0 overflow-y-auto px-4 pt-14 pb-32">
         {conversationId && isLoading ? (
-          <p className="px-1 text-sm text-muted-foreground">Loading conversation…</p>
-        ) : messages.length === 0 && !streamingText ? (
+          <p className="px-1 py-4 text-sm text-muted-foreground">
+            Loading conversation…
+          </p>
+        ) : isEmpty ? (
           <div className="flex h-full items-center justify-center px-4">
             <p className="max-w-md text-center text-sm text-muted-foreground">
               Attach a CSV and ask a question. Discovery, planning, and the CSV
@@ -108,7 +118,7 @@ export function ChatShell({
             </p>
           </div>
         ) : (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-1">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 py-4">
             {messages.map((message) =>
               message.role === "assistant" ? (
                 <AssistantMessage
@@ -160,7 +170,7 @@ export function ChatShell({
         )}
       </div>
 
-      <div className="absolute inset-x-0 bottom-0 z-10 border-t bg-background/95 p-3 backdrop-blur">
+      <div className="absolute inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 backdrop-blur">
         <div className="mx-auto w-full max-w-3xl">
           <PromptComposer
             conversationId={conversationId}
