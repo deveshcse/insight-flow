@@ -172,6 +172,10 @@ async def stream_agui_run(
 
         # Run blocking LangGraph stream off the event loop.
         queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+
+        def _enqueue(item: tuple[str, dict[str, Any]] | None) -> None:
+            loop.call_soon_threadsafe(queue.put_nowait, item)
 
         def _produce() -> None:
             try:
@@ -182,13 +186,12 @@ async def stream_agui_run(
                     profile=doc.profile,
                     csv_bytes=csv_bytes,
                 ):
-                    queue.put_nowait(item)
+                    _enqueue(item)
             except Exception as exc:  # noqa: BLE001
-                queue.put_nowait(("__error__", {"error": str(exc)}))
+                _enqueue(("__error__", {"error": str(exc)}))
             finally:
-                queue.put_nowait(None)
+                _enqueue(None)
 
-        loop = asyncio.get_running_loop()
         producer = loop.run_in_executor(None, _produce)
 
         while True:
@@ -233,16 +236,14 @@ async def stream_agui_run(
                     )
                 )
 
+            step_detail = None
+            steps = node_state.get("steps") or []
+            if steps:
+                step_detail = steps[-1].get("detail")
             yield encode(
                 StepFinishedEvent(
                     step_name=node_name,
-                    metadata={
-                        "detail": (
-                            (node_state.get("steps") or [{}])[-1].get("detail")
-                            if node_state.get("steps")
-                            else None
-                        )
-                    },
+                    metadata={"detail": step_detail} if step_detail else None,
                 )
             )
 

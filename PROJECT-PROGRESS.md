@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
 **Last updated:** 2026-11-16  
-**Current focus:** Phase 5 — LangGraph CSV Q&A (Phase 4 DB connectors deferred)
+**Current focus:** Phase 5/7 — CSV Explorer + AG-UI chat UI (Phase 4 deferred)
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -20,9 +20,9 @@ Related specs:
 | Document upload (Storage + APIs + UI picker) | Done |
 | File ingestion / profiling | CSV done (Excel/PDF later) |
 | DB connectors (user MySQL/Postgres) | Deferred until CSV Q&A works |
-| LangGraph multi-agent | In progress (CSV first) |
+| LangGraph multi-agent | CSV path working (Discovery → Planner → CSV Explorer → Synthesizer) |
 | Charts / reports | Not started |
-| Memory + AG-UI / CopilotKit | Not started |
+| Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
 | Deploy + polish | Not started |
 
 ---
@@ -133,11 +133,11 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Model provider abstraction (Gemini / Groq; OpenRouter stubbed)
 - [x] Env keys wired (`GOOGLE_API_KEY` etc. — **set a real key in `.env`**)
 - [x] LangGraph shared state (`CsvQAState`)
-- [x] Discovery + Planner + SQL Analyst + Synthesizer nodes (CSV path; supervisor simplified as linear graph)
-- [x] SQL Analyst tools via DuckDB + SQLGlot validation on uploads
+- [x] Discovery + Planner + **CSV Explorer (pandas)** + Synthesizer (SQL analyst removed from CSV path)
+- [x] Restricted pandas execution for uploads (`pandas_explorer`)
 - [x] Conversations table (`user_id`, `thread_id`) + `/analysis` APIs
-- [x] Authenticated ownership checks on ask/conversation routes
-- [x] Basic chat UI calling `POST /analysis/ask` (REST)
+- [x] Authenticated ownership checks on ask/conversation/AG-UI routes
+- [x] Chat UI: `/app` + `/app/c/[id]`, sidebar conversation list, absolute composer
 
 **Done when:** ask “total rows?” on an uploaded CSV and get a correct answer.  
 *(Needs a configured LLM key — `GOOGLE_API_KEY` or `GROQ_API_KEY`.)*
@@ -160,11 +160,12 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 ## Phase 7 — Memory, AG-UI, HITL
 
 - [ ] LangGraph checkpointer (prefer Postgres on Supabase)
-- [ ] Thread continuity / follow-ups
+- [x] Thread continuity via conversation routes + message history
 - [ ] Long-term user preferences (`memories` / `user_settings`)
-- [ ] AG-UI streaming endpoint
-- [ ] CopilotKit (or AG-UI client) live agent timeline
+- [x] AG-UI streaming endpoint (`POST /analysis/agui` SSE)
+- [x] `@ag-ui/client` HttpAgent live agent timeline + streamed answer
 - [ ] Human-in-the-loop approval for sensitive/expensive steps
+- [ ] CopilotKit UI kit (optional later; custom composer kept)
 
 **Done when:** follow-up questions keep context; UI shows live agent steps.
 
@@ -186,7 +187,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 
 ## Suggested next 3 tasks (in order)
 
-1. **Set `GOOGLE_API_KEY` (or switch to Groq)** and verify ask → answer on a sample CSV  
+1. **Verify** AG-UI stream on a sample CSV (attach → ask → see steps + answer → sidebar route)  
 2. **Phase 6 start** — Verification + chart spec on the same CSV path  
 3. **Phase 2 leftover** — Confirm document isolation (User B cannot access User A’s files)  
    *(Phase 4 DB connectors stay deferred until CSV answer path is solid)*

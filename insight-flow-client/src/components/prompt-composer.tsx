@@ -1,14 +1,13 @@
 "use client"
 
-import { useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowRightIcon, LoaderCircleIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DocumentAttachmentPicker } from "@/features/documents/components/document-attachment-picker"
-import { useAskQuestion } from "@/features/analysis/hooks/use-ask"
-import type { AskResponse } from "@/features/analysis/types"
+import { useDocuments } from "@/features/documents/hooks/use-documents"
 import type { Document } from "@/features/documents/types"
 
 function insertMention(value: string, mention: string, caret: number | null) {
@@ -30,19 +29,32 @@ function mentionToken(filename: string) {
 
 type PromptComposerProps = {
   conversationId?: string | null
-  onAnswer?: (response: AskResponse) => void
+  lockedDocumentId?: string | null
+  isRunning?: boolean
+  onAsk: (payload: { question: string; document: Document }) => Promise<void> | void
 }
 
 export function PromptComposer({
-  conversationId = null,
-  onAnswer,
+  lockedDocumentId = null,
+  isRunning = false,
+  onAsk,
 }: PromptComposerProps) {
   const [value, setValue] = useState("")
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const ask = useAskQuestion()
+  const { data: documents = [] } = useDocuments(true)
+
+  useEffect(() => {
+    if (!lockedDocumentId) return
+    const match = documents.find((doc) => doc.id === lockedDocumentId)
+    if (match) setSelectedDocument(match)
+  }, [documents, lockedDocumentId])
 
   function handleSelectDocument(document: Document) {
+    if (lockedDocumentId && document.id !== lockedDocumentId) {
+      toast.error("This conversation is locked to its original CSV.")
+      return
+    }
     setSelectedDocument(document)
     const caret = inputRef.current?.selectionStart ?? value.length
     const { nextValue, nextCaret } = insertMention(
@@ -60,7 +72,7 @@ export function PromptComposer({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const question = value.trim()
-    if (!question) return
+    if (!question || isRunning) return
     if (!selectedDocument) {
       toast.error("Select a CSV document before asking.")
       return
@@ -70,27 +82,12 @@ export function PromptComposer({
       return
     }
 
-    try {
-      const response = await ask.mutateAsync({
-        question,
-        document_id: selectedDocument.id,
-        conversation_id: conversationId,
-      })
-      setValue("")
-      onAnswer?.(response)
-    } catch (error) {
-      const detail =
-        (error as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail || "Could not run analysis."
-      toast.error(typeof detail === "string" ? detail : "Could not run analysis.")
-    }
+    setValue("")
+    await onAsk({ question, document: selectedDocument })
   }
 
   return (
-    <form
-      className="flex w-full flex-col gap-2"
-      onSubmit={handleSubmit}
-    >
+    <form className="flex w-full flex-col gap-2" onSubmit={handleSubmit}>
       {selectedDocument ? (
         <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
           <span>
@@ -99,15 +96,17 @@ export function PromptComposer({
               {selectedDocument.filename}
             </span>
           </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Clear selected document"
-            onClick={() => setSelectedDocument(null)}
-          >
-            <XIcon />
-          </Button>
+          {!lockedDocumentId ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Clear selected document"
+              onClick={() => setSelectedDocument(null)}
+            >
+              <XIcon />
+            </Button>
+          ) : null}
         </div>
       ) : null}
       <div className="flex w-full items-center gap-2 rounded-xl border border-input bg-background p-2 shadow-xs">
@@ -120,15 +119,15 @@ export function PromptComposer({
           placeholder="Ask a question about your CSV…"
           className="border-0 shadow-none focus-visible:ring-0"
           aria-label="Prompt"
-          disabled={ask.isPending}
+          disabled={isRunning}
         />
         <Button
           type="submit"
           size="icon"
           aria-label="Submit"
-          disabled={ask.isPending || !value.trim()}
+          disabled={isRunning || !value.trim()}
         >
-          {ask.isPending ? (
+          {isRunning ? (
             <LoaderCircleIcon className="animate-spin" />
           ) : (
             <ArrowRightIcon />
