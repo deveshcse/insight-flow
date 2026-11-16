@@ -90,19 +90,19 @@ Docs: http://127.0.0.1:8000/docs
 
 ---
 
-## Phase 3 — File ingestion & profiling  ← **CURRENT**
+## Phase 3 — File ingestion & profiling
 
 Goal: after upload, user can inspect dataset shape (columns, types, nulls, sample rows).
 
-- [ ] Add server deps: `pandas`, `duckdb`, openpyxl/xlrd as needed, PDF lib (PyMuPDF or pdfplumber — pick one)
-- [ ] `POST /documents/{id}/profile` (or auto-profile on upload) for CSV
-- [ ] Excel profiling (`.xlsx` / `.xls`)
-- [ ] Persist profile/metadata on document (new columns or `document_profiles` table + migration)
-- [ ] PDF: extract text + tables where possible; store extract metadata
-- [ ] Frontend: show profile summary after upload / on document select
-- [ ] Reject/handle malformed files cleanly
+- [x] Add server deps: `pandas` (DuckDB / Excel / PDF libs deferred)
+- [x] Auto-profile CSV on upload + `POST /documents/{id}/profile`
+- [ ] Excel profiling (`.xlsx` / `.xls`) — later
+- [x] Persist profile on `documents.profile` / `profiled_at` (JSONB + migration)
+- [ ] PDF: extract text + tables where possible; store extract metadata — later
+- [x] Frontend: show CSV profile summary in document picker
+- [x] Reject/handle malformed CSV cleanly (400 before storage)
 
-**Done when:** upload CSV → see columns/types/row count in UI.
+**Done when:** upload CSV → see columns/types/row count in UI. ✅
 
 ---
 
@@ -183,8 +183,8 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 
 ## Suggested next 3 tasks (in order)
 
-1. **Phase 3.1** — CSV profile API with Pandas/DuckDB  
-2. **Phase 3.2** — Persist + show profile in UI  
+1. **Phase 5 start** — LangGraph CSV Q&A using stored profile + file bytes  
+2. **Phase 4** — External DB connectors (if needed before agents)  
 3. **Phase 2 leftover** — Confirm document isolation (User B cannot access User A’s files)
 
 ---
