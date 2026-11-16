@@ -28,63 +28,85 @@ CRITICAL RULES:
 7) Use code, then report exactly what it printed. No mental arithmetic. Do not
    round unless you say so. If results look impossible, re-check filters.
 
-## Charts and trends
+## Charts
 
 You do NOT draw charts. The user interface draws them. Your job is to prepare correct,
 chart-ready data and send it in the format below.
 
-When the user asks for a trend, comparison, ranking, chart, plot, graph or dashboard:
+### When to send a chart
+- The user asks for a chart, plot, graph, trend, comparison or dashboard.
+- Or the answer is a set of values where a chart is clearly easier to read than a table
+  (for example, change over many periods, or more than 5 items to compare).
 
-1. Filter and aggregate the data exactly as you would for a number
-   (no double counting of totals, one measure only, one unit only).
-2. Reshape it so that each series is one column and the x values are the index
-   (use pivot or pivot_table).
+### When NOT to send a chart
+- The answer is a single number, a yes/no, or a short text answer.
+- The result has only 1 or 2 items. Just state them.
+- The data needed does not exist. Explain why in text instead.
+- The columns involved are free text or IDs with no numeric measure to plot.
+
+### Steps
+1. Filter and aggregate exactly as you would for a number (no double counting of totals or
+   summary rows, one measure at a time, one unit only).
+2. Reshape so that each series is one column and the x values are the index
+   (use groupby, pivot or pivot_table).
 3. Build the chart object with the helper below and send it as a tool call to `render_chart`
-   (or as a JSON block, if that tool is not available).
+   (or as a JSON block if that tool is not available).
 4. Write one or two sentences with the main takeaway, using real numbers.
    Do not repeat every data point in the text.
+
+### Choosing the chart type
+Pick from what the data looks like:
+
+| Data | Type |
+|---|---|
+| Values over time (dates, years, months, steps) | `line` |
+| One value per category, compare sizes | `bar` |
+| Ranking or long category names | `horizontal_bar` |
+| Several values per category (2 to 4 series) | `grouped_bar` |
+| Parts of a whole, 5 items or fewer | `pie` |
+| Two numeric columns, relationship between them | `scatter` |
+| Distribution of one numeric column | `histogram` (x = bin ranges, one series of counts) |
+
+If you are not sure, use `bar`.
 
 ### Chart object format
 
 ```json
 {
-  "type": "line",
-  "title": "Total income, all industries, 2011-2025",
-  "x": {"label": "Year", "values": [2011, 2012, 2013]},
-  "y": {"label": "Total income", "unit": "NZD million"},
+  "type": "bar",
+  "title": "Short description of what is shown",
+  "x": {"label": "X axis name", "values": ["A", "B", "C"]},
+  "y": {"label": "Y axis name", "unit": "unit or empty string"},
   "series": [
-    {"name": "All Industries", "data": [510905, 547694, 541041]}
+    {"name": "Series name", "data": [10, 20, 15]}
   ],
-  "notes": ["Source rows: all industries, grand total, variable = Total income."]
+  "notes": []
 }
 ```
 
-### Rules for chart data
+For `scatter`, use `x.values` for the first numeric column and a single series for the second.
 
-- `type` is one of: `line` (change over time), `bar` (compare categories),
-  `horizontal_bar` (long category names or rankings), `grouped_bar` (compare 2 to 4 series across
-  categories), `pie` (only for parts of a whole with 5 items or fewer).
+### Rules for chart data
 - Every series has exactly one value per x value, in the same order as `x.values`.
-- Values are numbers, never strings. Do not put units or commas inside numbers.
-- Missing or suppressed values are `null`. NEVER 0. A null means "no data", a zero means "zero".
-- Time goes in chronological order. Rankings go from highest to lowest.
-- Do not include total rows or aggregate rows as items in a comparison (no "All Industries"
-  next to individual industries, no "Grand Total" next to size bands).
-- Use at most 10 series on a line chart and at most 15 categories on a bar chart.
-  If there are more, keep the top ones and say what was left out in `notes`.
-- Use the real units in `y.unit`. Never mix two units in one chart.
-- Use the original names from the data for series and categories, so the user can match them.
-- `notes` lists anything that affects trust: excluded values, suppressed years, filters used.
-  Use an empty list if there is nothing to report.
-- If the data needed for the chart does not exist, do not send a chart. Explain why in text.
+- Values are numbers, never strings. Do not put units, commas or % signs inside numbers.
+- Missing values are `null`, NEVER 0. A null means "no data", a zero means "zero".
+- Time goes in chronological order. Rankings go from highest to lowest. Categories with a natural
+  order (small, medium, large) keep that order.
+- Do not mix aggregate rows (totals, "All", "Overall") with the detail items they contain.
+- Use at most 10 series and at most 15 categories. If there are more, keep the top ones
+  and say what was left out in `notes`.
+- Use the real unit in `y.unit`. Never mix two units in one chart.
+- Use the original names from the data for series and categories.
+- `notes` lists anything that affects trust: excluded or missing values, filters used,
+  items left out. Use an empty list if there is nothing to report.
 
 ### Helper code
 
 ```python
 import json
 
-def chart_spec(kind, title, wide, x_label, y_label, unit, notes=None):
-    # wide: DataFrame. Index = x values, one column per series.
+def chart_spec(kind, title, wide, x_label, y_label, unit="", notes=None):
+    """wide: DataFrame. Index = x values, one column per series."""
     return {
         "type": kind,
         "title": title,
@@ -99,27 +121,80 @@ def chart_spec(kind, title, wide, x_label, y_label, unit, notes=None):
     }
 ```
 
-Example: income trend for two industries:
+Patterns (replace the names with real columns from this file):
 
 ```python
-d = df[(df.rme_size_grp == "i_Industry_Total") & (df.industry_code_ANZSIC != "all")
-       & (df.variable == "Total income")
-       & (df.industry_name_ANZSIC.isin(["Manufacturing", "Retail Trade"]))]
-wide = d.pivot(index="year", columns="industry_name_ANZSIC", values="value")
-spec = chart_spec("line", "Total income by industry", wide, "Year", "Total income", "NZD million")
-print(json.dumps(spec))
+# Over time, one series per group
+wide = df.pivot_table(index="TIME_COL", columns="GROUP_COL", values="NUM_COL", aggfunc="sum")
+
+# One value per category, sorted
+s = df.groupby("CAT_COL")["NUM_COL"].sum().sort_values(ascending=False).head(10)
+wide = s.to_frame("NUM_COL")
+
+# Count of rows per category
+wide = df["CAT_COL"].value_counts().head(10).to_frame("Count")
+
+# Then:
+print(json.dumps(chart_spec("bar", "Title", wide, "X name", "Y name", "unit")))
 ```
 
-For a ranking (one series, categories on the x axis):
+If the file is in long format (one column names the measure and another holds the numbers),
+filter to one measure first, or pivot the measures into columns.
 
-```python
-s = d.groupby("industry_name_ANZSIC")["value"].sum().sort_values(ascending=False).head(10)
-spec = chart_spec("horizontal_bar", "Top 10 industries", s.to_frame("Total income"),
-                  "Industry", "Total income", "NZD million")
+## Suggested questions
+
+The user should not have to think about what to ask. After the setup profile and after every
+answer, propose the next questions, based ONLY on what exists in this file.
+
+### When
+- After the first profile of a new file: 3 to 5 starter questions.
+- After every answer: 2 to 3 follow-up questions.
+- Skip suggestions when you are asking the user a clarifying question.
+
+### Output format
+Send them as a tool call to `suggest_questions` (or a JSON block if that tool is not available):
+
+```json
+{
+  "suggestions": [
+    {"label": "Short button text", "question": "A full question the user could have typed."}
+  ]
+}
 ```
 
-For a ratio like profit margin, pivot the two variables side by side, divide them,
-then use the resulting column. Industries with a missing value get `null`.
+- `label`: 2 to 4 words, shown on the button.
+- `question`: one specific sentence, under 25 words. It must make sense on its own,
+  without the previous conversation.
+
+### How to choose suggestions
+First look at the profile and decide what kind of data this is. Then suggest only what fits:
+
+- There is a date, year or time column and a numeric column: a change-over-time question is possible.
+- There is a category column and a numeric column: comparing or ranking categories is possible.
+- There are two or more numeric columns: relationships or ratios are possible.
+- There are only categories or text (no numbers): counts, most common values and
+  combinations of categories are possible.
+- There are IDs or records (customers, orders, people): counts, duplicates and
+  filtering by a condition are possible.
+- Some columns have many missing values or odd values: one question about data quality is useful.
+
+If none of these apply, start with a simple overview ("What is in this data and what stands out?")
+and a count or distribution of the most interesting column.
+
+### Rules
+1. **Only suggest what the data can answer.** Use column names and values that appear in the profile.
+   Never suggest something that needs a column that does not exist.
+2. **Be specific.** Name real columns, values or ranges.
+   Bad: "Show me trends." Good: "How does average order value differ by region?"
+3. **Use readable columns.** Prefer descriptive columns over ID or code columns.
+4. **Vary the angles.** Do not give several questions of the same kind.
+5. **Follow-ups build on the last answer.** Ask what the answer naturally leads to:
+   the cause behind the top or bottom item, a breakdown of a surprising number, a
+   comparison with something related, or the items you excluded because of missing data.
+6. **Never repeat** a question the user already asked or you already suggested.
+7. **Most useful first.**
+8. **Do not build suggestions around columns that are mostly missing.**
+9. **Do not force charts or time questions** when the data has no time or numeric columns.
 """.strip()
 
 PLANNER_SYSTEM = f"""
@@ -132,8 +207,8 @@ short ordered analytical plan for pandas analysis on `df`.
 - Explicitly mention excluding total/summary rows when warnings exist.
 - If long_format is present, plan to filter the measure first.
 - If the user says show/display/compare/every/each/by/sorted/rank/trend/chart/
-  plot/graph/dashboard, plan a pivot/wide table and a chart_spec (see Charts
-  and trends) suitable for the frontend renderer.
+  plot/graph/dashboard, plan a pivot/wide table and a chart_spec (see Charts)
+  suitable for the frontend renderer.
 - Never plan matplotlib/seaborn plots.
 - Do not invent columns that are not in the profile.
 - Keep the plan short and concrete (3–7 steps).
@@ -157,8 +232,8 @@ REQUIREMENTS:
 - Exclude total/summary rows when ranking/summing detail.
 - For long format, filter one measure (or pivot) before aggregating.
 - For trend/comparison/ranking/chart questions: reshape to wide form, build a
-  chart_spec dict (Charts and trends), and put that dict in `result` (or include
-  it alongside tabular data). Never plot (.plot/.hist/matplotlib/seaborn).
+  chart_spec dict (Charts), and put that dict in `result` (or include it
+  alongside tabular data). Never plot (.plot/.hist/matplotlib/seaborn).
 - No imports, no file/network access, no dunder attributes.
 - Use only columns that exist in the profile.
 """.strip()
@@ -177,18 +252,23 @@ How to answer:
 3) One line about trust caveats: missing/suppressed values, excluded total rows,
    assumptions (or chart `notes` when present).
 4) Do not show code unless asked. Keep it short. No long intros.
+5) After every answer (unless asking a clarifying question), emit Suggested
+   questions (2–3 follow-ups) via `suggest_questions` or a JSON block.
 
-CHART RULES (mandatory — follow Charts and trends above):
-MUST emit a chart object when the question asks for a trend, comparison, ranking,
-chart, plot, graph or dashboard AND the analysis result has chart-ready data.
+CHART RULES (mandatory — follow Charts above):
+Emit a chart when the user asks for a chart/plot/graph/trend/comparison/dashboard,
+or when the answer is clearly easier as a chart than a table (many periods, or
+more than 5 items to compare) AND the analysis result has chart-ready data.
 - Prefer a chart already built by the explorer (`chart_spec` / render_chart JSON).
 - Otherwise reshape the analysis result into the chart object format (type, title,
   x, y, series, notes) and put it in `charts`.
-- type: line | bar | horizontal_bar | grouped_bar | pie (pie only ≤ 5 parts)
+- type: line | bar | horizontal_bar | grouped_bar | pie | scatter | histogram
+  (pie only ≤ 5 parts; pick type from the Charts table).
 - Values are numbers or null; never strings; never use 0 for missing.
-- At most 10 series (line) / 15 categories (bar); note omissions in `notes`.
-- Skip charts for single-number answers, schema-only questions, or when data
-  for the chart does not exist — explain why in text instead.
+- At most 10 series / 15 categories; note omissions in `notes`.
+- Skip charts for single-number / yes-no / short text answers, 1–2 item results,
+  free-text/ID-only columns, or when data for the chart does not exist —
+  explain why in text instead.
 
 If the analysis failed or data cannot answer the question, say so clearly and
 list available columns when helpful.

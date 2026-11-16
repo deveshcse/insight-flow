@@ -7,7 +7,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DocumentAttachmentPicker } from "@/features/documents/components/document-attachment-picker"
-import { useDocuments } from "@/features/documents/hooks/use-documents"
+import { useDocument } from "@/features/documents/hooks/use-documents"
 import type { Document } from "@/features/documents/types"
 
 function insertMention(value: string, mention: string, caret: number | null) {
@@ -31,24 +31,25 @@ type PromptComposerProps = {
   conversationId?: string | null
   lockedDocumentId?: string | null
   isRunning?: boolean
+  statusLabel?: string | null
   onAsk: (payload: { question: string; document: Document }) => Promise<void> | void
 }
 
 export function PromptComposer({
   lockedDocumentId = null,
   isRunning = false,
+  statusLabel = null,
   onAsk,
 }: PromptComposerProps) {
   const [value, setValue] = useState("")
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const { data: documents = [] } = useDocuments(true)
+  const { data: lockedDocument } = useDocument(lockedDocumentId)
 
   useEffect(() => {
-    if (!lockedDocumentId) return
-    const match = documents.find((doc) => doc.id === lockedDocumentId)
-    if (match) setSelectedDocument(match)
-  }, [documents, lockedDocumentId])
+    if (!lockedDocument) return
+    setSelectedDocument(lockedDocument)
+  }, [lockedDocument])
 
   function handleSelectDocument(document: Document) {
     if (lockedDocumentId && document.id !== lockedDocumentId) {
@@ -106,6 +107,9 @@ export function PromptComposer({
             >
               <XIcon />
             </Button>
+          ) : null}
+          {isRunning && statusLabel ? (
+            <span className="ms-auto truncate shimmer">{statusLabel}</span>
           ) : null}
         </div>
       ) : null}

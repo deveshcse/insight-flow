@@ -1,13 +1,25 @@
 "use client"
 
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { PromptComposer } from "@/components/prompt-composer"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
-import { AssistantMessage } from "@/features/analysis/components/assistant-message"
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/components/ui/message-scroller"
+import { AgentTrace } from "@/features/analysis/components/agent-trace"
+import {
+  AssistantMessage,
+  UserMessage,
+} from "@/features/analysis/components/assistant-message"
 import { useAguiRun } from "@/features/analysis/hooks/use-agui-run"
 import { useConversation } from "@/features/analysis/hooks/use-conversations"
 import { chartsFromMeta } from "@/features/analysis/lib/chart-spec"
@@ -24,15 +36,16 @@ export function ChatShell({
   title = "New chat",
 }: ChatShellProps) {
   const router = useRouter()
-  const bottomRef = useRef<HTMLDivElement>(null)
   const { data: conversation, isLoading } = useConversation(conversationId)
   const {
     run,
     isRunning,
     liveMessages,
     liveSteps,
+    liveTools,
     liveCharts,
     streamingText,
+    statusLabel,
     error,
     resetLive,
   } = useAguiRun()
@@ -49,20 +62,21 @@ export function ChatShell({
         id: m.id,
         role: m.role as "user" | "assistant",
         content: m.content,
-        charts:
-          m.role === "assistant" ? chartsFromMeta(m.meta) : undefined,
+        charts: m.role === "assistant" ? chartsFromMeta(m.meta) : undefined,
       }))
   }, [conversation?.messages])
 
   const messages = useMemo(() => {
     if (!conversationId) return liveMessages
     if (liveMessages.length === 0) return historyMessages
-    return [...historyMessages, ...liveMessages]
-  }, [conversationId, historyMessages, liveMessages])
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" })
-  }, [messages, streamingText, liveSteps, liveCharts])
+    const liveIds = new Set(liveMessages.map((m) => m.id))
+    const merged = [
+      ...historyMessages.filter((m) => !liveIds.has(m.id)),
+      ...liveMessages,
+    ]
+    return merged
+  }, [conversationId, historyMessages, liveMessages])
 
   useEffect(() => {
     if (error) toast.error(error)
@@ -92,7 +106,13 @@ export function ChatShell({
 
   const headerTitle = conversation?.title || title
   const lockedDocumentId = conversation?.document_id || null
-  const isEmpty = messages.length === 0 && !streamingText && !isLoading
+  const hasAssistantReply = liveMessages.some((m) => m.role === "assistant")
+  const showLiveTrace =
+    (isRunning || liveSteps.length > 0 || liveTools.length > 0) &&
+    !hasAssistantReply
+  const showStreaming = Boolean(streamingText) && !hasAssistantReply
+  const isEmpty =
+    messages.length === 0 && !showStreaming && !showLiveTrace && !isLoading
 
   return (
     <div className="absolute inset-0">
@@ -102,71 +122,82 @@ export function ChatShell({
           orientation="vertical"
           className="mr-1 data-vertical:h-4 data-vertical:self-auto"
         />
-        <h1 className="truncate text-sm font-medium">{headerTitle}</h1>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-sm font-medium">{headerTitle}</h1>
+          {isRunning && statusLabel ? (
+            <p className="truncate text-xs text-muted-foreground">
+              <span className="shimmer">{statusLabel}</span>
+            </p>
+          ) : null}
+        </div>
       </header>
 
-      <div className="absolute inset-0 overflow-y-auto px-4 pt-14 pb-32">
+      <div className="absolute inset-0 pt-14 pb-30">
         {conversationId && isLoading ? (
-          <p className="px-1 py-4 text-sm text-muted-foreground">
+          <p className="px-5 py-4 text-sm text-muted-foreground">
             Loading conversation…
           </p>
         ) : isEmpty ? (
           <div className="flex h-full items-center justify-center px-4">
-            <p className="max-w-md text-center text-sm text-muted-foreground">
-              Attach a CSV and ask a question. Discovery, planning, and the CSV
-              Explorer prepare data on the backend; charts render here.
-            </p>
+            <div className="max-w-md space-y-2 text-center">
+              <p className="text-base font-medium text-foreground">
+                Ask anything about your CSV
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Attach a file, then ask. You&apos;ll see discovery, planning, and
+                exploration progress as the answer streams in.
+              </p>
+            </div>
           </div>
         ) : (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 py-4">
-            {messages.map((message) =>
-              message.role === "assistant" ? (
-                <AssistantMessage
-                  key={message.id}
-                  content={message.content}
-                  charts={message.charts}
-                />
-              ) : (
-                <div key={message.id} className="space-y-1">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                    You
-                  </p>
-                  <p className="whitespace-pre-wrap text-sm leading-6">
-                    {message.content}
-                  </p>
-                </div>
-              )
-            )}
-
-            {liveSteps.length > 0 ? (
-              <div className="space-y-2 rounded-lg border border-border/70 px-3 py-2">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                  Agents
-                </p>
-                <ul className="space-y-1 text-sm text-muted-foreground">
-                  {liveSteps.map((step) => (
-                    <li key={step.name}>
-                      <span className="font-medium text-foreground">
-                        {step.name}
-                      </span>
-                      {" · "}
-                      {step.status}
-                      {step.detail ? ` · ${step.detail}` : ""}
-                    </li>
+          <MessageScrollerProvider>
+            <MessageScroller className="h-full">
+              <MessageScrollerViewport>
+                <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-6">
+                  {messages.map((message, index) => (
+                    <MessageScrollerItem
+                      key={message.id}
+                      scrollAnchor={
+                        index === messages.length - 1 && !showStreaming
+                      }
+                    >
+                      {message.role === "assistant" ? (
+                        <AssistantMessage
+                          content={message.content}
+                          charts={message.charts}
+                        />
+                      ) : (
+                        <UserMessage content={message.content} />
+                      )}
+                    </MessageScrollerItem>
                   ))}
-                </ul>
-              </div>
-            ) : null}
 
-            {streamingText ? (
-              <AssistantMessage
-                content={streamingText}
-                charts={liveCharts}
-                streaming
-              />
-            ) : null}
-            <div ref={bottomRef} />
-          </div>
+                  {showLiveTrace ? (
+                    <MessageScrollerItem scrollAnchor={!showStreaming}>
+                      <div className="pl-10">
+                        <AgentTrace
+                          steps={liveSteps}
+                          tools={liveTools}
+                          statusLabel={statusLabel}
+                        />
+                      </div>
+                    </MessageScrollerItem>
+                  ) : null}
+
+                  {showStreaming ? (
+                    <MessageScrollerItem scrollAnchor>
+                      <AssistantMessage
+                        content={streamingText}
+                        charts={liveCharts}
+                        streaming
+                      />
+                    </MessageScrollerItem>
+                  ) : null}
+                </MessageScrollerContent>
+              </MessageScrollerViewport>
+              <MessageScrollerButton />
+            </MessageScroller>
+          </MessageScrollerProvider>
         )}
       </div>
 
@@ -176,6 +207,7 @@ export function ChatShell({
             conversationId={conversationId}
             lockedDocumentId={lockedDocumentId}
             isRunning={isRunning}
+            statusLabel={statusLabel}
             onAsk={handleAsk}
           />
         </div>

@@ -5,6 +5,7 @@ import { toast } from "sonner"
 
 import {
   deleteDocument,
+  getDocument,
   listDocuments,
   profileDocument,
   uploadDocument,
@@ -26,6 +27,16 @@ export function useDocuments(enabled = true) {
     queryKey: documentKeys.list(),
     queryFn: listDocuments,
     enabled,
+    staleTime: 60_000,
+  }))
+}
+
+export function useDocument(documentId: string | null | undefined) {
+  return useAppQuery(() => ({
+    queryKey: documentKeys.detail(documentId || "none"),
+    queryFn: () => getDocument(documentId!),
+    enabled: Boolean(documentId),
+    staleTime: 60_000,
   }))
 }
 

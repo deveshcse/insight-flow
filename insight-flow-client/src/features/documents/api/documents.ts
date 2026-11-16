@@ -6,6 +6,11 @@ export async function listDocuments() {
   return data
 }
 
+export async function getDocument(documentId: string) {
+  const { data } = await apiClient.get<Document>(`/documents/${documentId}`)
+  return data
+}
+
 export async function uploadDocument(file: File) {
   const formData = new FormData()
   formData.append("file", file)

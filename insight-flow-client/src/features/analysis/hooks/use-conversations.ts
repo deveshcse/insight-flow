@@ -16,6 +16,7 @@ export function useConversations(enabled = true) {
     queryKey: analysisKeys.conversations(),
     queryFn: listConversations,
     enabled,
+    staleTime: 30_000,
   }))
 }
 
@@ -24,5 +25,6 @@ export function useConversation(conversationId: string | null | undefined) {
     queryKey: analysisKeys.conversation(conversationId || "none"),
     queryFn: () => getConversation(conversationId!),
     enabled: Boolean(conversationId),
+    staleTime: 30_000,
   }))
 }

@@ -1,5 +1,15 @@
 "use client"
 
+import { SparklesIcon } from "lucide-react"
+
+import { Bubble, BubbleContent } from "@/components/ui/bubble"
+import {
+  Message,
+  MessageAvatar,
+  MessageContent,
+  MessageHeader,
+} from "@/components/ui/message"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { AnalysisVisuals } from "@/features/analysis/components/analysis-visuals"
 import type { ChartSpec } from "@/features/analysis/types"
 
@@ -15,19 +25,61 @@ export function AssistantMessage({
   streaming = false,
 }: AssistantMessageProps) {
   return (
-    <div className="space-y-3">
-      <p className="text-xs uppercase tracking-wide text-muted-foreground">
-        InsightFlow
-      </p>
-      {content ? (
-        <p className="whitespace-pre-wrap text-sm leading-6">
-          {content}
-          {streaming ? (
-            <span className="ml-0.5 inline-block h-4 w-1 animate-pulse bg-foreground/70 align-middle" />
-          ) : null}
-        </p>
-      ) : null}
-      <AnalysisVisuals charts={charts} />
-    </div>
+    <Message align="start">
+      <MessageAvatar>
+        <Avatar size="sm">
+          <AvatarFallback className="bg-primary/10 text-primary">
+            <SparklesIcon className="size-3.5" />
+          </AvatarFallback>
+        </Avatar>
+      </MessageAvatar>
+      <MessageContent>
+        <MessageHeader>InsightFlow</MessageHeader>
+        <Bubble variant="ghost" align="start" className="max-w-full">
+          <BubbleContent className="w-full max-w-full">
+            {content ? (
+              <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">
+                {content}
+                {streaming ? (
+                  <span
+                    aria-hidden
+                    className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-foreground/70 align-middle"
+                  />
+                ) : null}
+              </p>
+            ) : streaming ? (
+              <p className="text-sm text-muted-foreground">
+                <span className="shimmer">Writing answer…</span>
+              </p>
+            ) : null}
+            {!streaming && charts.length > 0 ? (
+              <AnalysisVisuals charts={charts} className="mt-3" />
+            ) : null}
+            {streaming && charts.length > 0 ? (
+              <AnalysisVisuals charts={charts} className="mt-3 opacity-90" />
+            ) : null}
+          </BubbleContent>
+        </Bubble>
+      </MessageContent>
+    </Message>
+  )
+}
+
+type UserMessageProps = {
+  content: string
+}
+
+export function UserMessage({ content }: UserMessageProps) {
+  return (
+    <Message align="end">
+      <MessageContent>
+        <MessageHeader>You</MessageHeader>
+        <Bubble variant="secondary" align="end">
+          <BubbleContent>
+            <p className="whitespace-pre-wrap text-sm leading-6">{content}</p>
+          </BubbleContent>
+        </Bubble>
+      </MessageContent>
+    </Message>
   )
 }
