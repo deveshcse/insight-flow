@@ -122,6 +122,7 @@ async def logout(
 async def forgot_password(session: AsyncSession, *, email: str) -> str:
     user = await user_repo.get_by_email(session, email)
     if user and user.is_active:
+        await token_repo.invalidate_active_password_reset_tokens(session, user.id)
         raw = generate_opaque_token()
         expires_at = datetime.now(UTC) + timedelta(hours=RESET_TOKEN_HOURS)
         await token_repo.create_password_reset_token(
@@ -132,7 +133,14 @@ async def forgot_password(session: AsyncSession, *, email: str) -> str:
         )
         settings = get_settings()
         reset_url = f"{settings.password_reset_url_base}?token={raw}"
-        await send_password_reset_email(to_email=user.email, reset_url=reset_url)
+        try:
+            await send_password_reset_email(to_email=user.email, reset_url=reset_url)
+        except Exception as exc:  # noqa: BLE001 — surface as HTTP, keep generic client copy
+            await session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Unable to send password reset email. Please try again later.",
+            ) from exc
         await session.commit()
     return GENERIC_RESET
 

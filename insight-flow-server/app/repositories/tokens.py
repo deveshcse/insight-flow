@@ -70,6 +70,20 @@ async def create_password_reset_token(
     return row
 
 
+async def invalidate_active_password_reset_tokens(
+    session: AsyncSession, user_id: UUID
+) -> None:
+    now = datetime.now(UTC)
+    await session.execute(
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user_id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+
+
 async def get_active_password_reset_token(
     session: AsyncSession, token_hash: str
 ) -> PasswordResetToken | None:

@@ -1,18 +1,35 @@
 "use client"
 
+import { isAxiosError } from "axios"
 import { toast } from "sonner"
 
-import { login, logout, register } from "@/features/auth/api/auth"
+import {
+  forgotPassword,
+  login,
+  logout,
+  register,
+  resetPassword,
+} from "@/features/auth/api/auth"
 import { authKeys } from "@/features/auth/api/query-keys"
 import { useAuthStore } from "@/features/auth/store"
 import type {
   AuthResponse,
+  ForgotPasswordPayload,
   LoginPayload,
+  MessageResponse,
   RegisterPayload,
+  ResetPasswordPayload,
 } from "@/features/auth/types"
 import { useAppMutation } from "@/hooks/use-app-mutation"
 
 const DEFAULT_REDIRECT = "/app"
+
+function apiErrorMessage(error: unknown, fallback: string) {
+  if (!isAxiosError(error)) return fallback
+  const detail = error.response?.data?.detail
+  if (typeof detail === "string" && detail.trim()) return detail
+  return fallback
+}
 
 function useCredentialMutation<TPayload>({
   key,
@@ -81,4 +98,43 @@ export function useLogout() {
       router.replace("/login")
     },
   }))
+}
+
+export function useForgotPassword() {
+  return useAppMutation<MessageResponse, Error, ForgotPasswordPayload>(() => ({
+    mutationKey: [...authKeys.all, "forgot-password"],
+    mutationFn: forgotPassword,
+    onSuccess: (data) => {
+      toast.success(data.message)
+    },
+    onError: (error) => {
+      toast.error(
+        apiErrorMessage(
+          error,
+          "Could not send password reset email. Please try again."
+        )
+      )
+    },
+  }))
+}
+
+export function useResetPassword() {
+  return useAppMutation<MessageResponse, Error, ResetPasswordPayload>(
+    ({ router }) => ({
+      mutationKey: [...authKeys.all, "reset-password"],
+      mutationFn: resetPassword,
+      onSuccess: (data) => {
+        toast.success(data.message)
+        router.replace("/login")
+      },
+      onError: (error) => {
+        toast.error(
+          apiErrorMessage(
+            error,
+            "Could not reset password. The link may be invalid or expired."
+          )
+        )
+      },
+    })
+  )
 }
