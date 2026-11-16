@@ -109,10 +109,7 @@ export function useForgotPassword() {
     },
     onError: (error) => {
       toast.error(
-        apiErrorMessage(
-          error,
-          "Could not send password reset email. Please try again."
-        )
+        apiErrorMessage(error, "No account found with this email.")
       )
     },
   }))

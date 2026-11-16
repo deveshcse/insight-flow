@@ -27,7 +27,7 @@ type ForgotPasswordFormProps = {
 
 export function ForgotPasswordForm({ className }: ForgotPasswordFormProps) {
   const forgotPassword = useForgotPassword()
-  const [submitted, setSubmitted] = useState(false)
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -37,8 +37,8 @@ export function ForgotPasswordForm({ className }: ForgotPasswordFormProps) {
     forgotPassword.mutate(
       { email },
       {
-        onSuccess: () => {
-          setSubmitted(true)
+        onSuccess: (data) => {
+          setSuccessMessage(data.message)
         },
       }
     )
@@ -50,16 +50,14 @@ export function ForgotPasswordForm({ className }: ForgotPasswordFormProps) {
         <CardHeader>
           <CardTitle>Forgot your password?</CardTitle>
           <CardDescription>
-            Enter your email and we&apos;ll send a reset link if an account
-            exists.
+            Enter your account email and we&apos;ll send a reset link.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {submitted ? (
+          {successMessage ? (
             <FieldGroup>
               <FieldDescription>
-                If an account exists with that email, password reset
-                instructions have been sent. Check your inbox and spam folder.
+                {successMessage} Check your inbox and spam folder.
               </FieldDescription>
               <Field>
                 <Button asChild variant="outline">

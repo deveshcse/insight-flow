@@ -18,10 +18,8 @@ from app.services.email_service import send_password_reset_email
 
 RESET_TOKEN_HOURS = 1
 GENERIC_CREDENTIALS = "Invalid email or password"
-GENERIC_RESET = (
-    "If an account exists with this email, "
-    "password reset instructions have been sent."
-)
+RESET_EMAIL_SENT = "Password reset instructions have been sent."
+RESET_EMAIL_NOT_FOUND = "No account found with this email."
 
 
 def _user_public(user: User) -> UserPublic:
@@ -121,28 +119,33 @@ async def logout(
 
 async def forgot_password(session: AsyncSession, *, email: str) -> str:
     user = await user_repo.get_by_email(session, email)
-    if user and user.is_active:
-        await token_repo.invalidate_active_password_reset_tokens(session, user.id)
-        raw = generate_opaque_token()
-        expires_at = datetime.now(UTC) + timedelta(hours=RESET_TOKEN_HOURS)
-        await token_repo.create_password_reset_token(
-            session,
-            user_id=user.id,
-            token_hash=hash_token(raw),
-            expires_at=expires_at,
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=RESET_EMAIL_NOT_FOUND,
         )
-        settings = get_settings()
-        reset_url = f"{settings.password_reset_url_base}?token={raw}"
-        try:
-            await send_password_reset_email(to_email=user.email, reset_url=reset_url)
-        except Exception as exc:  # noqa: BLE001 — surface as HTTP, keep generic client copy
-            await session.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Unable to send password reset email. Please try again later.",
-            ) from exc
-        await session.commit()
-    return GENERIC_RESET
+
+    await token_repo.invalidate_active_password_reset_tokens(session, user.id)
+    raw = generate_opaque_token()
+    expires_at = datetime.now(UTC) + timedelta(hours=RESET_TOKEN_HOURS)
+    await token_repo.create_password_reset_token(
+        session,
+        user_id=user.id,
+        token_hash=hash_token(raw),
+        expires_at=expires_at,
+    )
+    settings = get_settings()
+    reset_url = f"{settings.password_reset_url_base}?token={raw}"
+    try:
+        await send_password_reset_email(to_email=user.email, reset_url=reset_url)
+    except Exception as exc:  # noqa: BLE001 — surface as HTTP, keep generic client copy
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to send password reset email. Please try again later.",
+        ) from exc
+    await session.commit()
+    return RESET_EMAIL_SENT
 
 
 async def reset_password(
