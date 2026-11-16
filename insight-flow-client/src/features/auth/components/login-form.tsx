@@ -20,13 +20,12 @@ import {
 import { Input } from "@/components/ui/input"
 import { useLogin } from "@/features/auth/hooks/use-auth-mutations"
 
-export function LoginForm({
-  className,
-  redirectTo,
-  ...props
-}: React.ComponentProps<"div"> & {
+type LoginFormProps = {
+  className?: string
   redirectTo: string
-}) {
+}
+
+export function LoginForm({ className, redirectTo }: LoginFormProps) {
   const login = useLogin(redirectTo)
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -40,7 +39,7 @@ export function LoginForm({
   }
 
   return (
-    <div className={cn("flex flex-col gap-6", className)} {...props}>
+    <div className={cn("flex flex-col gap-6", className)}>
       <Card>
         <CardHeader>
           <CardTitle>Login to your account</CardTitle>

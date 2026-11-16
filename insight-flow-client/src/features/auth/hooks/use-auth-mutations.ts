@@ -12,20 +12,23 @@ import type {
 } from "@/features/auth/types"
 import { useAppMutation } from "@/hooks/use-app-mutation"
 
+const DEFAULT_REDIRECT = "/app"
+
 function useCredentialMutation<TPayload>({
   key,
   mutationFn,
   successMessage,
   errorMessage,
-  redirectTo,
+  redirectTo = DEFAULT_REDIRECT,
 }: {
   key: string
   mutationFn: (payload: TPayload) => Promise<AuthResponse>
   successMessage: string
   errorMessage: string
-  redirectTo: string
+  redirectTo?: string
 }) {
   const setAuth = useAuthStore((state) => state.setAuth)
+  const destination = redirectTo || DEFAULT_REDIRECT
 
   return useAppMutation<AuthResponse, Error, TPayload>(
     ({ router, queryClient }) => ({
@@ -34,9 +37,9 @@ function useCredentialMutation<TPayload>({
       onSuccess: (data) => {
         setAuth(data.user, data.access_token)
         queryClient.setQueryData(authKeys.session(), data.user)
-        void queryClient.invalidateQueries({ queryKey: authKeys.bootstrap() })
+        queryClient.setQueryData(authKeys.bootstrap(), data)
         toast.success(successMessage)
-        router.push(redirectTo)
+        router.replace(destination)
       },
       onError: () => {
         toast.error(errorMessage)
@@ -45,7 +48,7 @@ function useCredentialMutation<TPayload>({
   )
 }
 
-export function useLogin(redirectTo: string) {
+export function useLogin(redirectTo = DEFAULT_REDIRECT) {
   return useCredentialMutation<LoginPayload>({
     key: "login",
     mutationFn: login,
@@ -55,7 +58,7 @@ export function useLogin(redirectTo: string) {
   })
 }
 
-export function useRegister(redirectTo: string) {
+export function useRegister(redirectTo = DEFAULT_REDIRECT) {
   return useCredentialMutation<RegisterPayload>({
     key: "register",
     mutationFn: register,
@@ -75,7 +78,7 @@ export function useLogout() {
       clearAuth()
       queryClient.removeQueries({ queryKey: authKeys.all })
       toast.success("Logged out")
-      router.push("/login")
+      router.replace("/login")
     },
   }))
 }

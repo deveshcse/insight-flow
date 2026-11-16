@@ -14,15 +14,12 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { RestoreSession } from "@/features/auth/components/restore-session"
-import { requireAuth } from "@/features/auth/lib/require-auth"
 
-export default async function DashboardLayout({
+export default function DashboardLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
-  await requireAuth("/app")
-
   return (
     <RestoreSession>
       <SidebarProvider>
