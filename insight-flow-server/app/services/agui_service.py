@@ -157,7 +157,15 @@ async def stream_agui_run(
                 title=_title_from_question(question),
                 thread_id=str(new_id),
             )
-            await session.flush()
+
+        # Persist the question immediately so created_at precedes the answer.
+        await conversation_repo.add_message(
+            session,
+            conversation=conversation,
+            role="user",
+            content=question,
+        )
+        await session.commit()
 
         thread_id = conversation.thread_id
         yield encode(
@@ -279,12 +287,6 @@ async def stream_agui_run(
             "document_id": str(doc.id),
             "filename": doc.filename,
         }
-        await conversation_repo.add_message(
-            session,
-            conversation=conversation,
-            role="user",
-            content=question,
-        )
         await conversation_repo.add_message(
             session,
             conversation=conversation,

@@ -57,21 +57,10 @@ export function ChatShell({
   const conversationMessages = conversation?.messages
 
   const messages = useMemo(() => {
-    const roleRank = { user: 0, assistant: 1, system: 2 } as const
     const historyMessages: ChatMessage[] = !conversationMessages
       ? []
-      : [...conversationMessages]
+      : conversationMessages
           .filter((m) => m.role === "user" || m.role === "assistant")
-          .sort((a, b) => {
-            const time =
-              new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-            if (time !== 0) return time
-            // Same timestamp (common for saved pairs): question before answer.
-            return (
-              (roleRank[a.role as keyof typeof roleRank] ?? 9) -
-              (roleRank[b.role as keyof typeof roleRank] ?? 9)
-            )
-          })
           .map((m) => ({
             id: m.id,
             role: m.role as "user" | "assistant",
