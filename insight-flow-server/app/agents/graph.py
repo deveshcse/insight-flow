@@ -19,7 +19,7 @@ from app.connectors.csv_prep import prepare_dataframe
 from app.connectors.pandas_explorer import load_dataframe
 
 
-def build_csv_qa_graph(df):
+def build_csv_qa_graph(df, *, include_synthesizer: bool = True):
     graph = StateGraph(CsvQAState)
     graph.add_node("discovery", discovery_node)
     graph.add_node("planner", planner_node)
@@ -27,13 +27,17 @@ def build_csv_qa_graph(df):
         "csv_explorer",
         lambda state: csv_explorer_node(state, df=df),
     )
-    graph.add_node("synthesizer", synthesizer_node)
 
     graph.add_edge(START, "discovery")
     graph.add_edge("discovery", "planner")
     graph.add_edge("planner", "csv_explorer")
-    graph.add_edge("csv_explorer", "synthesizer")
-    graph.add_edge("synthesizer", END)
+    if include_synthesizer:
+        graph.add_node("synthesizer", synthesizer_node)
+        graph.add_edge("csv_explorer", "synthesizer")
+        graph.add_edge("synthesizer", END)
+    else:
+        # AG-UI streams the synthesizer answer outside the graph.
+        graph.add_edge("csv_explorer", END)
     return graph.compile()
 
 
@@ -87,6 +91,7 @@ def stream_csv_qa(
     filename: str,
     profile: dict[str, Any] | None,
     csv_bytes: bytes,
+    include_synthesizer: bool = True,
 ) -> Iterator[tuple[str, CsvQAState]]:
     """Yield (node_name, state_update) pairs, then a final ('__end__', full_state)."""
     df, prep_profile = _load_and_prep(csv_bytes)
@@ -97,7 +102,7 @@ def stream_csv_qa(
         prep_profile=prep_profile,
         stored_profile=profile,
     )
-    app = build_csv_qa_graph(df)
+    app = build_csv_qa_graph(df, include_synthesizer=include_synthesizer)
     merged: CsvQAState = dict(initial)
     for update in app.stream(initial, stream_mode="updates"):
         for node_name, node_state in update.items():

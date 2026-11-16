@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Iterator
 from typing import Any, Literal
 
 import pandas as pd
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from app.agents.chart_rules import charts_from_query_result, should_emit_charts
-from app.agents.prompts import EXPLORER_SYSTEM, PLANNER_SYSTEM, SYNTHESIZER_SYSTEM
+from app.agents.prompts import (
+    CHART_PLANNER_SYSTEM,
+    EXPLORER_SYSTEM,
+    PLANNER_SYSTEM,
+    SYNTHESIZER_SYSTEM,
+)
 from app.agents.state import AgentStep, CsvQAState
 from app.agents.suggestions import suggest_follow_up
 from app.connectors.pandas_explorer import (
@@ -69,21 +76,13 @@ class ChartSpec(BaseModel):
     )
 
 
-class FinalAnswer(BaseModel):
-    answer: str = Field(
-        description=(
-            "Natural-language answer following the analyst answer format: "
-            "lead with answer+units, then Based on line, then caveats. "
-            "Do not describe ASCII charts or show code unless asked."
-        )
-    )
+class ChartsPayload(BaseModel):
     charts: list[ChartSpec] = Field(
         default_factory=list,
         description=(
             "Chart specs from the analysis result. REQUIRED when the result has "
-            "2+ rows for show/compare/every/each/by/sorted/rank/trend questions "
-            "(e.g. profit margin of every industry). Use bar for sorted category "
-            "comparisons. Empty only for single-number or schema-only answers."
+            "2+ rows for show/compare/every/each/by/sorted/rank/trend questions. "
+            "Empty only for single-number or schema-only answers."
         ),
     )
 
@@ -257,101 +256,222 @@ def _normalize_charts(charts: list[ChartSpec]) -> list[dict[str, Any]]:
     return normalized
 
 
-def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
+def _chart_title(question: str) -> str:
+    cleaned = " ".join(question.strip().split())
+    if len(cleaned) <= 80:
+        return cleaned.rstrip(".")
+    return f"{cleaned[:77].rstrip()}..."
+
+
+def _message_text(content: Any) -> str:
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict):
+                if block.get("text"):
+                    parts.append(str(block["text"]))
+            else:
+                text = getattr(block, "text", None)
+                if text:
+                    parts.append(str(text))
+        return "".join(parts)
+    return str(content)
+
+
+def _analysis_failed(state: CsvQAState) -> bool:
+    return bool(state.get("error")) and not state.get("query_result")
+
+
+def _error_answer(state: CsvQAState) -> str:
     profile = _active_profile(state)
-    if state.get("error") and not state.get("query_result"):
-        cols = [c.get("name") for c in (profile.get("columns") or []) if c.get("name")]
-        answer = (
-            "I could not complete the analysis for this question. "
-            f"Error: {state.get('error')}"
-        )
-        if cols:
-            answer += f" Available columns: {', '.join(str(c) for c in cols)}."
-        return {
-            "answer": answer,
-            "charts": [],
-            "next_question": None,
-            "steps": _append_step(
-                state.get("steps"),
-                agent="synthesizer",
-                status="completed",
-                detail="Reported analysis error",
-            ),
-        }
+    cols = [c.get("name") for c in (profile.get("columns") or []) if c.get("name")]
+    answer = (
+        "I could not complete the analysis for this question. "
+        f"Error: {state.get('error')}"
+    )
+    if cols:
+        answer += f" Available columns: {', '.join(str(c) for c in cols)}."
+    return answer
+
+
+def _synthesizer_messages(state: CsvQAState) -> list[BaseMessage]:
+    profile = _active_profile(state)
+    result = state.get("query_result") or {}
+    return [
+        SystemMessage(content=SYNTHESIZER_SYSTEM),
+        HumanMessage(
+            content=json.dumps(
+                {
+                    "question": state.get("question"),
+                    "filename": state.get("filename"),
+                    "plan": state.get("plan_steps") or [],
+                    "warnings": profile.get("warnings") or [],
+                    "notes": profile.get("notes") or [],
+                    "long_format": profile.get("long_format"),
+                    "columns": [
+                        {
+                            "name": c.get("name"),
+                            "dtype": c.get("dtype"),
+                            "role": c.get("role"),
+                        }
+                        for c in (profile.get("columns") or [])
+                    ],
+                    "code": state.get("explorer_code"),
+                    "result": result,
+                    "error": state.get("error") or None,
+                },
+                default=str,
+            )
+        ),
+    ]
+
+
+_JSON_FENCE_RE = re.compile(r"```(?:json|JSON)?\s*[\s\S]*?```", re.MULTILINE)
+_TRAILING_JSON_RE = re.compile(
+    r"\n\s*\{\s*\"(?:type|suggestions|charts|title|series)\"[\s\S]*\}\s*$"
+)
+
+
+def sanitize_answer_text(text: str) -> str:
+    """Drop chart/suggestion JSON the model sometimes appends to prose."""
+    cleaned = _JSON_FENCE_RE.sub("", text or "")
+    cleaned = _TRAILING_JSON_RE.sub("", cleaned)
+    return cleaned.strip()
+
+
+def _iter_without_json_fences(deltas: Iterator[str]) -> Iterator[str]:
+    """Stream deltas while suppressing fenced ``` / ```json blocks."""
+    buf = ""
+    in_fence = False
+    for delta in deltas:
+        buf += delta
+        while True:
+            if not in_fence:
+                idx = buf.find("```")
+                if idx == -1:
+                    if len(buf) > 2:
+                        yield buf[:-2]
+                        buf = buf[-2:]
+                    break
+                if idx:
+                    yield buf[:idx]
+                buf = buf[idx + 3 :]
+                in_fence = True
+                nl = buf.find("\n")
+                if nl != -1:
+                    buf = buf[nl + 1 :]
+            else:
+                idx = buf.find("```")
+                if idx == -1:
+                    if buf.endswith("``"):
+                        buf = "``"
+                    elif buf.endswith("`"):
+                        buf = "`"
+                    else:
+                        buf = ""
+                    break
+                buf = buf[idx + 3 :].lstrip("\n")
+                in_fence = False
+    if not in_fence and buf.strip("`"):
+        yield sanitize_answer_text(buf) if buf.strip().startswith("{") else buf
+
+
+def iter_synthesizer_answer(state: CsvQAState) -> Iterator[str]:
+    """Yield plain-text answer tokens from the synthesizer LLM."""
+    if _analysis_failed(state):
+        yield _error_answer(state)
+        return
 
     llm = get_chat_model(temperature=0.2)
-    structured = llm.with_structured_output(FinalAnswer)
-    result = state.get("query_result") or {}
-    final: FinalAnswer = structured.invoke(
-        [
-            SystemMessage(content=SYNTHESIZER_SYSTEM),
-            HumanMessage(
-                content=json.dumps(
-                    {
-                        "question": state.get("question"),
-                        "filename": state.get("filename"),
-                        "plan": state.get("plan_steps") or [],
-                        "warnings": profile.get("warnings") or [],
-                        "notes": profile.get("notes") or [],
-                        "long_format": profile.get("long_format"),
-                        "columns": [
-                            {
-                                "name": c.get("name"),
-                                "dtype": c.get("dtype"),
-                                "role": c.get("role"),
-                            }
-                            for c in (profile.get("columns") or [])
-                        ],
-                        "code": state.get("explorer_code"),
-                        "result": result,
-                        "error": state.get("error") or None,
-                    },
-                    default=str,
-                )
-            ),
-        ]
-    )
-    charts = _normalize_charts(final.charts)
-    if should_emit_charts(
-        question=str(state.get("question") or ""),
-        query_result=result if isinstance(result, dict) else None,
-        existing=charts,
-    ):
-        charts = charts_from_query_result(
-            result if isinstance(result, dict) else None,
-            title=_chart_title(str(state.get("question") or "")),
-        )
-    answer_text = final.answer.strip()
-    next_question = None
+
+    def _raw() -> Iterator[str]:
+        for chunk in llm.stream(_synthesizer_messages(state)):
+            text = _message_text(getattr(chunk, "content", None))
+            if text:
+                yield text
+
+    yield from _iter_without_json_fences(_raw())
+
+
+def resolve_charts(state: CsvQAState) -> list[dict[str, Any]]:
+    """Build charts one-shot: deterministic rules first, LLM fallback."""
+    if _analysis_failed(state):
+        return []
+
+    question = str(state.get("question") or "")
+    result = state.get("query_result") if isinstance(state.get("query_result"), dict) else None
+    charts = charts_from_query_result(result, title=_chart_title(question))
+    if charts:
+        return charts
+    if not should_emit_charts(question=question, query_result=result, existing=[]):
+        return []
+
+    profile = _active_profile(state)
     try:
-        next_question = suggest_follow_up(
+        llm = get_chat_model(temperature=0)
+        structured = llm.with_structured_output(ChartsPayload)
+        payload: ChartsPayload = structured.invoke(
+            [
+                SystemMessage(content=CHART_PLANNER_SYSTEM),
+                HumanMessage(
+                    content=json.dumps(
+                        {
+                            "question": question,
+                            "filename": state.get("filename"),
+                            "result": result,
+                            "warnings": profile.get("warnings") or [],
+                        },
+                        default=str,
+                    )
+                ),
+            ]
+        )
+        return _normalize_charts(payload.charts)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _follow_up(state: CsvQAState, *, answer: str) -> dict[str, Any] | None:
+    try:
+        return suggest_follow_up(
             filename=str(state.get("filename") or ""),
-            profile=profile,
+            profile=_active_profile(state),
             question=str(state.get("question") or ""),
-            answer=answer_text,
+            answer=answer,
             asked=[str(state.get("question") or "")],
         )
     except Exception:  # noqa: BLE001
-        next_question = None
+        return None
+
+
+def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
+    """Non-streaming synthesizer (used by invoke / ask). Text streams when AG-UI runs."""
+    answer_text = sanitize_answer_text("".join(iter_synthesizer_answer(state)))
+    charts = resolve_charts(state)
+    next_question = _follow_up(state, answer=answer_text)
+    detail = (
+        "Reported analysis error"
+        if _analysis_failed(state)
+        else (
+            f"Final answer ready · {len(charts)} chart(s)"
+            if charts
+            else "Final answer ready"
+        )
+    )
     return {
-        "answer": answer_text,
+        "answer": answer_text or "No answer was produced.",
         "charts": charts,
         "next_question": next_question,
         "steps": _append_step(
             state.get("steps"),
             agent="synthesizer",
             status="completed",
-            detail=(
-                f"Final answer ready · {len(charts)} chart(s)"
-                if charts
-                else "Final answer ready"
-            ),
+            detail=detail,
         ),
     }
-
-
-def _chart_title(question: str) -> str:
-    cleaned = " ".join(question.strip().split())
-    if len(cleaned) <= 80:
-        return cleaned.rstrip(".")
-    return f"{cleaned[:77].rstrip()}..."

@@ -30,6 +30,13 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.graph import stream_csv_qa
+from app.agents.nodes import (
+    _append_step,
+    _follow_up,
+    iter_synthesizer_answer,
+    resolve_charts,
+    sanitize_answer_text,
+)
 from app.models.user import User
 from app.repositories import conversations as conversation_repo
 from app.repositories import documents as document_repo
@@ -38,6 +45,7 @@ from app.services.analysis_service import _title_from_question
 
 # Order matches the LangGraph CSV Q&A pipeline. StepStarted is emitted for the
 # *upcoming* node so the UI can show which agent is working during LLM calls.
+# Synthesizer runs outside the graph so answer tokens can stream live.
 PIPELINE_STEPS = ("discovery", "planner", "csv_explorer", "synthesizer")
 
 
@@ -70,12 +78,6 @@ def _forwarded_props(input_data: RunAgentInput) -> dict[str, Any]:
     if hasattr(props, "model_dump"):
         return props.model_dump()
     return {}
-
-
-def _chunk_text(text: str, size: int = 48) -> list[str]:
-    if not text:
-        return []
-    return [text[i : i + size] for i in range(0, len(text), size)]
 
 
 async def stream_agui_run(
@@ -200,6 +202,7 @@ async def stream_agui_run(
                     filename=doc.filename,
                     profile=doc.profile,
                     csv_bytes=csv_bytes,
+                    include_synthesizer=False,
                 ):
                     _enqueue(item)
             except Exception as exc:  # noqa: BLE001
@@ -279,11 +282,91 @@ async def stream_agui_run(
 
         await producer
 
-        answer = (final_state.get("answer") or "").strip() or "No answer was produced."
-        charts = final_state.get("charts") or []
-        next_question = final_state.get("next_question")
+        # Stream synthesizer prose tokens live; charts stay one-shot after text.
         message_id = str(uuid4())
+        yield encode(
+            TextMessageStartEvent(message_id=message_id, role="assistant")
+        )
 
+        synth_queue: asyncio.Queue[
+            tuple[str, Any] | None
+        ] = asyncio.Queue()
+
+        def _enqueue_synth(item: tuple[str, Any] | None) -> None:
+            loop.call_soon_threadsafe(synth_queue.put_nowait, item)
+
+        def _synthesize() -> None:
+            try:
+                parts: list[str] = []
+                for delta in iter_synthesizer_answer(final_state):
+                    parts.append(delta)
+                    _enqueue_synth(("token", delta))
+                answer_text = (
+                    sanitize_answer_text("".join(parts)) or "No answer was produced."
+                )
+                charts = resolve_charts(final_state)
+                next_question = _follow_up(final_state, answer=answer_text)
+                detail = (
+                    f"Final answer ready · {len(charts)} chart(s)"
+                    if charts
+                    else "Final answer ready"
+                )
+                steps = _append_step(
+                    final_state.get("steps"),
+                    agent="synthesizer",
+                    status="completed",
+                    detail=detail,
+                )
+                _enqueue_synth(
+                    (
+                        "done",
+                        {
+                            "answer": answer_text,
+                            "charts": charts,
+                            "next_question": next_question,
+                            "steps": steps,
+                        },
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001
+                _enqueue_synth(("error", str(exc) or exc.__class__.__name__))
+            finally:
+                _enqueue_synth(None)
+
+        synth_producer = loop.run_in_executor(None, _synthesize)
+
+        answer = "No answer was produced."
+        charts: list[Any] = []
+        next_question = None
+        while True:
+            item = await synth_queue.get()
+            if item is None:
+                break
+            kind, payload = item
+            if kind == "token":
+                yield encode(
+                    TextMessageContentEvent(
+                        message_id=message_id,
+                        delta=str(payload),
+                    )
+                )
+            elif kind == "done":
+                answer = str(payload.get("answer") or answer)
+                charts = list(payload.get("charts") or [])
+                next_question = payload.get("next_question")
+                final_state["answer"] = answer
+                final_state["charts"] = charts
+                final_state["next_question"] = next_question
+                final_state["steps"] = payload.get("steps") or final_state.get(
+                    "steps"
+                )
+            elif kind == "error":
+                raise RuntimeError(str(payload) or "Synthesizer failed")
+
+        await synth_producer
+
+        # Charts/suggestions before TextMessageEnd so the client can attach them
+        # to the streaming assistant message as it finalizes.
         if charts:
             yield encode(
                 CustomEvent(name="charts", value={"charts": charts})
@@ -296,15 +379,19 @@ async def stream_agui_run(
                 )
             )
 
-        yield encode(
-            TextMessageStartEvent(message_id=message_id, role="assistant")
-        )
-        for chunk in _chunk_text(answer):
-            yield encode(
-                TextMessageContentEvent(message_id=message_id, delta=chunk)
-            )
-            await asyncio.sleep(0)
         yield encode(TextMessageEndEvent(message_id=message_id))
+        yield encode(
+            StepFinishedEvent(
+                step_name="synthesizer",
+                metadata={
+                    "detail": (
+                        f"Final answer ready · {len(charts)} chart(s)"
+                        if charts
+                        else "Final answer ready"
+                    )
+                },
+            )
+        )
 
         meta = {
             "plan_steps": final_state.get("plan_steps") or [],
