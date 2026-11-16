@@ -32,13 +32,6 @@ type RunResult = {
   charts: ChartSpec[]
 }
 
-const PIPELINE = [
-  "discovery",
-  "planner",
-  "csv_explorer",
-  "synthesizer",
-] as const
-
 const STEP_TITLES: Record<string, string> = {
   discovery: "Discovery",
   planner: "Planner",
@@ -63,14 +56,6 @@ function stepAction(name: string) {
 
 function stepStatusLabel(name: string) {
   return `${stepTitle(name)} · ${stepAction(name)}`
-}
-
-function initialPipelineSteps(): LiveStep[] {
-  return PIPELINE.map((name) => ({
-    name,
-    status: "pending" as const,
-    detail: stepAction(name),
-  }))
 }
 
 function toConversationMessage(
@@ -233,7 +218,9 @@ export function useAguiRun() {
       setLiveNextQuestion(null)
       setStreamingText("")
       setStatusLabel("Connecting to agents…")
-      setLiveSteps(initialPipelineSteps())
+      // Only reveal agents as STEP_STARTED arrives over SSE — do not seed the
+      // full pipeline as pending (that looked like everything was running).
+      setLiveSteps([])
       assistantIdRef.current = null
       chartsRef.current = []
       nextQuestionRef.current = null
@@ -287,26 +274,38 @@ export function useAguiRun() {
               const name = event.stepName
               setStatusLabel(stepStatusLabel(name))
               setLiveSteps((prev) => {
-                const exists = prev.some((s) => s.name === name)
-                if (!exists) {
-                  return [
-                    ...prev.filter((s) => s.name !== "bootstrap"),
-                    {
-                      name,
-                      status: "running",
-                      detail: stepAction(name),
-                    },
-                  ]
-                }
-                return prev.map((s) =>
-                  s.name === name
-                    ? {
-                        ...s,
-                        status: "running",
-                        detail: s.detail || stepAction(name),
-                      }
-                    : s
+                const withoutFuture = prev.filter(
+                  (s) =>
+                    s.name !== name &&
+                    s.name !== "bootstrap" &&
+                    s.status !== "pending"
                 )
+                const exists = withoutFuture.some((s) => s.name === name)
+                if (exists) {
+                  return withoutFuture.map((s) =>
+                    s.name === name
+                      ? {
+                          ...s,
+                          status: "running",
+                          detail: stepAction(name),
+                        }
+                      : s.status === "running"
+                        ? { ...s, status: "completed" }
+                        : s
+                  )
+                }
+                return [
+                  ...withoutFuture.map((s) =>
+                    s.status === "running"
+                      ? { ...s, status: "completed" as const }
+                      : s
+                  ),
+                  {
+                    name,
+                    status: "running" as const,
+                    detail: stepAction(name),
+                  },
+                ]
               })
             },
             onStepFinishedEvent: ({ event }) => {
@@ -316,8 +315,19 @@ export function useAguiRun() {
                 | undefined
               const detail = meta?.detail || stepAction(name)
               const failed = meta?.status === "failed"
-              setLiveSteps((prev) =>
-                prev.map((s) =>
+              setLiveSteps((prev) => {
+                const exists = prev.some((s) => s.name === name)
+                if (!exists) {
+                  return [
+                    ...prev,
+                    {
+                      name,
+                      status: failed ? "failed" : "completed",
+                      detail,
+                    },
+                  ]
+                }
+                return prev.map((s) =>
                   s.name === name
                     ? {
                         ...s,
@@ -326,7 +336,7 @@ export function useAguiRun() {
                       }
                     : s
                 )
-              )
+              })
             },
             onToolCallStartEvent: ({ event }) => {
               toolArgsRef.current[event.toolCallId] = ""

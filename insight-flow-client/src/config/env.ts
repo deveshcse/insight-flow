@@ -6,7 +6,8 @@ type PublicEnv = {
 export const env: PublicEnv = {
   NEXT_PUBLIC_APP_URL:
     process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
-  // Same-origin proxy avoids CORS preflight (OPTIONS) during local chat.
+  // FastAPI origin (CORS). Prefer localhost (not 127.0.0.1) so refresh
+  // cookies stay same-site with NEXT_PUBLIC_APP_URL on localhost:3000.
   NEXT_PUBLIC_API_URL:
-    process.env.NEXT_PUBLIC_API_URL ?? "/api/proxy",
+    process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000",
 }

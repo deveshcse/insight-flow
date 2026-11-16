@@ -88,13 +88,23 @@ export function AgentTrace({
       ) : null}
 
       {steps.map((step) => (
-        <TraceLine key={step.name} status={stepStatus(step.status)}>
+        <TraceLine
+          key={step.name}
+          status={stepStatus(step.status)}
+          className={
+            step.status === "running"
+              ? "text-foreground **:data-[slot=trace-description]:text-foreground/70"
+              : undefined
+          }
+        >
           <TraceIcon>
             <StepGlyph status={step.status} />
           </TraceIcon>
           <TraceTitle>{stepDisplayName(step.name)}</TraceTitle>
           <TraceDescription>
-            {step.detail || step.status}
+            {step.status === "running" && step.detail
+              ? `Running — ${step.detail}`
+              : step.detail}
           </TraceDescription>
         </TraceLine>
       ))}
