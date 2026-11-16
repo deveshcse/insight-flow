@@ -28,7 +28,7 @@ def get_chat_model(
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         return ChatGoogleGenerativeAI(
-            model=model_name or "gemini-2.0-flash",
+            model=model_name or "gemini-3.8-flash",
             google_api_key=settings.google_api_key,
             temperature=temperature,
         )

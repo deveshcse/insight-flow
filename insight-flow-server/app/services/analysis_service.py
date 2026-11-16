@@ -80,13 +80,31 @@ async def ask(
         )
 
     csv_bytes = storage_service.download_bytes(doc.storage_path)
-    result = run_csv_qa(
-        question=question,
-        document_id=doc.id,
-        filename=doc.filename,
-        profile=doc.profile,
-        csv_bytes=csv_bytes,
-    )
+    try:
+        result = run_csv_qa(
+            question=question,
+            document_id=doc.id,
+            filename=doc.filename,
+            profile=doc.profile,
+            csv_bytes=csv_bytes,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        detail = str(exc) or exc.__class__.__name__
+        # Surface provider/model misconfig without dumping a raw ASGI 500.
+        if "NOT_FOUND" in detail or "no longer available" in detail.lower():
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=(
+                    "LLM model unavailable. Set DEFAULT_LLM_MODEL to a current "
+                    "Gemini model (e.g. gemini-3.8-flash) and restart the API."
+                ),
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Analysis failed: {detail}",
+        ) from exc
 
     answer = (result.get("answer") or "").strip() or "No answer was produced."
     meta = {
