@@ -81,7 +81,7 @@ class Settings(BaseSettings):
     openrouter_api_key: str = Field(default="", alias="OPENROUTER_API_KEY")
     default_llm_provider: str = Field(default="google", alias="DEFAULT_LLM_PROVIDER")
     default_llm_model: str = Field(
-        default="gemini-3.8-flash", alias="DEFAULT_LLM_MODEL"
+        default="gemini-3.1-flash-lite", alias="DEFAULT_LLM_MODEL"
     )
 
     @property
