@@ -19,7 +19,15 @@ uv sync
 ## Run
 
 ```bash
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uv run dev
+```
+
+Defaults come from `.env` (`API_HOST`, `API_PORT`, usually `127.0.0.1:8000`). Reload is on in development.
+
+Equivalent long form:
+
+```bash
+uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 ## Migrations (Alembic)
