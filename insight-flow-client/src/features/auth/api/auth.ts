@@ -12,10 +12,13 @@ export async function login(payload: LoginPayload) {
 }
 
 export async function register(payload: RegisterPayload) {
-  const { data } = await apiClient.post<AuthResponse>(
-    "/auth/register",
-    payload
-  )
+  const { data } = await apiClient.post<AuthResponse>("/auth/register", payload)
+  return data
+}
+
+/** Relies on the HTTP-only refresh_token cookie (withCredentials). */
+export async function refreshSession() {
+  const { data } = await apiClient.post<AuthResponse>("/auth/refresh")
   return data
 }
 

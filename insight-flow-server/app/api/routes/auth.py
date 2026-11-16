@@ -1,15 +1,19 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cookies import (
+    REFRESH_COOKIE_NAME,
+    clear_refresh_cookie,
+    set_refresh_cookie,
+)
 from app.core.dependencies import get_current_user, get_current_user_optional
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
+    AuthResponse,
     ForgotPasswordRequest,
     LoginRequest,
-    LogoutRequest,
     MessageResponse,
-    RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
     TokenPairResponse,
@@ -20,44 +24,71 @@ from app.services import auth_service
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _auth_response(tokens: TokenPairResponse, response: Response) -> AuthResponse:
+    set_refresh_cookie(response, tokens.refresh_token)
+    return AuthResponse(
+        access_token=tokens.access_token,
+        token_type=tokens.token_type,
+        user=tokens.user,
+    )
+
+
 @router.post(
     "/register",
-    response_model=TokenPairResponse,
+    response_model=AuthResponse,
     status_code=status.HTTP_201_CREATED,
 )
 async def register(
-    body: RegisterRequest, session: AsyncSession = Depends(get_db)
-) -> TokenPairResponse:
-    return await auth_service.register(
+    body: RegisterRequest,
+    response: Response,
+    session: AsyncSession = Depends(get_db),
+) -> AuthResponse:
+    tokens = await auth_service.register(
         session, name=body.name, email=body.email, password=body.password
     )
+    return _auth_response(tokens, response)
 
 
-@router.post("/login", response_model=TokenPairResponse)
+@router.post("/login", response_model=AuthResponse)
 async def login(
-    body: LoginRequest, session: AsyncSession = Depends(get_db)
-) -> TokenPairResponse:
-    return await auth_service.login(
+    body: LoginRequest,
+    response: Response,
+    session: AsyncSession = Depends(get_db),
+) -> AuthResponse:
+    tokens = await auth_service.login(
         session, email=body.email, password=body.password
     )
+    return _auth_response(tokens, response)
 
 
-@router.post("/refresh", response_model=TokenPairResponse)
+@router.post("/refresh", response_model=AuthResponse)
 async def refresh(
-    body: RefreshRequest, session: AsyncSession = Depends(get_db)
-) -> TokenPairResponse:
-    return await auth_service.refresh(session, refresh_token=body.refresh_token)
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_db),
+) -> AuthResponse:
+    refresh_token = request.cookies.get(REFRESH_COOKIE_NAME)
+    if not refresh_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing refresh token",
+        )
+    tokens = await auth_service.refresh(session, refresh_token=refresh_token)
+    return _auth_response(tokens, response)
 
 
 @router.post("/logout", response_model=MessageResponse)
 async def logout(
-    body: LogoutRequest,
+    request: Request,
+    response: Response,
     session: AsyncSession = Depends(get_db),
     current_user: User | None = Depends(get_current_user_optional),
 ) -> MessageResponse:
+    refresh_token = request.cookies.get(REFRESH_COOKIE_NAME)
     await auth_service.logout(
-        session, user=current_user, refresh_token=body.refresh_token
+        session, user=current_user, refresh_token=refresh_token
     )
+    clear_refresh_cookie(response)
     return MessageResponse(message="Logged out")
 
 

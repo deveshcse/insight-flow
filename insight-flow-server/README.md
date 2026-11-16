@@ -33,3 +33,4 @@ uv run alembic upgrade head
 - Health: http://localhost:8000/health
 - Docs: http://localhost:8000/docs
 - Auth: `/auth/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password`, `/me`
+- Documents: `/documents` (upload/list/get/download/delete; requires Bearer token)

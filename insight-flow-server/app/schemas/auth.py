@@ -15,14 +15,6 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
-class RefreshRequest(BaseModel):
-    refresh_token: str = Field(min_length=20)
-
-
-class LogoutRequest(BaseModel):
-    refresh_token: str | None = None
-
-
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
@@ -41,7 +33,17 @@ class UserPublic(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class AuthResponse(BaseModel):
+    """Access token is returned in the body; refresh token is HTTP-only cookie."""
+
+    access_token: str
+    token_type: str = "bearer"
+    user: UserPublic
+
+
 class TokenPairResponse(BaseModel):
+    """Internal service result before cookie attachment."""
+
     access_token: str
     refresh_token: str
     token_type: str = "bearer"

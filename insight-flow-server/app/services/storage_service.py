@@ -27,9 +27,10 @@ def upload_bytes(*, storage_path: str, content: bytes, content_type: str) -> str
             },
         )
     except Exception as exc:  # noqa: BLE001
+        detail = getattr(exc, "message", None) or str(exc) or exc.__class__.__name__
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Storage upload failed: {exc.__class__.__name__}",
+            detail=f"Storage upload failed: {detail}",
         ) from exc
     return bucket
 
