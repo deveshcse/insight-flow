@@ -106,7 +106,7 @@ For `scatter`, use `x.values` for the first numeric column and a single series f
 import json
 
 def chart_spec(kind, title, wide, x_label, y_label, unit="", notes=None):
-    """wide: DataFrame. Index = x values, one column per series."""
+    # wide: DataFrame. Index = x values, one column per series.
     return {
         "type": kind,
         "title": title,
