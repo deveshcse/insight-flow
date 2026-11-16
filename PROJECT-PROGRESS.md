@@ -134,7 +134,8 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Env keys wired (`GOOGLE_API_KEY` etc. — **set a real key in `.env`**)
 - [x] LangGraph shared state (`CsvQAState`)
 - [x] Discovery + Planner + **CSV Explorer (pandas)** + Synthesizer (SQL analyst removed from CSV path)
-- [x] Restricted pandas execution for uploads (`pandas_explorer`)
+- [x] Data Analyst instructions: STEP 0 prep/profile + critical rules in agent prompts
+- [x] Restricted pandas execution for uploads (`pandas_explorer`; `pd`/`np`/`re`, no plotting)
 - [x] Conversations table (`user_id`, `thread_id`) + `/analysis` APIs
 - [x] Authenticated ownership checks on ask/conversation/AG-UI routes
 - [x] Chat UI: `/app` + `/app/c/[id]`, sidebar conversation list, absolute composer

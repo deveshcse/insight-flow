@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import ast
 import io
+import re
 from contextlib import redirect_stdout
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 FORBIDDEN_NODES = (
@@ -144,7 +146,13 @@ def execute_pandas_code(df: pd.DataFrame, code: str) -> dict[str, Any]:
         "isinstance": isinstance,
         "print": print,
     }
-    local_ns: dict[str, Any] = {"df": df.copy(), "pd": pd, "result": None}
+    local_ns: dict[str, Any] = {
+        "df": df.copy(),
+        "pd": pd,
+        "np": np,
+        "re": re,
+        "result": None,
+    }
     global_ns: dict[str, Any] = {"__builtins__": safe_builtins}
 
     stdout = io.StringIO()

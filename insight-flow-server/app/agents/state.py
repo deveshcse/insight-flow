@@ -16,6 +16,7 @@ class CsvQAState(TypedDict, total=False):
     document_id: str
     filename: str
     profile: dict[str, Any]
+    prep_profile: dict[str, Any]
     schema_columns: list[dict[str, str]]
     plan_steps: list[str]
     explorer_code: str

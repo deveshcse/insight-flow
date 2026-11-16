@@ -9,6 +9,7 @@ import pandas as pd
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
+from app.agents.prompts import EXPLORER_SYSTEM, PLANNER_SYSTEM, SYNTHESIZER_SYSTEM
 from app.agents.state import AgentStep, CsvQAState
 from app.connectors.pandas_explorer import (
     PandasExplorerError,
@@ -21,17 +22,25 @@ class AnalysisPlan(BaseModel):
     steps: list[str] = Field(
         description="Ordered analytical steps to answer the question"
     )
+    assumptions: list[str] = Field(
+        default_factory=list,
+        description="Ambiguity choices, e.g. which column was taken as 'sales'",
+    )
 
 
 class PandasAnalysis(BaseModel):
     code: str = Field(
         description=(
-            "Python code that analyzes the DataFrame `df` using pandas (`pd`). "
-            "Assign the final tabular answer payload to a variable named `result`. "
-            "Do not import modules, plot, or use file/network APIs."
+            "Python code that analyzes the DataFrame `df` using pandas (`pd`), "
+            "numpy (`np`), and `re` if needed. Assign the final tabular answer "
+            "payload to `result`. Do not import modules or plot."
         )
     )
     rationale: str = Field(description="Brief reason for this analysis")
+    filters_used: list[str] = Field(
+        default_factory=list,
+        description="Filters/columns intended (period, category, measure, etc.)",
+    )
 
 
 class ChartSpec(BaseModel):
@@ -60,7 +69,11 @@ class ChartSpec(BaseModel):
 
 class FinalAnswer(BaseModel):
     answer: str = Field(
-        description="Clear natural-language answer; do not describe ASCII charts"
+        description=(
+            "Natural-language answer following the analyst answer format: "
+            "lead with answer+units, then Based on line, then caveats. "
+            "Do not describe ASCII charts or show code unless asked."
+        )
     )
     charts: list[ChartSpec] = Field(
         default_factory=list,
@@ -80,20 +93,35 @@ def _append_step(
     return next_steps
 
 
+def _active_profile(state: CsvQAState) -> dict[str, Any]:
+    return state.get("prep_profile") or state.get("profile") or {}
+
+
 def discovery_node(state: CsvQAState) -> dict[str, Any]:
-    profile = state.get("profile") or {}
+    """Use STEP 0 prep profile (already computed) as discovery output."""
+    profile = _active_profile(state)
     columns = profile.get("columns") or []
     schema_columns = [
-        {"name": str(c.get("name", "")), "dtype": str(c.get("dtype", "unknown"))}
+        {
+            "name": str(c.get("name", "")),
+            "dtype": str(c.get("dtype", "unknown")),
+            "role": str(c.get("role", "")),
+            "missing": c.get("missing"),
+            "unique": c.get("unique"),
+        }
         for c in columns
         if c.get("name")
     ]
-    detail = (
-        f"Found {profile.get('row_count', '?')} rows × "
-        f"{profile.get('column_count', len(schema_columns))} columns"
-    )
+    shape = profile.get("shape") or [
+        profile.get("row_count"),
+        profile.get("column_count", len(schema_columns)),
+    ]
+    warn_n = len(profile.get("warnings") or [])
+    detail = f"Profiled {shape[0]}×{shape[1]} · {warn_n} warning(s)"
     return {
-        "schema_columns": schema_columns,
+        "schema_columns": [
+            {"name": c["name"], "dtype": c["dtype"]} for c in schema_columns
+        ],
         "steps": _append_step(
             state.get("steps"),
             agent="discovery",
@@ -105,30 +133,26 @@ def discovery_node(state: CsvQAState) -> dict[str, Any]:
 
 def planner_node(state: CsvQAState) -> dict[str, Any]:
     llm = get_chat_model(temperature=0.1)
-    schema = state.get("schema_columns") or []
-    profile = state.get("profile") or {}
-    sample_rows = profile.get("sample_rows") or []
+    profile = _active_profile(state)
     structured = llm.with_structured_output(AnalysisPlan)
     plan: AnalysisPlan = structured.invoke(
         [
-            SystemMessage(
-                content=(
-                    "You are the Planner for InsightFlow. "
-                    "Given a CSV schema and a user question, produce a short "
-                    "ordered analytical plan for pandas DataFrame analysis. "
-                    "If the user wants charts/graphs, plan to compute tabular "
-                    "aggregations suitable for frontend charting — never plan "
-                    "matplotlib/seaborn plots. "
-                    "Do not invent columns that are not in the schema."
-                )
-            ),
+            SystemMessage(content=PLANNER_SYSTEM),
             HumanMessage(
                 content=json.dumps(
                     {
                         "question": state.get("question"),
                         "filename": state.get("filename"),
-                        "schema": schema,
-                        "sample_rows": sample_rows[:5],
+                        "prep_profile": {
+                            "shape": profile.get("shape"),
+                            "duplicate_row_count": profile.get("duplicate_row_count"),
+                            "notes": profile.get("notes") or [],
+                            "warnings": profile.get("warnings") or [],
+                            "long_format": profile.get("long_format"),
+                            "columns": profile.get("columns") or [],
+                            "sample_rows": (profile.get("sample_rows") or [])[:5],
+                            "profile_text": profile.get("profile_text"),
+                        },
                     },
                     default=str,
                 )
@@ -137,7 +161,14 @@ def planner_node(state: CsvQAState) -> dict[str, Any]:
     )
     steps = [s.strip() for s in plan.steps if s and s.strip()]
     if not steps:
-        steps = ["Inspect schema", "Analyze with pandas", "Summarize findings"]
+        steps = [
+            "Inspect STEP 0 profile and warnings",
+            "Filter to relevant rows (exclude totals if needed)",
+            "Aggregate with pandas",
+            "Report answer with units and caveats",
+        ]
+    if plan.assumptions:
+        steps.append("Assumptions: " + "; ".join(plan.assumptions))
     return {
         "plan_steps": steps,
         "steps": _append_step(
@@ -151,33 +182,25 @@ def planner_node(state: CsvQAState) -> dict[str, Any]:
 
 def csv_explorer_node(state: CsvQAState, *, df: pd.DataFrame) -> dict[str, Any]:
     llm = get_chat_model(temperature=0)
-    schema = state.get("schema_columns") or []
+    profile = _active_profile(state)
     structured = llm.with_structured_output(PandasAnalysis)
     try:
         analysis: PandasAnalysis = structured.invoke(
             [
-                SystemMessage(
-                    content=(
-                        "You are the CSV Explorer for InsightFlow. "
-                        "Write short pandas code that analyzes DataFrame `df`. "
-                        "You may use `pd` (pandas). Assign the final value to `result`. "
-                        "CRITICAL: Never plot. Do not call .plot, .hist, matplotlib, "
-                        "seaborn, or any visualization API. "
-                        "Return clean tabular data (DataFrame/Series/dict/list) that "
-                        "the frontend can chart. Prefer groupby/agg/value_counts/"
-                        "describe/filters. Use only columns from the provided schema. "
-                        "No imports, no file or network access, no dunder attributes."
-                    )
-                ),
+                SystemMessage(content=EXPLORER_SYSTEM),
                 HumanMessage(
                     content=json.dumps(
                         {
                             "question": state.get("question"),
                             "plan": state.get("plan_steps") or [],
-                            "schema": schema,
+                            "warnings": profile.get("warnings") or [],
+                            "notes": profile.get("notes") or [],
+                            "long_format": profile.get("long_format"),
+                            "columns": profile.get("columns") or [],
                             "dataframe": {
                                 "row_count": int(len(df)),
                                 "column_count": int(df.shape[1]),
+                                "columns": [str(c) for c in df.columns],
                             },
                         },
                         default=str,
@@ -186,6 +209,9 @@ def csv_explorer_node(state: CsvQAState, *, df: pd.DataFrame) -> dict[str, Any]:
             ]
         )
         result = execute_pandas_code(df, analysis.code)
+        detail = analysis.rationale or "Pandas analysis complete"
+        if analysis.filters_used:
+            detail = f"{detail} · filters: {', '.join(analysis.filters_used[:5])}"
         return {
             "explorer_code": result["code"],
             "query_result": result,
@@ -194,7 +220,7 @@ def csv_explorer_node(state: CsvQAState, *, df: pd.DataFrame) -> dict[str, Any]:
                 state.get("steps"),
                 agent="csv_explorer",
                 status="completed",
-                detail=analysis.rationale or "Pandas analysis complete",
+                detail=detail,
             ),
         }
     except (PandasExplorerError, Exception) as exc:  # noqa: BLE001
@@ -229,11 +255,15 @@ def _normalize_charts(charts: list[ChartSpec]) -> list[dict[str, Any]]:
 
 
 def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
+    profile = _active_profile(state)
     if state.get("error") and not state.get("query_result"):
+        cols = [c.get("name") for c in (profile.get("columns") or []) if c.get("name")]
         answer = (
             "I could not complete the analysis for this question. "
             f"Error: {state.get('error')}"
         )
+        if cols:
+            answer += f" Available columns: {', '.join(str(c) for c in cols)}."
         return {
             "answer": answer,
             "charts": [],
@@ -250,26 +280,24 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
     result = state.get("query_result") or {}
     final: FinalAnswer = structured.invoke(
         [
-            SystemMessage(
-                content=(
-                    "You are the Report Writer / Visualization planner for InsightFlow. "
-                    "Answer the user's question using the pandas analysis result. "
-                    "Be concise and factual. Do not invent numbers. "
-                    "IMPORTANT: Never render charts yourself and never ask for "
-                    "matplotlib. If charts/graphs are requested or useful, fill "
-                    "`charts` with structured specs using ONLY data present in the "
-                    "analysis result (copy real values into chart.data rows). "
-                    "Prefer bar for comparisons, line/area for trends, pie for "
-                    "simple share breakdowns, table for raw grids. "
-                    "Keep each chart.data to at most 50 rows."
-                )
-            ),
+            SystemMessage(content=SYNTHESIZER_SYSTEM),
             HumanMessage(
                 content=json.dumps(
                     {
                         "question": state.get("question"),
                         "filename": state.get("filename"),
                         "plan": state.get("plan_steps") or [],
+                        "warnings": profile.get("warnings") or [],
+                        "notes": profile.get("notes") or [],
+                        "long_format": profile.get("long_format"),
+                        "columns": [
+                            {
+                                "name": c.get("name"),
+                                "dtype": c.get("dtype"),
+                                "role": c.get("role"),
+                            }
+                            for c in (profile.get("columns") or [])
+                        ],
                         "code": state.get("explorer_code"),
                         "result": result,
                         "error": state.get("error") or None,

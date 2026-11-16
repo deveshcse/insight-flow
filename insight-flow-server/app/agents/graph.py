@@ -15,7 +15,8 @@ from app.agents.nodes import (
     synthesizer_node,
 )
 from app.agents.state import CsvQAState
-from app.connectors.pandas_explorer import load_dataframe, schema_from_dataframe
+from app.connectors.csv_prep import prepare_dataframe
+from app.connectors.pandas_explorer import load_dataframe
 
 
 def build_csv_qa_graph(df):
@@ -41,27 +42,22 @@ def _initial_state(
     question: str,
     document_id: UUID,
     filename: str,
-    profile: dict[str, Any] | None,
-    df,
+    prep_profile: dict[str, Any],
+    stored_profile: dict[str, Any] | None,
 ) -> CsvQAState:
-    live_schema = schema_from_dataframe(df)
     return {
         "question": question.strip(),
         "document_id": str(document_id),
         "filename": filename,
-        "profile": profile
-        or {
-            "columns": [
-                {"name": c["name"], "dtype": c["dtype"]} for c in live_schema
-            ],
-            "row_count": int(len(df)),
-            "column_count": len(live_schema),
-            "sample_rows": df.head(5)
-            .where(df.head(5).notna(), None)
-            .to_dict(orient="records"),
-        },
+        "profile": stored_profile or prep_profile,
+        "prep_profile": prep_profile,
         "steps": [],
     }
+
+
+def _load_and_prep(csv_bytes: bytes):
+    raw = load_dataframe(csv_bytes)
+    return prepare_dataframe(raw)
 
 
 def run_csv_qa(
@@ -72,13 +68,13 @@ def run_csv_qa(
     profile: dict[str, Any] | None,
     csv_bytes: bytes,
 ) -> CsvQAState:
-    df = load_dataframe(csv_bytes)
+    df, prep_profile = _load_and_prep(csv_bytes)
     initial = _initial_state(
         question=question,
         document_id=document_id,
         filename=filename,
-        profile=profile,
-        df=df,
+        prep_profile=prep_profile,
+        stored_profile=profile,
     )
     app = build_csv_qa_graph(df)
     return app.invoke(initial)
@@ -93,13 +89,13 @@ def stream_csv_qa(
     csv_bytes: bytes,
 ) -> Iterator[tuple[str, CsvQAState]]:
     """Yield (node_name, state_update) pairs, then a final ('__end__', full_state)."""
-    df = load_dataframe(csv_bytes)
+    df, prep_profile = _load_and_prep(csv_bytes)
     initial = _initial_state(
         question=question,
         document_id=document_id,
         filename=filename,
-        profile=profile,
-        df=df,
+        prep_profile=prep_profile,
+        stored_profile=profile,
     )
     app = build_csv_qa_graph(df)
     merged: CsvQAState = dict(initial)
