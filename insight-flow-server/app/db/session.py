@@ -13,7 +13,7 @@ if _settings.resolved_database_url:
     engine = create_async_engine(
         _settings.sqlalchemy_database_url,
         pool_pre_ping=True,
-        echo=_settings.debug,
+        echo=False,
     )
     AsyncSessionLocal = async_sessionmaker(
         engine,
