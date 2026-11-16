@@ -105,15 +105,12 @@ async def stream_agui_run(
             )
         document_id = UUID(str(document_raw))
 
+        # Only an explicit conversation_id means "continue existing".
+        # Do not treat a fresh AG-UI thread_id as an existing conversation —
+        # that 404s before we can create one.
         conversation_id = None
         if props.get("conversation_id"):
             conversation_id = UUID(str(props["conversation_id"]))
-        elif input_data.thread_id:
-            # Prefer explicit conversation_id; fall back only when thread looks like UUID.
-            try:
-                conversation_id = UUID(str(input_data.thread_id))
-            except ValueError:
-                conversation_id = None
 
         doc = await document_repo.get_for_user(
             session, document_id=document_id, user_id=user.id
@@ -157,8 +154,10 @@ async def stream_agui_run(
                 title=_title_from_question(question),
                 thread_id=str(new_id),
             )
+            # Conversation must exist in DB before the user message FK insert.
+            await session.commit()
 
-        # Persist the question immediately so created_at precedes the answer.
+        # Persist the question next so its created_at precedes the answer.
         await conversation_repo.add_message(
             session,
             conversation=conversation,

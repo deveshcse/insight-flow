@@ -121,8 +121,10 @@ async def ask(
             title=_title_from_question(question),
             thread_id=str(conversation_id),
         )
+        # Conversation must exist in DB before the user message FK insert.
+        await session.commit()
 
-    # Persist the question first so its created_at precedes the answer.
+    # Persist the question next so its created_at precedes the answer.
     await conversation_repo.add_message(
         session,
         conversation=conversation,
