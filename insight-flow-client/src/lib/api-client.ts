@@ -11,9 +11,6 @@ type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean }
 
 export const apiClient = axios.create({
   baseURL: env.NEXT_PUBLIC_API_URL,
-  headers: {
-    "Content-Type": "application/json",
-  },
   withCredentials: true,
 })
 
@@ -21,6 +18,13 @@ apiClient.interceptors.request.use((config) => {
   const token = useAuthStore.getState().accessToken
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
+  }
+  // JSON by default, but never force it for FormData (file uploads).
+  if (!(config.data instanceof FormData) && !config.headers["Content-Type"]) {
+    config.headers["Content-Type"] = "application/json"
+  }
+  if (config.data instanceof FormData) {
+    delete config.headers["Content-Type"]
   }
   return config
 })
@@ -30,9 +34,10 @@ let refreshPromise: Promise<string | null> | null = null
 async function refreshAccessToken(): Promise<string | null> {
   try {
     // Bare axios call avoids hitting the response interceptor recursively.
+    // No JSON body — refresh token comes from the HTTP-only cookie.
     const { data } = await axios.post<AuthResponse>(
       `${env.NEXT_PUBLIC_API_URL}/auth/refresh`,
-      {},
+      undefined,
       { withCredentials: true }
     )
     useAuthStore.getState().setAuth(data.user, data.access_token)

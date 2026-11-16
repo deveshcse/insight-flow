@@ -10,10 +10,7 @@ export async function uploadDocument(file: File) {
   const formData = new FormData()
   formData.append("file", file)
 
-  const { data } = await apiClient.post<Document>("/documents", formData, {
-    // Let the browser set multipart boundary (overrides JSON default).
-    headers: { "Content-Type": undefined },
-  })
+  const { data } = await apiClient.post<Document>("/documents", formData)
   return data
 }
 

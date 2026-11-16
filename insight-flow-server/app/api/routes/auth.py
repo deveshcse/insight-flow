@@ -69,6 +69,16 @@ async def refresh(
 ) -> AuthResponse:
     refresh_token = request.cookies.get(REFRESH_COOKIE_NAME)
     if not refresh_token:
+        # Optional JSON body fallback (cookie is preferred).
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001
+            payload = None
+        if isinstance(payload, dict):
+            candidate = payload.get("refresh_token")
+            if isinstance(candidate, str) and candidate.strip():
+                refresh_token = candidate.strip()
+    if not refresh_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing refresh token",
