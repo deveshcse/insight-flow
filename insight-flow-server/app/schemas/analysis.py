@@ -11,6 +11,20 @@ class AskRequest(BaseModel):
     conversation_id: UUID | None = None
 
 
+class SuggestedQuestionPublic(BaseModel):
+    label: str
+    question: str
+
+
+class SuggestionsRequest(BaseModel):
+    document_id: UUID
+
+
+class SuggestionsResponse(BaseModel):
+    document_id: UUID
+    suggestions: list[SuggestedQuestionPublic] = Field(default_factory=list)
+
+
 class AgentStepPublic(BaseModel):
     agent: str
     status: str

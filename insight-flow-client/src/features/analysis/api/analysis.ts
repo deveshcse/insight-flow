@@ -5,6 +5,7 @@ import type {
   AskResponse,
   Conversation,
   ConversationDetail,
+  SuggestionsResponse,
 } from "@/features/analysis/types"
 
 export async function askQuestion(payload: AskRequest): Promise<AskResponse> {
@@ -22,6 +23,16 @@ export async function getConversation(
 ): Promise<ConversationDetail> {
   const { data } = await apiClient.get<ConversationDetail>(
     `/analysis/conversations/${conversationId}`
+  )
+  return data
+}
+
+export async function fetchSuggestions(
+  documentId: string
+): Promise<SuggestionsResponse> {
+  const { data } = await apiClient.post<SuggestionsResponse>(
+    "/analysis/suggestions",
+    { document_id: documentId }
   )
   return data
 }

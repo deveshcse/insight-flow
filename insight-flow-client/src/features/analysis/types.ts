@@ -57,11 +57,22 @@ export type ConversationDetail = Conversation & {
   messages: ConversationMessage[]
 }
 
+export type SuggestedQuestion = {
+  label: string
+  question: string
+}
+
+export type SuggestionsResponse = {
+  document_id: string
+  suggestions: SuggestedQuestion[]
+}
+
 export type ChatMessage = {
   id: string
   role: "user" | "assistant" | "system"
   content: string
   charts?: ChartSpec[]
+  nextQuestion?: SuggestedQuestion | null
   steps?: LiveStep[]
   toolCode?: string | null
   pending?: boolean

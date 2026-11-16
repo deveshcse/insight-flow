@@ -8,6 +8,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.graph import run_csv_qa
+from app.agents.suggestions import suggest_starter_questions
 from app.models.user import User
 from app.repositories import conversations as conversation_repo
 from app.repositories import documents as document_repo
@@ -18,6 +19,9 @@ from app.schemas.analysis import (
     ConversationDetail,
     ConversationMessagePublic,
     ConversationPublic,
+    SuggestedQuestionPublic,
+    SuggestionsRequest,
+    SuggestionsResponse,
 )
 from app.services import storage_service
 
@@ -27,6 +31,45 @@ def _title_from_question(question: str) -> str:
     if len(cleaned) <= 80:
         return cleaned
     return f"{cleaned[:77]}..."
+
+
+async def suggest_questions(
+    session: AsyncSession, *, user: User, payload: SuggestionsRequest
+) -> SuggestionsResponse:
+    doc = await document_repo.get_for_user(
+        session, document_id=payload.document_id, user_id=user.id
+    )
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    if (doc.file_type or "").lower() != "csv":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Suggestions currently support CSV documents only",
+        )
+    if not doc.profile:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Document has no profile yet. Profile it before suggesting questions.",
+        )
+
+    try:
+        raw = suggest_starter_questions(
+            filename=doc.filename,
+            profile=doc.profile if isinstance(doc.profile, dict) else {},
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        detail = str(exc) or exc.__class__.__name__
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not suggest questions: {detail}",
+        ) from exc
+
+    return SuggestionsResponse(
+        document_id=doc.id,
+        suggestions=[SuggestedQuestionPublic(**item) for item in raw],
+    )
 
 
 async def ask(
@@ -116,6 +159,7 @@ async def ask(
         ) from exc
 
     answer = (result.get("answer") or "").strip() or "No answer was produced."
+    next_question = result.get("next_question")
     meta = {
         "plan_steps": result.get("plan_steps") or [],
         "explorer_code": result.get("explorer_code") or None,
@@ -125,6 +169,7 @@ async def ask(
         "error": result.get("error") or None,
         "document_id": str(doc.id),
         "filename": doc.filename,
+        "next_question": next_question,
     }
 
     await conversation_repo.add_message(

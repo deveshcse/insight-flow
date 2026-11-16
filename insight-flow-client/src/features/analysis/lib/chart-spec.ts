@@ -1,4 +1,8 @@
-import type { ChartSpec, ChartType } from "@/features/analysis/types"
+import type {
+  ChartSpec,
+  ChartType,
+  SuggestedQuestion,
+} from "@/features/analysis/types"
 
 const CHART_TYPES = new Set<ChartType>(["bar", "line", "area", "pie", "table"])
 
@@ -45,4 +49,19 @@ function normalizeChart(value: unknown): ChartSpec | null {
 export function chartsFromMeta(meta: Record<string, unknown> | null | undefined) {
   if (!meta) return []
   return parseCharts(meta.charts)
+}
+
+export function nextQuestionFromMeta(
+  meta: Record<string, unknown> | null | undefined
+): SuggestedQuestion | null {
+  if (!meta) return null
+  const raw = meta.next_question
+  if (!raw || typeof raw !== "object") return null
+  const item = raw as Record<string, unknown>
+  const question = String(item.question || "").trim()
+  if (!question) return null
+  return {
+    label: String(item.label || "").trim() || question.slice(0, 40),
+    question,
+  }
 }

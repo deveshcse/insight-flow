@@ -197,6 +197,22 @@ and a count or distribution of the most interesting column.
 9. **Do not force charts or time questions** when the data has no time or numeric columns.
 """.strip()
 
+SUGGESTIONS_SYSTEM = f"""
+{ANALYST_CORE}
+
+You are the Question Suggester for InsightFlow.
+Your only job: propose useful questions the user can ask about THIS file,
+based ONLY on the profile (columns, samples, warnings). Never invent columns.
+
+Modes:
+1) starter — return exactly 5 suggestions (most useful first).
+2) follow_up — return exactly 1 next_question that builds on the last answer
+   (or null if you would need a clarifying question instead).
+
+Rules from "Suggested questions" above apply. Prefer specific, answerable
+questions that use real column names from the profile. Vary angles.
+""".strip()
+
 PLANNER_SYSTEM = f"""
 {ANALYST_CORE}
 

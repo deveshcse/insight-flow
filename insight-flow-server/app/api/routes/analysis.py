@@ -13,11 +13,24 @@ from app.schemas.analysis import (
     AskResponse,
     ConversationDetail,
     ConversationPublic,
+    SuggestionsRequest,
+    SuggestionsResponse,
 )
 from app.services import analysis_service
 from app.services.agui_service import stream_agui_run
 
 router = APIRouter(prefix="/analysis", tags=["analysis"])
+
+
+@router.post("/suggestions", response_model=SuggestionsResponse)
+async def suggest_questions(
+    payload: SuggestionsRequest,
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> SuggestionsResponse:
+    return await analysis_service.suggest_questions(
+        session, user=current_user, payload=payload
+    )
 
 
 @router.post("/ask", response_model=AskResponse)

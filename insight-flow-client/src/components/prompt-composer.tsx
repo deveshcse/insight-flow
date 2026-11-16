@@ -32,6 +32,7 @@ type PromptComposerProps = {
   lockedDocumentId?: string | null
   isRunning?: boolean
   statusLabel?: string | null
+  onDocumentChange?: (document: Document | null) => void
   onAsk: (payload: { question: string; document: Document }) => Promise<void> | void
 }
 
@@ -39,6 +40,7 @@ export function PromptComposer({
   lockedDocumentId = null,
   isRunning = false,
   statusLabel = null,
+  onDocumentChange,
   onAsk,
 }: PromptComposerProps) {
   const [value, setValue] = useState("")
@@ -49,7 +51,8 @@ export function PromptComposer({
   useEffect(() => {
     if (!lockedDocument) return
     setSelectedDocument(lockedDocument)
-  }, [lockedDocument])
+    onDocumentChange?.(lockedDocument)
+  }, [lockedDocument, onDocumentChange])
 
   function handleSelectDocument(document: Document) {
     if (lockedDocumentId && document.id !== lockedDocumentId) {
@@ -57,6 +60,7 @@ export function PromptComposer({
       return
     }
     setSelectedDocument(document)
+    onDocumentChange?.(document)
     const caret = inputRef.current?.selectionStart ?? value.length
     const { nextValue, nextCaret } = insertMention(
       value,
@@ -68,6 +72,11 @@ export function PromptComposer({
       inputRef.current?.focus()
       inputRef.current?.setSelectionRange(nextCaret, nextCaret)
     })
+  }
+
+  function clearDocument() {
+    setSelectedDocument(null)
+    onDocumentChange?.(null)
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -103,7 +112,7 @@ export function PromptComposer({
               variant="ghost"
               size="icon-sm"
               aria-label="Clear selected document"
-              onClick={() => setSelectedDocument(null)}
+              onClick={clearDocument}
             >
               <XIcon />
             </Button>

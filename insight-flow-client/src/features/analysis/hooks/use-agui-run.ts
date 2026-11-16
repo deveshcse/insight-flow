@@ -17,6 +17,7 @@ import type {
   ConversationMessage,
   LiveStep,
   LiveToolCall,
+  SuggestedQuestion,
 } from "@/features/analysis/types"
 
 type RunArgs = {
@@ -45,13 +46,25 @@ function stepLabel(name: string) {
 function toConversationMessage(
   message: ChatMessage
 ): ConversationMessage {
+  const meta: Record<string, unknown> = {}
+  if (message.charts?.length) meta.charts = message.charts
+  if (message.nextQuestion) meta.next_question = message.nextQuestion
   return {
     id: message.id,
     role: message.role,
     content: message.content,
-    meta: message.charts ? { charts: message.charts } : null,
+    meta: Object.keys(meta).length ? meta : null,
     created_at: new Date().toISOString(),
   }
+}
+
+function parseSuggestedQuestion(value: unknown): SuggestedQuestion | null {
+  if (!value || typeof value !== "object") return null
+  const raw = value as Record<string, unknown>
+  const question = String(raw.question || "").trim()
+  if (!question) return null
+  const label = String(raw.label || "").trim() || question.slice(0, 40)
+  return { label, question }
 }
 
 export function useAguiRun() {
@@ -61,12 +74,15 @@ export function useAguiRun() {
   const [liveSteps, setLiveSteps] = useState<LiveStep[]>([])
   const [liveTools, setLiveTools] = useState<LiveToolCall[]>([])
   const [liveCharts, setLiveCharts] = useState<ChartSpec[]>([])
+  const [liveNextQuestion, setLiveNextQuestion] =
+    useState<SuggestedQuestion | null>(null)
   const [streamingText, setStreamingText] = useState("")
   const [statusLabel, setStatusLabel] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const agentRef = useRef<HttpAgent | null>(null)
   const assistantIdRef = useRef<string | null>(null)
   const chartsRef = useRef<ChartSpec[]>([])
+  const nextQuestionRef = useRef<SuggestedQuestion | null>(null)
   const resultRef = useRef<RunResult | null>(null)
   const toolArgsRef = useRef<Record<string, string>>({})
   const liveMessagesRef = useRef<ChatMessage[]>([])
@@ -82,11 +98,13 @@ export function useAguiRun() {
     setLiveSteps([])
     setLiveTools([])
     setLiveCharts([])
+    setLiveNextQuestion(null)
     setStreamingText("")
     setStatusLabel(null)
     setError(null)
     assistantIdRef.current = null
     chartsRef.current = []
+    nextQuestionRef.current = null
     toolArgsRef.current = {}
     resultRef.current = null
   }, [])
@@ -108,6 +126,7 @@ export function useAguiRun() {
         toConversationMessage({
           ...reply,
           charts: reply.charts?.length ? reply.charts : chartsRef.current,
+          nextQuestion: reply.nextQuestion ?? nextQuestionRef.current,
         }),
       ]
 
@@ -181,6 +200,7 @@ export function useAguiRun() {
       setError(null)
       setLiveTools([])
       setLiveCharts([])
+      setLiveNextQuestion(null)
       setStreamingText("")
       setStatusLabel("Starting analysis…")
       setLiveSteps([
@@ -188,6 +208,7 @@ export function useAguiRun() {
       ])
       assistantIdRef.current = null
       chartsRef.current = []
+      nextQuestionRef.current = null
       toolArgsRef.current = {}
       resultRef.current = {
         conversationId: conversationId || "",
@@ -294,17 +315,33 @@ export function useAguiRun() {
               )
             },
             onCustomEvent: ({ event }) => {
-              if (event.name !== "charts") return
-              const value = event.value as { charts?: unknown } | unknown
-              const charts = parseCharts(
-                value &&
-                  typeof value === "object" &&
-                  "charts" in (value as object)
-                  ? (value as { charts: unknown }).charts
-                  : value
-              )
-              chartsRef.current = charts
-              setLiveCharts(charts)
+              if (event.name === "charts") {
+                const value = event.value as { charts?: unknown } | unknown
+                const charts = parseCharts(
+                  value &&
+                    typeof value === "object" &&
+                    "charts" in (value as object)
+                    ? (value as { charts: unknown }).charts
+                    : value
+                )
+                chartsRef.current = charts
+                setLiveCharts(charts)
+                return
+              }
+              if (event.name === "suggestions") {
+                const value = event.value as {
+                  suggestions?: unknown
+                  next_question?: unknown
+                }
+                const list = Array.isArray(value?.suggestions)
+                  ? value.suggestions
+                  : []
+                const parsed =
+                  parseSuggestedQuestion(list[0]) ||
+                  parseSuggestedQuestion(value?.next_question)
+                nextQuestionRef.current = parsed
+                setLiveNextQuestion(parsed)
+              }
             },
             onTextMessageStartEvent: ({ event }) => {
               assistantIdRef.current = event.messageId
@@ -323,6 +360,7 @@ export function useAguiRun() {
                   role: "assistant" as const,
                   content: textMessageBuffer,
                   charts: chartsRef.current,
+                  nextQuestion: nextQuestionRef.current,
                 },
               ]
               syncLiveMessages(next)
@@ -334,15 +372,29 @@ export function useAguiRun() {
                 conversation_id?: string
                 created?: boolean
                 charts?: unknown
+                next_question?: unknown
               }
               const charts = parseCharts(nested.charts)
-              if (charts.length) {
-                chartsRef.current = charts
-                setLiveCharts(charts)
+              const followUp =
+                parseSuggestedQuestion(nested.next_question) ||
+                nextQuestionRef.current
+              if (followUp) {
+                nextQuestionRef.current = followUp
+                setLiveNextQuestion(followUp)
+              }
+              if (charts.length || followUp) {
+                if (charts.length) {
+                  chartsRef.current = charts
+                  setLiveCharts(charts)
+                }
                 const next = [...liveMessagesRef.current]
                 for (let i = next.length - 1; i >= 0; i -= 1) {
                   if (next[i].role === "assistant") {
-                    next[i] = { ...next[i], charts }
+                    next[i] = {
+                      ...next[i],
+                      charts: charts.length ? charts : next[i].charts,
+                      nextQuestion: followUp ?? next[i].nextQuestion,
+                    }
                     break
                   }
                 }
@@ -426,6 +478,7 @@ export function useAguiRun() {
     liveSteps,
     liveTools,
     liveCharts,
+    liveNextQuestion,
     streamingText,
     statusLabel,
     error,

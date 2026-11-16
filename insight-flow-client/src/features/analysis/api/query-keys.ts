@@ -3,4 +3,6 @@ export const analysisKeys = {
   conversations: () => [...analysisKeys.all, "conversations"] as const,
   conversation: (id: string) =>
     [...analysisKeys.conversations(), id] as const,
+  suggestions: (documentId: string) =>
+    [...analysisKeys.all, "suggestions", documentId] as const,
 }

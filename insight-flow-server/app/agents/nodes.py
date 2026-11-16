@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from app.agents.chart_rules import charts_from_query_result, should_emit_charts
 from app.agents.prompts import EXPLORER_SYSTEM, PLANNER_SYSTEM, SYNTHESIZER_SYSTEM
 from app.agents.state import AgentStep, CsvQAState
+from app.agents.suggestions import suggest_follow_up
 from app.connectors.pandas_explorer import (
     PandasExplorerError,
     execute_pandas_code,
@@ -269,6 +270,7 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
         return {
             "answer": answer,
             "charts": [],
+            "next_question": None,
             "steps": _append_step(
                 state.get("steps"),
                 agent="synthesizer",
@@ -319,9 +321,22 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
             result if isinstance(result, dict) else None,
             title=_chart_title(str(state.get("question") or "")),
         )
+    answer_text = final.answer.strip()
+    next_question = None
+    try:
+        next_question = suggest_follow_up(
+            filename=str(state.get("filename") or ""),
+            profile=profile,
+            question=str(state.get("question") or ""),
+            answer=answer_text,
+            asked=[str(state.get("question") or "")],
+        )
+    except Exception:  # noqa: BLE001
+        next_question = None
     return {
-        "answer": final.answer.strip(),
+        "answer": answer_text,
         "charts": charts,
+        "next_question": next_question,
         "steps": _append_step(
             state.get("steps"),
             agent="synthesizer",

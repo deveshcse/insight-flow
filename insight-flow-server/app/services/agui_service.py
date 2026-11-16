@@ -260,11 +260,19 @@ async def stream_agui_run(
 
         answer = (final_state.get("answer") or "").strip() or "No answer was produced."
         charts = final_state.get("charts") or []
+        next_question = final_state.get("next_question")
         message_id = str(uuid4())
 
         if charts:
             yield encode(
                 CustomEvent(name="charts", value={"charts": charts})
+            )
+        if next_question:
+            yield encode(
+                CustomEvent(
+                    name="suggestions",
+                    value={"suggestions": [next_question]},
+                )
             )
 
         yield encode(
@@ -286,6 +294,7 @@ async def stream_agui_run(
             "error": final_state.get("error") or None,
             "document_id": str(doc.id),
             "filename": doc.filename,
+            "next_question": next_question,
         }
         await conversation_repo.add_message(
             session,
@@ -310,6 +319,7 @@ async def stream_agui_run(
                     "charts": charts,
                     "steps": meta["steps"],
                     "error": meta["error"],
+                    "next_question": next_question,
                 },
                 outcome=RunFinishedSuccessOutcome(),
             )
