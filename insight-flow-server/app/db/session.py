@@ -9,7 +9,7 @@ _settings = get_settings()
 engine = None
 AsyncSessionLocal: async_sessionmaker[AsyncSession] | None = None
 
-if _settings.database_url:
+if _settings.resolved_database_url:
     engine = create_async_engine(
         _settings.sqlalchemy_database_url,
         pool_pre_ping=True,
@@ -25,7 +25,7 @@ if _settings.database_url:
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     if AsyncSessionLocal is None:
         raise RuntimeError(
-            "DATABASE_URL is not configured. Add it to the repo-root .env file."
+            "Database is not configured. Set DB_* vars or DATABASE_URL in the repo-root .env."
         )
     async with AsyncSessionLocal() as session:
         yield session

@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote_plus
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -43,6 +44,13 @@ class Settings(BaseSettings):
         alias="PASSWORD_RESET_URL_BASE",
     )
 
+    # Split DB vars allow raw special characters in the password (e.g. @).
+    db_user: str = Field(default="", alias="DB_USER")
+    db_password: str = Field(default="", alias="DB_PASSWORD")
+    db_host: str = Field(default="", alias="DB_HOST")
+    db_port: int = Field(default=5432, alias="DB_PORT")
+    db_name: str = Field(default="", alias="DB_NAME")
+
     database_url: str = Field(default="", alias="DATABASE_URL")
     database_url_direct: str = Field(default="", alias="DATABASE_URL_DIRECT")
 
@@ -65,14 +73,32 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
+    def _database_url_from_parts(self) -> str:
+        if not (self.db_user and self.db_password and self.db_host and self.db_name):
+            return ""
+        password = quote_plus(self.db_password)
+        return (
+            f"postgresql://{self.db_user}:{password}"
+            f"@{self.db_host}:{self.db_port}/{self.db_name}?sslmode=require"
+        )
+
+    @property
+    def resolved_database_url(self) -> str:
+        """Prefer explicit DATABASE_URL; otherwise build from split DB_* vars."""
+        if self.database_url.strip():
+            return self.database_url.strip()
+        return self._database_url_from_parts()
+
     @property
     def sqlalchemy_database_url(self) -> str:
         """Normalize Supabase/Postgres URLs for SQLAlchemy async (asyncpg)."""
-        url = self.database_url.strip()
+        url = self.resolved_database_url
         if url.startswith("postgres://"):
             url = url.replace("postgres://", "postgresql://", 1)
         if url.startswith("postgresql://"):
-            return url.replace("postgresql://", "postgresql+asyncpg://", 1)
+            url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+        # asyncpg expects `ssl=` rather than libpq's `sslmode=`
+        url = url.replace("sslmode=", "ssl=")
         return url
 
 
