@@ -36,6 +36,10 @@ from app.repositories import documents as document_repo
 from app.services import storage_service
 from app.services.analysis_service import _title_from_question
 
+# Order matches the LangGraph CSV Q&A pipeline. StepStarted is emitted for the
+# *upcoming* node so the UI can show which agent is working during LLM calls.
+PIPELINE_STEPS = ("discovery", "planner", "csv_explorer", "synthesizer")
+
 
 def _latest_user_text(messages: list[Any]) -> str:
     for message in reversed(messages or []):
@@ -174,11 +178,13 @@ async def stream_agui_run(
                 input=input_data,
             )
         )
+        # Announce the first agent before download/prep/LLM work so the UI is
+        # not stuck on "Connecting to agents" during long node execution.
+        yield encode(StepStartedEvent(step_name=PIPELINE_STEPS[0]))
 
-        csv_bytes = storage_service.download_bytes(doc.storage_path)
         final_state: dict[str, Any] = {}
 
-        # Run blocking LangGraph stream off the event loop.
+        # Run blocking download + LangGraph stream off the event loop.
         queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
         loop = asyncio.get_running_loop()
 
@@ -187,6 +193,7 @@ async def stream_agui_run(
 
         def _produce() -> None:
             try:
+                csv_bytes = storage_service.download_bytes(doc.storage_path)
                 for item in stream_csv_qa(
                     question=question,
                     document_id=doc.id,
@@ -213,8 +220,8 @@ async def stream_agui_run(
                 final_state = node_state
                 continue
 
-            yield encode(StepStartedEvent(step_name=node_name))
-
+            # Node updates arrive only after the agent finishes. Finish the
+            # current step, then start the next so the client shows live work.
             if node_name == "csv_explorer":
                 tool_id = str(uuid4())
                 code = node_state.get("explorer_code") or ""
@@ -245,15 +252,30 @@ async def stream_agui_run(
                 )
 
             step_detail = None
+            step_status = None
             steps = node_state.get("steps") or []
             if steps:
-                step_detail = steps[-1].get("detail")
+                latest = steps[-1] if isinstance(steps[-1], dict) else {}
+                step_detail = latest.get("detail")
+                step_status = latest.get("status")
+            meta: dict[str, Any] = {}
+            if step_detail:
+                meta["detail"] = step_detail
+            if step_status:
+                meta["status"] = step_status
             yield encode(
                 StepFinishedEvent(
                     step_name=node_name,
-                    metadata={"detail": step_detail} if step_detail else None,
+                    metadata=meta or None,
                 )
             )
+
+            try:
+                idx = PIPELINE_STEPS.index(node_name)
+            except ValueError:
+                idx = -1
+            if 0 <= idx < len(PIPELINE_STEPS) - 1:
+                yield encode(StepStartedEvent(step_name=PIPELINE_STEPS[idx + 1]))
 
         await producer
 

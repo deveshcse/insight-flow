@@ -34,6 +34,14 @@ type AgentTraceProps = {
   statusLabel?: string | null
 }
 
+const STEP_TITLES: Record<string, string> = {
+  discovery: "Discovery",
+  planner: "Planner",
+  csv_explorer: "CSV Explorer",
+  synthesizer: "Synthesizer",
+  bootstrap: "Bootstrap",
+}
+
 function stepStatus(
   status: LiveStep["status"]
 ): "running" | "error" | "pending" | undefined {
@@ -41,6 +49,10 @@ function stepStatus(
   if (status === "failed") return "error"
   if (status === "pending") return "pending"
   return undefined
+}
+
+function stepDisplayName(name: string) {
+  return STEP_TITLES[name] || name
 }
 
 function StepGlyph({ status }: { status: LiveStep["status"] }) {
@@ -61,11 +73,12 @@ export function AgentTrace({
   tools = [],
   statusLabel,
 }: AgentTraceProps) {
-  if (!steps.length && !tools.length && !statusLabel) return null
+  const hasSteps = steps.length > 0
+  if (!hasSteps && !tools.length && !statusLabel) return null
 
   return (
     <Trace className="w-full max-w-full">
-      {statusLabel ? (
+      {!hasSteps && statusLabel ? (
         <TraceLine status="running">
           <TraceIcon>
             <SparklesIcon />
@@ -79,9 +92,9 @@ export function AgentTrace({
           <TraceIcon>
             <StepGlyph status={step.status} />
           </TraceIcon>
-          <TraceTitle>{step.detail || step.name}</TraceTitle>
-          <TraceDescription className="capitalize">
-            {step.status}
+          <TraceTitle>{stepDisplayName(step.name)}</TraceTitle>
+          <TraceDescription>
+            {step.detail || step.status}
           </TraceDescription>
         </TraceLine>
       ))}

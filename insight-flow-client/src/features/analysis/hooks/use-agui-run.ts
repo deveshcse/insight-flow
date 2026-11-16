@@ -32,15 +32,45 @@ type RunResult = {
   charts: ChartSpec[]
 }
 
-const STEP_LABELS: Record<string, string> = {
-  discovery: "Inspecting dataset",
-  planner: "Planning analysis",
-  csv_explorer: "Exploring with pandas",
-  synthesizer: "Writing answer",
+const PIPELINE = [
+  "discovery",
+  "planner",
+  "csv_explorer",
+  "synthesizer",
+] as const
+
+const STEP_TITLES: Record<string, string> = {
+  discovery: "Discovery",
+  planner: "Planner",
+  csv_explorer: "CSV Explorer",
+  synthesizer: "Synthesizer",
 }
 
-function stepLabel(name: string) {
-  return STEP_LABELS[name] || name
+const STEP_ACTIONS: Record<string, string> = {
+  discovery: "Inspecting dataset schema and profile",
+  planner: "Planning how to answer the question",
+  csv_explorer: "Writing and running pandas analysis",
+  synthesizer: "Writing the final answer",
+}
+
+function stepTitle(name: string) {
+  return STEP_TITLES[name] || name
+}
+
+function stepAction(name: string) {
+  return STEP_ACTIONS[name] || name
+}
+
+function stepStatusLabel(name: string) {
+  return `${stepTitle(name)} · ${stepAction(name)}`
+}
+
+function initialPipelineSteps(): LiveStep[] {
+  return PIPELINE.map((name) => ({
+    name,
+    status: "pending" as const,
+    detail: stepAction(name),
+  }))
 }
 
 function toConversationMessage(
@@ -202,10 +232,8 @@ export function useAguiRun() {
       setLiveCharts([])
       setLiveNextQuestion(null)
       setStreamingText("")
-      setStatusLabel("Starting analysis…")
-      setLiveSteps([
-        { name: "bootstrap", status: "running", detail: "Connecting to agents" },
-      ])
+      setStatusLabel("Connecting to agents…")
+      setLiveSteps(initialPipelineSteps())
       assistantIdRef.current = null
       chartsRef.current = []
       nextQuestionRef.current = null
@@ -253,35 +281,50 @@ export function useAguiRun() {
           },
           {
             onRunStartedEvent: () => {
-              setStatusLabel("Agents running…")
-              setLiveSteps((prev) =>
-                prev.map((s) =>
-                  s.name === "bootstrap"
-                    ? { ...s, status: "completed", detail: "Connected" }
-                    : s
-                )
-              )
+              setStatusLabel("Agents connected…")
             },
             onStepStartedEvent: ({ event }) => {
               const name = event.stepName
-              setStatusLabel(stepLabel(name))
-              setLiveSteps((prev) => [
-                ...prev.filter((s) => s.name !== name && s.name !== "bootstrap"),
-                {
-                  name,
-                  status: "running",
-                  detail: stepLabel(name),
-                },
-              ])
+              setStatusLabel(stepStatusLabel(name))
+              setLiveSteps((prev) => {
+                const exists = prev.some((s) => s.name === name)
+                if (!exists) {
+                  return [
+                    ...prev.filter((s) => s.name !== "bootstrap"),
+                    {
+                      name,
+                      status: "running",
+                      detail: stepAction(name),
+                    },
+                  ]
+                }
+                return prev.map((s) =>
+                  s.name === name
+                    ? {
+                        ...s,
+                        status: "running",
+                        detail: s.detail || stepAction(name),
+                      }
+                    : s
+                )
+              })
             },
             onStepFinishedEvent: ({ event }) => {
               const name = event.stepName
-              const detail =
-                (event.metadata as { detail?: string } | undefined)?.detail ||
-                stepLabel(name)
+              const meta = event.metadata as
+                | { detail?: string; status?: string }
+                | undefined
+              const detail = meta?.detail || stepAction(name)
+              const failed = meta?.status === "failed"
               setLiveSteps((prev) =>
                 prev.map((s) =>
-                  s.name === name ? { ...s, status: "completed", detail } : s
+                  s.name === name
+                    ? {
+                        ...s,
+                        status: failed ? "failed" : "completed",
+                        detail,
+                      }
+                    : s
                 )
               )
             },
@@ -296,7 +339,7 @@ export function useAguiRun() {
                   status: "running",
                 },
               ])
-              setStatusLabel(`Running ${event.toolCallName}…`)
+              setStatusLabel(`CSV Explorer · Running ${event.toolCallName}…`)
             },
             onToolCallArgsEvent: ({ event }) => {
               const next = `${toolArgsRef.current[event.toolCallId] || ""}${event.delta}`
