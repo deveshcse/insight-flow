@@ -61,13 +61,17 @@ async def add_message(
     content: str,
     meta: dict[str, Any] | None = None,
 ) -> ConversationMessage:
+    # Client-side timestamp (not server now()) so consecutive user/assistant
+    # inserts in one transaction do not share the same created_at.
+    now = datetime.now(UTC)
     message = ConversationMessage(
         conversation_id=conversation.id,
         role=role,
         content=content,
         meta=meta,
+        created_at=now,
     )
-    conversation.updated_at = datetime.now(UTC)
+    conversation.updated_at = now
     session.add(message)
     session.add(conversation)
     await session.flush()

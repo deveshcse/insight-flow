@@ -57,10 +57,21 @@ export function ChatShell({
   const conversationMessages = conversation?.messages
 
   const messages = useMemo(() => {
+    const roleRank = { user: 0, assistant: 1, system: 2 } as const
     const historyMessages: ChatMessage[] = !conversationMessages
       ? []
-      : conversationMessages
+      : [...conversationMessages]
           .filter((m) => m.role === "user" || m.role === "assistant")
+          .sort((a, b) => {
+            const time =
+              new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+            if (time !== 0) return time
+            // Same timestamp (common for saved pairs): question before answer.
+            return (
+              (roleRank[a.role as keyof typeof roleRank] ?? 9) -
+              (roleRank[b.role as keyof typeof roleRank] ?? 9)
+            )
+          })
           .map((m) => ({
             id: m.id,
             role: m.role as "user" | "assistant",
@@ -108,8 +119,9 @@ export function ChatShell({
   const lockedDocumentId = conversation?.document_id || null
   const hasAssistantReply = liveMessages.some((m) => m.role === "assistant")
   const showLiveTrace =
-    (isRunning || liveSteps.length > 0 || liveTools.length > 0) &&
-    !hasAssistantReply
+    isRunning ||
+    (!hasAssistantReply &&
+      (liveSteps.length > 0 || liveTools.length > 0 || Boolean(statusLabel)))
   const showStreaming = Boolean(streamingText) && !hasAssistantReply
   const isEmpty =
     messages.length === 0 && !showStreaming && !showLiveTrace && !isLoading

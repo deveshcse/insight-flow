@@ -172,6 +172,15 @@ async def get_conversation(
     )
     if not conversation:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    role_rank = {"user": 0, "assistant": 1, "system": 2}
+    ordered = sorted(
+        conversation.messages,
+        key=lambda message: (
+            message.created_at,
+            role_rank.get(message.role, 9),
+            str(message.id),
+        ),
+    )
     return ConversationDetail(
         id=conversation.id,
         document_id=conversation.document_id,
@@ -181,6 +190,6 @@ async def get_conversation(
         updated_at=conversation.updated_at,
         messages=[
             ConversationMessagePublic.model_validate(message)
-            for message in conversation.messages
+            for message in ordered
         ],
     )
