@@ -9,6 +9,7 @@ import pandas as pd
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
+from app.agents.chart_rules import charts_from_query_result, should_emit_charts
 from app.agents.prompts import EXPLORER_SYSTEM, PLANNER_SYSTEM, SYNTHESIZER_SYSTEM
 from app.agents.state import AgentStep, CsvQAState
 from app.connectors.pandas_explorer import (
@@ -78,9 +79,10 @@ class FinalAnswer(BaseModel):
     charts: list[ChartSpec] = Field(
         default_factory=list,
         description=(
-            "Zero or more chart specs derived from the analysis result. "
-            "Include charts when the user asks for graphs/visuals or when "
-            "the result is naturally visual (comparisons, trends, breakdowns)."
+            "Chart specs from the analysis result. REQUIRED when the result has "
+            "2+ rows for show/compare/every/each/by/sorted/rank/trend questions "
+            "(e.g. profit margin of every industry). Use bar for sorted category "
+            "comparisons. Empty only for single-number or schema-only answers."
         ),
     )
 
@@ -308,6 +310,15 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
         ]
     )
     charts = _normalize_charts(final.charts)
+    if should_emit_charts(
+        question=str(state.get("question") or ""),
+        query_result=result if isinstance(result, dict) else None,
+        existing=charts,
+    ):
+        charts = charts_from_query_result(
+            result if isinstance(result, dict) else None,
+            title=_chart_title(str(state.get("question") or "")),
+        )
     return {
         "answer": final.answer.strip(),
         "charts": charts,
@@ -322,3 +333,10 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
             ),
         ),
     }
+
+
+def _chart_title(question: str) -> str:
+    cleaned = " ".join(question.strip().split())
+    if len(cleaned) <= 80:
+        return cleaned.rstrip(".")
+    return f"{cleaned[:77].rstrip()}..."

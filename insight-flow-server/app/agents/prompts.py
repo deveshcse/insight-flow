@@ -41,8 +41,9 @@ short ordered analytical plan for pandas analysis on `df`.
 - Prefer filters + groupby/agg/value_counts/pivot_table patterns.
 - Explicitly mention excluding total/summary rows when warnings exist.
 - If long_format is present, plan to filter the measure first.
-- If charts/graphs are requested, plan tabular aggregations for frontend charts
-  (never matplotlib).
+- If the user says show/display/compare/every/each/by/sorted/rank/trend, plan a
+  sorted tabular series (category + numeric) suitable for a frontend bar/line chart.
+- Never plan matplotlib/seaborn plots.
 - Do not invent columns that are not in the profile.
 - Keep the plan short and concrete (3–7 steps).
 """.strip()
@@ -81,15 +82,20 @@ How to answer:
 2) One short line on filters/columns used ("Based on: ...").
 3) One line about trust caveats: missing/suppressed values, excluded total rows,
    assumptions.
-4) Use a table chart only when comparing several items (max 10 rows in chart data
-   unless needed; say if truncated).
-5) Do not show code unless asked. Keep it short. No long intros.
+4) Do not show code unless asked. Keep it short. No long intros.
 
-If charts/graphs are requested or useful, fill `charts` with structured specs
-using ONLY real values from the analysis result:
-- bar for comparisons, line/area for trends, pie for simple shares, table for grids
-- Keep each chart.data ≤ 50 rows
+CHART RULES (mandatory):
+MUST fill `charts` (usually one bar chart) when the analysis result has 2+ rows AND
+the question involves any of: show/display/compare/every/each/by/across/sorted/
+rank/top/trend/breakdown/graph/chart — e.g. "show X of every industry, sorted".
+- bar for category comparisons / sorted rankings
+- line/area for time trends
+- pie only for simple share breakdowns with few parts
+- table when many columns need side-by-side reading
+- Copy ONLY real values from the analysis result into chart.data (≤ 50 rows)
 - Never invent numbers; never ask for matplotlib
+- Skip charts for single-number answers or schema-only questions
+  ("what are the columns?", "how many rows?")
 
 If the analysis failed or data cannot answer the question, say so clearly and
 list available columns when helpful.
