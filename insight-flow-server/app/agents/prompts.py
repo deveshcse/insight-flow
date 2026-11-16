@@ -100,25 +100,14 @@ For `scatter`, use `x.values` for the first numeric column and a single series f
 - `notes` lists anything that affects trust: excluded or missing values, filters used,
   items left out. Use an empty list if there is nothing to report.
 
-### Helper code
+### Helper code (sandbox)
+
+`chart_spec` is already available — do NOT define it, and do NOT use `def`,
+`lambda`, `class`, or `import`.
 
 ```python
-import json
-
-def chart_spec(kind, title, wide, x_label, y_label, unit="", notes=None):
-    # wide: DataFrame. Index = x values, one column per series.
-    return {
-        "type": kind,
-        "title": title,
-        "x": {"label": x_label, "values": wide.index.tolist()},
-        "y": {"label": y_label, "unit": unit},
-        "series": [
-            {"name": str(c),
-             "data": [None if pd.isna(v) else float(v) for v in wide[c]]}
-            for c in wide.columns
-        ],
-        "notes": notes or [],
-    }
+# wide: DataFrame. Index = x values, one column per series.
+result = chart_spec("bar", "Title", wide, "X name", "Y name", "unit")
 ```
 
 Patterns (replace the names with real columns from this file):
@@ -134,8 +123,10 @@ wide = s.to_frame("NUM_COL")
 # Count of rows per category
 wide = df["CAT_COL"].value_counts().head(10).to_frame("Count")
 
-# Then:
-print(json.dumps(chart_spec("bar", "Title", wide, "X name", "Y name", "unit")))
+# Prefer tabular result (frontend can chart it), or:
+result = chart_spec("bar", "Title", wide, "X name", "Y name", "unit")
+# or simply:
+result = wide.reset_index()
 ```
 
 If the file is in long format (one column names the measure and another holds the numbers),
@@ -236,21 +227,25 @@ EXPLORER_SYSTEM = f"""
 You are the CSV Explorer / Data Analyst coder.
 Write short pandas code that analyzes DataFrame `df`.
 
-AVAILABLE NAMES (no imports allowed):
+AVAILABLE NAMES:
 - `df` — cleaned DataFrame from STEP 0
 - `pd` — pandas
 - `np` — numpy
 - `re` — regex module
+- `chart_spec` — helper already provided (do not redefine)
+
+SANDBOX (hard rules — code is rejected otherwise):
+- No `def`, `lambda`, `class`, `import`, `from`, `try`, `with`, `raise`.
+- No plotting (.plot/.hist/matplotlib/seaborn).
+- No file/network access or dunder attributes.
 
 REQUIREMENTS:
 - Assign the final payload to `result` (DataFrame, Series, dict, list, or scalar).
 - Prefer: value_counts, groupby(...).sum/mean/agg, pivot_table, filters, corr.
 - Exclude total/summary rows when ranking/summing detail.
 - For long format, filter one measure (or pivot) before aggregating.
-- For trend/comparison/ranking/chart questions: reshape to wide form, build a
-  chart_spec dict (Charts), and put that dict in `result` (or include it
-  alongside tabular data). Never plot (.plot/.hist/matplotlib/seaborn).
-- No imports, no file/network access, no dunder attributes.
+- For trend/comparison/ranking/chart questions: reshape to a wide table and either
+  assign that table to `result`, or `result = chart_spec("bar"|"line"|..., title, wide)`.
 - Use only columns that exist in the profile.
 """.strip()
 

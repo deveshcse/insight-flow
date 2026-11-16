@@ -119,6 +119,56 @@ def validate_pandas_code(code: str) -> ast.Module:
     return tree
 
 
+def chart_spec(
+    kind: str,
+    title: str,
+    wide: Any,
+    x_label: str = "",
+    y_label: str = "",
+    unit: str = "",
+    notes: list[str] | None = None,
+) -> dict[str, Any]:
+    """Build a frontend chart dict from a wide DataFrame (index = x, cols = series).
+
+    Provided in the sandbox so explorer code must not define helpers itself.
+    """
+    frame = wide
+    if isinstance(frame, pd.Series):
+        frame = frame.to_frame(name=str(frame.name or "value"))
+    if not isinstance(frame, pd.DataFrame):
+        raise PandasExplorerError("chart_spec expects a DataFrame or Series")
+
+    chart_type = str(kind or "bar").lower()
+    if chart_type in {"horizontal_bar", "grouped_bar", "histogram"}:
+        chart_type = "bar"
+    if chart_type not in {"bar", "line", "area", "pie", "table"}:
+        chart_type = "bar"
+
+    reset = frame.reset_index()
+    x_key = str(reset.columns[0])
+    y_keys = [str(c) for c in reset.columns[1:]]
+    rows = reset.where(pd.notnull(reset), None).to_dict(orient="records")
+    data = [{str(k): _jsonable(v) for k, v in row.items()} for row in rows][:50]
+
+    payload: dict[str, Any] = {
+        "type": chart_type,
+        "title": title or None,
+        "x_key": x_key,
+        "y_keys": y_keys,
+        "data": data,
+        "notes": notes or [],
+    }
+    if x_label:
+        payload["x_label"] = x_label
+    if y_label or unit:
+        payload["y_label"] = y_label
+        payload["unit"] = unit
+    if chart_type == "pie" and y_keys:
+        payload["name_key"] = x_key
+        payload["value_key"] = y_keys[0]
+    return payload
+
+
 def execute_pandas_code(df: pd.DataFrame, code: str) -> dict[str, Any]:
     tree = validate_pandas_code(code)
     safe_builtins = {
@@ -151,6 +201,7 @@ def execute_pandas_code(df: pd.DataFrame, code: str) -> dict[str, Any]:
         "pd": pd,
         "np": np,
         "re": re,
+        "chart_spec": chart_spec,
         "result": None,
     }
     global_ns: dict[str, Any] = {"__builtins__": safe_builtins}
@@ -184,15 +235,22 @@ def execute_pandas_code(df: pd.DataFrame, code: str) -> dict[str, Any]:
     }
 
 
+def _is_chart_dict(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return "type" in value and ("data" in value or "series" in value)
+
+
 def _to_preview(value: Any) -> Any:
     if isinstance(value, pd.DataFrame):
         truncated = len(value) > MAX_RESULT_ROWS
         sample = value.head(MAX_RESULT_ROWS)
+        rows = sample.where(pd.notnull(sample), None).to_dict(orient="records")
         return {
             "type": "dataframe",
             "columns": list(sample.columns.astype(str)),
             "row_count": int(len(value)),
-            "rows": sample.where(pd.notnull(sample), None).to_dict(orient="records"),
+            "rows": [{str(k): _jsonable(v) for k, v in row.items()} for row in rows],
             "truncated": truncated,
         }
     if isinstance(value, pd.Series):
@@ -217,6 +275,8 @@ def _to_preview(value: Any) -> Any:
             "rows": [_jsonable(item) for item in items[:MAX_RESULT_ROWS]],
             "truncated": truncated,
         }
+    if _is_chart_dict(value):
+        return {"type": "chart", "chart": _jsonable(value)}
     if isinstance(value, dict):
         return {"type": "dict", "value": {str(k): _jsonable(v) for k, v in value.items()}}
     return {"type": "scalar", "value": _jsonable(value)}
@@ -225,6 +285,10 @@ def _to_preview(value: Any) -> Any:
 def _jsonable(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(item) for item in value]
     if hasattr(value, "item"):
         try:
             return value.item()
