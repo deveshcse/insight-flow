@@ -33,7 +33,7 @@ function useCredentialMutation<TPayload>({
         setAuth(data.user, data.access_token)
         queryClient.setQueryData(authKeys.session(), data.user)
         toast.success(successMessage)
-        router.push("/dashboard")
+        router.push("/app")
       },
       onError: () => {
         toast.error(errorMessage)
