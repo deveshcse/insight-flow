@@ -18,7 +18,7 @@ class CsvQAState(TypedDict, total=False):
     profile: dict[str, Any]
     schema_columns: list[dict[str, str]]
     plan_steps: list[str]
-    sql: str
+    explorer_code: str
     query_result: dict[str, Any]
     answer: str
     error: str

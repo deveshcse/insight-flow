@@ -5,11 +5,15 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pandas as pd
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from app.agents.state import AgentStep, CsvQAState
-from app.connectors.csv_connector import CsvConnector, CsvConnectorError, TABLE_NAME
+from app.connectors.pandas_explorer import (
+    PandasExplorerError,
+    execute_pandas_code,
+)
 from app.llm.provider import get_chat_model
 
 
@@ -19,14 +23,15 @@ class AnalysisPlan(BaseModel):
     )
 
 
-class SqlQuery(BaseModel):
-    sql: str = Field(
+class PandasAnalysis(BaseModel):
+    code: str = Field(
         description=(
-            f"A single DuckDB SELECT against table '{TABLE_NAME}'. "
-            "Use only columns from the provided schema."
+            "Python code that analyzes the DataFrame `df` using pandas (`pd`). "
+            "Assign the final answer payload to a variable named `result`. "
+            "Do not import modules or use file/network APIs."
         )
     )
-    rationale: str = Field(description="Brief reason for this query")
+    rationale: str = Field(description="Brief reason for this analysis")
 
 
 class FinalAnswer(BaseModel):
@@ -76,7 +81,7 @@ def planner_node(state: CsvQAState) -> dict[str, Any]:
                 content=(
                     "You are the Planner for InsightFlow. "
                     "Given a CSV schema and a user question, produce a short "
-                    "ordered analytical plan. Prefer SQL-friendly steps. "
+                    "ordered analytical plan for pandas DataFrame analysis. "
                     "Do not invent columns that are not in the schema."
                 )
             ),
@@ -95,7 +100,7 @@ def planner_node(state: CsvQAState) -> dict[str, Any]:
     )
     steps = [s.strip() for s in plan.steps if s and s.strip()]
     if not steps:
-        steps = ["Inspect schema", "Query relevant rows", "Summarize findings"]
+        steps = ["Inspect schema", "Analyze with pandas", "Summarize findings"]
     return {
         "plan_steps": steps,
         "steps": _append_step(
@@ -107,19 +112,21 @@ def planner_node(state: CsvQAState) -> dict[str, Any]:
     }
 
 
-def analyst_node(state: CsvQAState, *, connector: CsvConnector) -> dict[str, Any]:
+def csv_explorer_node(state: CsvQAState, *, df: pd.DataFrame) -> dict[str, Any]:
     llm = get_chat_model(temperature=0)
     schema = state.get("schema_columns") or []
-    structured = llm.with_structured_output(SqlQuery)
+    structured = llm.with_structured_output(PandasAnalysis)
     try:
-        query: SqlQuery = structured.invoke(
+        analysis: PandasAnalysis = structured.invoke(
             [
                 SystemMessage(
                     content=(
-                        "You are the SQL Analyst for InsightFlow. "
-                        f"Write one DuckDB SELECT query against table `{TABLE_NAME}`. "
-                        "Only SELECT. No DDL/DML. No multiple statements. "
-                        "Use only listed columns. Prefer aggregates when asked for totals."
+                        "You are the CSV Explorer for InsightFlow. "
+                        "Write short pandas code that analyzes DataFrame `df`. "
+                        "You may use `pd` (pandas). Assign the final value to `result`. "
+                        "No imports, no file or network access, no dunder attributes. "
+                        "Prefer groupby/agg/value_counts/describe/filters as needed. "
+                        "Use only columns from the provided schema."
                     )
                 ),
                 HumanMessage(
@@ -128,33 +135,36 @@ def analyst_node(state: CsvQAState, *, connector: CsvConnector) -> dict[str, Any
                             "question": state.get("question"),
                             "plan": state.get("plan_steps") or [],
                             "schema": schema,
-                            "table": TABLE_NAME,
+                            "dataframe": {
+                                "row_count": int(len(df)),
+                                "column_count": int(df.shape[1]),
+                            },
                         },
                         default=str,
                     )
                 ),
             ]
         )
-        result = connector.execute_sql(query.sql)
+        result = execute_pandas_code(df, analysis.code)
         return {
-            "sql": result["sql"],
+            "explorer_code": result["code"],
             "query_result": result,
             "error": "",
             "steps": _append_step(
                 state.get("steps"),
-                agent="sql_analyst",
+                agent="csv_explorer",
                 status="completed",
-                detail=query.rationale or f"{result['row_count']} row(s)",
+                detail=analysis.rationale or "Pandas analysis complete",
             ),
         }
-    except (CsvConnectorError, Exception) as exc:  # noqa: BLE001
+    except (PandasExplorerError, Exception) as exc:  # noqa: BLE001
         return {
-            "sql": getattr(exc, "sql", state.get("sql") or ""),
+            "explorer_code": state.get("explorer_code") or "",
             "query_result": {},
             "error": str(exc),
             "steps": _append_step(
                 state.get("steps"),
-                agent="sql_analyst",
+                agent="csv_explorer",
                 status="failed",
                 detail=str(exc),
             ),
@@ -185,7 +195,7 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
             SystemMessage(
                 content=(
                     "You are the Report Writer for InsightFlow. "
-                    "Answer the user's question using the SQL result. "
+                    "Answer the user's question using the pandas analysis result. "
                     "Be concise and factual. Mention uncertainty if the result "
                     "looks incomplete. Do not invent numbers."
                 )
@@ -196,13 +206,8 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
                         "question": state.get("question"),
                         "filename": state.get("filename"),
                         "plan": state.get("plan_steps") or [],
-                        "sql": state.get("sql"),
-                        "result": {
-                            "columns": result.get("columns"),
-                            "row_count": result.get("row_count"),
-                            "rows": (result.get("rows") or [])[:50],
-                            "truncated": result.get("truncated"),
-                        },
+                        "code": state.get("explorer_code"),
+                        "result": result,
                         "error": state.get("error") or None,
                     },
                     default=str,

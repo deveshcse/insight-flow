@@ -109,7 +109,7 @@ async def ask(
     answer = (result.get("answer") or "").strip() or "No answer was produced."
     meta = {
         "plan_steps": result.get("plan_steps") or [],
-        "sql": result.get("sql") or None,
+        "explorer_code": result.get("explorer_code") or None,
         "query_result": result.get("query_result") or None,
         "steps": result.get("steps") or [],
         "error": result.get("error") or None,
@@ -148,7 +148,7 @@ async def ask(
         question=question,
         answer=answer,
         plan_steps=list(result.get("plan_steps") or []),
-        sql=result.get("sql") or None,
+        explorer_code=result.get("explorer_code") or None,
         query_result=result.get("query_result") or None,
         steps=steps,
         error=result.get("error") or None,

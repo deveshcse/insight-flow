@@ -29,6 +29,7 @@ dependencies = [
     "langchain-groq",
     "duckdb",
     "sqlglot",
+    "ag-ui-protocol>=1.0.0",
 ]
 
 [project.scripts]

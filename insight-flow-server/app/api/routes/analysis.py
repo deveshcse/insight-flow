@@ -1,13 +1,21 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from ag_ui.core.types import RunAgentInput
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.analysis import AskRequest, AskResponse, ConversationDetail, ConversationPublic
+from app.schemas.analysis import (
+    AskRequest,
+    AskResponse,
+    ConversationDetail,
+    ConversationPublic,
+)
 from app.services import analysis_service
+from app.services.agui_service import stream_agui_run
 
 router = APIRouter(prefix="/analysis", tags=["analysis"])
 
@@ -19,6 +27,32 @@ async def ask_question(
     current_user: User = Depends(get_current_user),
 ) -> AskResponse:
     return await analysis_service.ask(session, user=current_user, payload=payload)
+
+
+@router.post("/agui")
+async def agui_run(
+    input_data: RunAgentInput,
+    request: Request,
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> StreamingResponse:
+    accept = request.headers.get("accept")
+    generator = stream_agui_run(
+        session,
+        user=current_user,
+        input_data=input_data,
+        accept=accept,
+    )
+    # Peek content type from encoder defaults (text/event-stream).
+    return StreamingResponse(
+        generator,
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("/conversations", response_model=list[ConversationPublic])

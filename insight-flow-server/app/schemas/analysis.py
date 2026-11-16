@@ -24,7 +24,7 @@ class AskResponse(BaseModel):
     question: str
     answer: str
     plan_steps: list[str] = Field(default_factory=list)
-    sql: str | None = None
+    explorer_code: str | None = None
     query_result: dict[str, Any] | None = None
     steps: list[AgentStepPublic] = Field(default_factory=list)
     error: str | None = None
