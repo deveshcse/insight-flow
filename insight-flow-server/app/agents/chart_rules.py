@@ -38,6 +38,13 @@ def question_wants_chart(question: str) -> bool:
 
 
 def result_is_chartable(query_result: dict[str, Any] | None) -> bool:
+    if not query_result or not isinstance(query_result, dict):
+        return False
+    payload = query_result.get("result")
+    if isinstance(payload, dict) and payload.get("type") == "chart":
+        chart = payload.get("chart")
+        data = chart.get("data") if isinstance(chart, dict) else None
+        return isinstance(data, list) and len(data) >= 2
     rows = _rows_from_result(query_result)
     return len(rows) >= 2
 
@@ -69,6 +76,14 @@ def charts_from_query_result(
         return []
 
     kind = payload.get("type")
+    if kind == "chart":
+        chart = payload.get("chart")
+        if isinstance(chart, dict) and chart.get("data"):
+            if title and not chart.get("title"):
+                chart = {**chart, "title": title}
+            return [chart]
+        return []
+
     if kind == "series":
         rows = [
             {
@@ -162,6 +177,10 @@ def _rows_from_result(query_result: dict[str, Any] | None) -> list[dict[str, Any
     if not isinstance(payload, dict):
         return []
     kind = payload.get("type")
+    if kind == "chart":
+        chart = payload.get("chart")
+        data = chart.get("data") if isinstance(chart, dict) else None
+        return [row for row in (data or []) if isinstance(row, dict)]
     if kind == "series":
         return [
             item
