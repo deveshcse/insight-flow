@@ -9,7 +9,15 @@ import { env } from "@/config/env"
 import { analysisKeys } from "@/features/analysis/api/query-keys"
 import { parseCharts } from "@/features/analysis/lib/chart-spec"
 import { useAuthStore } from "@/features/auth/store"
-import type { ChartSpec, ChatMessage, LiveStep } from "@/features/analysis/types"
+import type {
+  ChartSpec,
+  ChatMessage,
+  Conversation,
+  ConversationDetail,
+  ConversationMessage,
+  LiveStep,
+  LiveToolCall,
+} from "@/features/analysis/types"
 
 type RunArgs = {
   question: string
@@ -23,29 +31,140 @@ type RunResult = {
   charts: ChartSpec[]
 }
 
+const STEP_LABELS: Record<string, string> = {
+  discovery: "Inspecting dataset",
+  planner: "Planning analysis",
+  csv_explorer: "Exploring with pandas",
+  synthesizer: "Writing answer",
+}
+
+function stepLabel(name: string) {
+  return STEP_LABELS[name] || name
+}
+
+function toConversationMessage(
+  message: ChatMessage
+): ConversationMessage {
+  return {
+    id: message.id,
+    role: message.role,
+    content: message.content,
+    meta: message.charts ? { charts: message.charts } : null,
+    created_at: new Date().toISOString(),
+  }
+}
+
 export function useAguiRun() {
   const queryClient = useQueryClient()
   const [isRunning, setIsRunning] = useState(false)
   const [liveMessages, setLiveMessages] = useState<ChatMessage[]>([])
   const [liveSteps, setLiveSteps] = useState<LiveStep[]>([])
+  const [liveTools, setLiveTools] = useState<LiveToolCall[]>([])
   const [liveCharts, setLiveCharts] = useState<ChartSpec[]>([])
   const [streamingText, setStreamingText] = useState("")
+  const [statusLabel, setStatusLabel] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const agentRef = useRef<HttpAgent | null>(null)
   const assistantIdRef = useRef<string | null>(null)
   const chartsRef = useRef<ChartSpec[]>([])
   const resultRef = useRef<RunResult | null>(null)
+  const toolArgsRef = useRef<Record<string, string>>({})
+  const liveMessagesRef = useRef<ChatMessage[]>([])
+
+  const syncLiveMessages = useCallback((messages: ChatMessage[]) => {
+    liveMessagesRef.current = messages
+    setLiveMessages(messages)
+  }, [])
 
   const resetLive = useCallback(() => {
+    liveMessagesRef.current = []
     setLiveMessages([])
     setLiveSteps([])
+    setLiveTools([])
     setLiveCharts([])
     setStreamingText("")
+    setStatusLabel(null)
     setError(null)
     assistantIdRef.current = null
     chartsRef.current = []
+    toolArgsRef.current = {}
     resultRef.current = null
   }, [])
+
+  const seedConversationCache = useCallback(
+    (final: RunResult, documentId: string) => {
+      const currentLive = liveMessagesRef.current
+      const user = currentLive.find((m) => m.role === "user")
+      const reply = [...currentLive].reverse().find((m) => m.role === "assistant")
+      if (!user || !reply) return
+
+      const now = new Date().toISOString()
+      const title =
+        user.content.length > 80
+          ? `${user.content.slice(0, 77)}...`
+          : user.content
+      const seededMessages = [
+        toConversationMessage(user),
+        toConversationMessage({
+          ...reply,
+          charts: reply.charts?.length ? reply.charts : chartsRef.current,
+        }),
+      ]
+
+      queryClient.setQueryData<ConversationDetail>(
+        analysisKeys.conversation(final.conversationId),
+        (prev) => {
+          if (!prev) {
+            return {
+              id: final.conversationId,
+              document_id: documentId,
+              title,
+              thread_id: final.conversationId,
+              created_at: now,
+              updated_at: now,
+              messages: seededMessages,
+            }
+          }
+          const existingIds = new Set(prev.messages.map((m) => m.id))
+          const appended = seededMessages.filter((m) => !existingIds.has(m.id))
+          // Also match by content if ids differ after persist.
+          if (!appended.length) return { ...prev, updated_at: now }
+          return {
+            ...prev,
+            updated_at: now,
+            messages: [...prev.messages, ...appended],
+          }
+        }
+      )
+
+      queryClient.setQueryData<Conversation[]>(
+        analysisKeys.conversations(),
+        (prev) => {
+          const list = prev ? [...prev] : []
+          const idx = list.findIndex((c) => c.id === final.conversationId)
+          const entry: Conversation = {
+            id: final.conversationId,
+            document_id: documentId,
+            title,
+            thread_id: final.conversationId,
+            created_at: now,
+            updated_at: now,
+          }
+          if (idx >= 0) {
+            const merged = {
+              ...list[idx],
+              ...entry,
+              title: list[idx].title || title,
+            }
+            list.splice(idx, 1)
+            return [merged, ...list]
+          }
+          return [entry, ...list]
+        }
+      )
+    },
+    [queryClient]
+  )
 
   const run = useCallback(
     async ({
@@ -60,11 +179,16 @@ export function useAguiRun() {
 
       setIsRunning(true)
       setError(null)
-      setLiveSteps([])
+      setLiveTools([])
       setLiveCharts([])
       setStreamingText("")
+      setStatusLabel("Starting analysis…")
+      setLiveSteps([
+        { name: "bootstrap", status: "running", detail: "Connecting to agents" },
+      ])
       assistantIdRef.current = null
       chartsRef.current = []
+      toolArgsRef.current = {}
       resultRef.current = {
         conversationId: conversationId || "",
         created: !conversationId,
@@ -76,7 +200,7 @@ export function useAguiRun() {
         role: "user",
         content: question,
       }
-      setLiveMessages([userMessage])
+      syncLiveMessages([userMessage])
 
       const threadId = conversationId || uuidv4()
       const runId = uuidv4()
@@ -107,23 +231,65 @@ export function useAguiRun() {
             },
           },
           {
+            onRunStartedEvent: () => {
+              setStatusLabel("Agents running…")
+              setLiveSteps((prev) =>
+                prev.map((s) =>
+                  s.name === "bootstrap"
+                    ? { ...s, status: "completed", detail: "Connected" }
+                    : s
+                )
+              )
+            },
             onStepStartedEvent: ({ event }) => {
               const name = event.stepName
+              setStatusLabel(stepLabel(name))
               setLiveSteps((prev) => [
-                ...prev.filter((s) => s.name !== name),
-                { name, status: "running" },
+                ...prev.filter((s) => s.name !== name && s.name !== "bootstrap"),
+                {
+                  name,
+                  status: "running",
+                  detail: stepLabel(name),
+                },
               ])
             },
             onStepFinishedEvent: ({ event }) => {
               const name = event.stepName
               const detail =
                 (event.metadata as { detail?: string } | undefined)?.detail ||
-                undefined
+                stepLabel(name)
               setLiveSteps((prev) =>
                 prev.map((s) =>
-                  s.name === name
-                    ? { ...s, status: "completed", detail: detail || s.detail }
-                    : s
+                  s.name === name ? { ...s, status: "completed", detail } : s
+                )
+              )
+            },
+            onToolCallStartEvent: ({ event }) => {
+              toolArgsRef.current[event.toolCallId] = ""
+              setLiveTools((prev) => [
+                ...prev.filter((t) => t.id !== event.toolCallId),
+                {
+                  id: event.toolCallId,
+                  name: event.toolCallName,
+                  args: "",
+                  status: "running",
+                },
+              ])
+              setStatusLabel(`Running ${event.toolCallName}…`)
+            },
+            onToolCallArgsEvent: ({ event }) => {
+              const next = `${toolArgsRef.current[event.toolCallId] || ""}${event.delta}`
+              toolArgsRef.current[event.toolCallId] = next
+              setLiveTools((prev) =>
+                prev.map((t) =>
+                  t.id === event.toolCallId ? { ...t, args: next } : t
+                )
+              )
+            },
+            onToolCallEndEvent: ({ event }) => {
+              setLiveTools((prev) =>
+                prev.map((t) =>
+                  t.id === event.toolCallId ? { ...t, status: "completed" } : t
                 )
               )
             },
@@ -131,7 +297,9 @@ export function useAguiRun() {
               if (event.name !== "charts") return
               const value = event.value as { charts?: unknown } | unknown
               const charts = parseCharts(
-                value && typeof value === "object" && "charts" in (value as object)
+                value &&
+                  typeof value === "object" &&
+                  "charts" in (value as object)
                   ? (value as { charts: unknown }).charts
                   : value
               )
@@ -141,21 +309,23 @@ export function useAguiRun() {
             onTextMessageStartEvent: ({ event }) => {
               assistantIdRef.current = event.messageId
               setStreamingText("")
+              setStatusLabel("Streaming answer…")
             },
             onTextMessageContentEvent: ({ textMessageBuffer }) => {
               setStreamingText(textMessageBuffer)
             },
             onTextMessageEndEvent: ({ event, textMessageBuffer }) => {
               const id = event.messageId || assistantIdRef.current || uuidv4()
-              setLiveMessages((prev) => [
-                ...prev,
+              const next = [
+                ...liveMessagesRef.current,
                 {
                   id,
-                  role: "assistant",
+                  role: "assistant" as const,
                   content: textMessageBuffer,
                   charts: chartsRef.current,
                 },
-              ])
+              ]
+              syncLiveMessages(next)
               setStreamingText("")
             },
             onRunFinishedEvent: (params) => {
@@ -169,16 +339,14 @@ export function useAguiRun() {
               if (charts.length) {
                 chartsRef.current = charts
                 setLiveCharts(charts)
-                setLiveMessages((prev) => {
-                  const next = [...prev]
-                  for (let i = next.length - 1; i >= 0; i -= 1) {
-                    if (next[i].role === "assistant") {
-                      next[i] = { ...next[i], charts }
-                      break
-                    }
+                const next = [...liveMessagesRef.current]
+                for (let i = next.length - 1; i >= 0; i -= 1) {
+                  if (next[i].role === "assistant") {
+                    next[i] = { ...next[i], charts }
+                    break
                   }
-                  return next
-                })
+                }
+                syncLiveMessages(next)
               }
               resultRef.current = {
                 conversationId:
@@ -191,12 +359,15 @@ export function useAguiRun() {
                     : Boolean(resultRef.current?.created),
                 charts: chartsRef.current,
               }
+              setStatusLabel(null)
             },
             onRunErrorEvent: ({ event }) => {
               setError(event.message || "Analysis failed")
+              setStatusLabel(null)
             },
             onRunFailed: ({ error: runError }) => {
               setError(runError.message || "Analysis failed")
+              setStatusLabel(null)
             },
           }
         )
@@ -224,24 +395,26 @@ export function useAguiRun() {
           throw new Error("No conversation id returned from agent run")
         }
 
-        await queryClient.invalidateQueries({
+        seedConversationCache(final, documentId)
+        void queryClient.invalidateQueries({
           queryKey: analysisKeys.conversations(),
-        })
-        await queryClient.invalidateQueries({
-          queryKey: analysisKeys.conversation(final.conversationId),
+          refetchType: "active",
         })
 
         return final
       } finally {
         setIsRunning(false)
+        setStatusLabel(null)
         agentRef.current = null
       }
     },
-    [queryClient]
+    [queryClient, seedConversationCache, syncLiveMessages]
   )
 
   const abort = useCallback(() => {
     agentRef.current?.abortRun()
+    setIsRunning(false)
+    setStatusLabel(null)
   }, [])
 
   return {
@@ -251,9 +424,10 @@ export function useAguiRun() {
     isRunning,
     liveMessages,
     liveSteps,
+    liveTools,
     liveCharts,
     streamingText,
+    statusLabel,
     error,
-    setLiveMessages,
   }
 }

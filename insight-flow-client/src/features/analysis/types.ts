@@ -62,10 +62,20 @@ export type ChatMessage = {
   role: "user" | "assistant" | "system"
   content: string
   charts?: ChartSpec[]
+  steps?: LiveStep[]
+  toolCode?: string | null
+  pending?: boolean
 }
 
 export type LiveStep = {
   name: string
-  status: "running" | "completed" | "failed"
+  status: "running" | "completed" | "failed" | "pending"
   detail?: string
+}
+
+export type LiveToolCall = {
+  id: string
+  name: string
+  args: string
+  status: "running" | "completed" | "failed"
 }
