@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -10,6 +11,7 @@ from app.models.user import User
 from app.repositories import documents as document_repo
 from app.schemas.documents import DocumentDownloadResponse, DocumentPublic
 from app.services import storage_service
+from app.services.csv_profiler import profile_csv_bytes
 
 ALLOWED_EXTENSIONS = {".csv", ".xlsx", ".xls", ".pdf"}
 CONTENT_TYPES = {
@@ -18,6 +20,7 @@ CONTENT_TYPES = {
     ".xls": "application/vnd.ms-excel",
     ".pdf": "application/pdf",
 }
+PROFILEABLE_TYPES = {"csv"}
 
 
 def _validate_filename(filename: str | None) -> tuple[str, str]:
@@ -52,6 +55,13 @@ async def upload_document(
             detail=f"File exceeds {settings.max_upload_size_mb} MB limit",
         )
 
+    file_type = ext.lstrip(".")
+    profile = None
+    profiled_at = None
+    if file_type in PROFILEABLE_TYPES:
+        profile = profile_csv_bytes(content)
+        profiled_at = datetime.now(UTC)
+
     document_id = uuid4()
     storage_path = storage_service.build_storage_path(user.id, document_id, filename)
     content_type = file.content_type or CONTENT_TYPES[ext]
@@ -69,8 +79,10 @@ async def upload_document(
             filename=filename,
             storage_bucket=bucket,
             storage_path=storage_path,
-            file_type=ext.lstrip("."),
+            file_type=file_type,
             size_bytes=len(content),
+            profile=profile,
+            profiled_at=profiled_at,
         )
         await session.commit()
         await session.refresh(doc)
@@ -90,6 +102,29 @@ async def get_document(
     session: AsyncSession, *, user: User, document_id: UUID
 ) -> DocumentPublic:
     doc = await _owned_document(session, user_id=user.id, document_id=document_id)
+    return DocumentPublic.model_validate(doc)
+
+
+async def profile_document(
+    session: AsyncSession, *, user: User, document_id: UUID
+) -> DocumentPublic:
+    doc = await _owned_document(session, user_id=user.id, document_id=document_id)
+    if (doc.file_type or "").lower() not in PROFILEABLE_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Profiling is currently only supported for CSV files",
+        )
+
+    content = storage_service.download_bytes(doc.storage_path)
+    profile = profile_csv_bytes(content)
+    doc = await document_repo.update_profile(
+        session,
+        doc,
+        profile=profile,
+        profiled_at=datetime.now(UTC),
+    )
+    await session.commit()
+    await session.refresh(doc)
     return DocumentPublic.model_validate(doc)
 
 

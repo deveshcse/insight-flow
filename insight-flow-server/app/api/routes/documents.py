@@ -53,6 +53,17 @@ async def download_document(
     )
 
 
+@router.post("/{document_id}/profile", response_model=DocumentPublic)
+async def profile_document(
+    document_id: UUID,
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DocumentPublic:
+    return await document_service.profile_document(
+        session, user=current_user, document_id=document_id
+    )
+
+
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_document(
     document_id: UUID,

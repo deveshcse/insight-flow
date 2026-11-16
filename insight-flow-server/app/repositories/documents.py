@@ -1,3 +1,5 @@
+from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -16,6 +18,8 @@ async def create_document(
     storage_path: str,
     file_type: str | None,
     size_bytes: int | None,
+    profile: dict[str, Any] | None = None,
+    profiled_at: datetime | None = None,
 ) -> Document:
     doc = Document(
         id=document_id,
@@ -25,10 +29,26 @@ async def create_document(
         storage_path=storage_path,
         file_type=file_type,
         size_bytes=size_bytes,
+        profile=profile,
+        profiled_at=profiled_at,
     )
     session.add(doc)
     await session.flush()
     return doc
+
+
+async def update_profile(
+    session: AsyncSession,
+    document: Document,
+    *,
+    profile: dict[str, Any],
+    profiled_at: datetime,
+) -> Document:
+    document.profile = profile
+    document.profiled_at = profiled_at
+    session.add(document)
+    await session.flush()
+    return document
 
 
 async def list_for_user(session: AsyncSession, user_id: UUID) -> list[Document]:

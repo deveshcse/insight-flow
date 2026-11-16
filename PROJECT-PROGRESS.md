@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
 **Last updated:** 2026-11-16  
-**Current focus:** Phase 3 — Document ingestion (CSV/Excel/PDF profiling)
+**Current focus:** Phase 4 — External DB connectors (or LangGraph CSV Q&A next)
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -18,7 +18,7 @@ Related specs:
 | Monorepo + uv FastAPI + Next.js | Done |
 | Auth (API + UI + cookies) | Done (forgot/reset + Resend wired) |
 | Document upload (Storage + APIs + UI picker) | Done |
-| File ingestion / profiling | Not started |
+| File ingestion / profiling | CSV done (Excel/PDF later) |
 | DB connectors (user MySQL/Postgres) | Not started |
 | LangGraph multi-agent | Not started |
 | Charts / reports | Not started |

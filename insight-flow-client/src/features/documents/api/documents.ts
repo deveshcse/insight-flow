@@ -14,6 +14,13 @@ export async function uploadDocument(file: File) {
   return data
 }
 
+export async function profileDocument(documentId: string) {
+  const { data } = await apiClient.post<Document>(
+    `/documents/${documentId}/profile`
+  )
+  return data
+}
+
 export async function deleteDocument(documentId: string) {
   await apiClient.delete(`/documents/${documentId}`)
 }

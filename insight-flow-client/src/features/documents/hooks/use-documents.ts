@@ -1,16 +1,25 @@
 "use client"
 
+import { isAxiosError } from "axios"
 import { toast } from "sonner"
 
 import {
   deleteDocument,
   listDocuments,
+  profileDocument,
   uploadDocument,
 } from "@/features/documents/api/documents"
 import { documentKeys } from "@/features/documents/api/query-keys"
 import type { Document } from "@/features/documents/types"
 import { useAppMutation } from "@/hooks/use-app-mutation"
 import { useAppQuery } from "@/hooks/use-app-query"
+
+function apiErrorMessage(error: unknown, fallback: string) {
+  if (!isAxiosError(error)) return fallback
+  const detail = error.response?.data?.detail
+  if (typeof detail === "string" && detail.trim()) return detail
+  return fallback
+}
 
 export function useDocuments(enabled = true) {
   return useAppQuery(() => ({
@@ -24,12 +33,35 @@ export function useUploadDocument() {
   return useAppMutation<Document, Error, File>(({ queryClient }) => ({
     mutationKey: [...documentKeys.all, "upload"],
     mutationFn: uploadDocument,
-    onSuccess: () => {
+    onSuccess: (document) => {
       void queryClient.invalidateQueries({ queryKey: documentKeys.list() })
-      toast.success("Document uploaded")
+      if (document.profile) {
+        toast.success(
+          `Uploaded · ${document.profile.row_count} rows · ${document.profile.column_count} columns`
+        )
+      } else {
+        toast.success("Document uploaded")
+      }
     },
-    onError: () => {
-      toast.error("Could not upload document")
+    onError: (error) => {
+      toast.error(apiErrorMessage(error, "Could not upload document"))
+    },
+  }))
+}
+
+export function useProfileDocument() {
+  return useAppMutation<Document, Error, string>(({ queryClient }) => ({
+    mutationKey: [...documentKeys.all, "profile"],
+    mutationFn: profileDocument,
+    onSuccess: (document) => {
+      void queryClient.invalidateQueries({ queryKey: documentKeys.list() })
+      queryClient.setQueryData(documentKeys.detail(document.id), document)
+      toast.success(
+        `Profile ready · ${document.profile?.row_count ?? 0} rows · ${document.profile?.column_count ?? 0} columns`
+      )
+    },
+    onError: (error) => {
+      toast.error(apiErrorMessage(error, "Could not profile document"))
     },
   }))
 }

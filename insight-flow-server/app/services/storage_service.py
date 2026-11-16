@@ -35,6 +35,31 @@ def upload_bytes(*, storage_path: str, content: bytes, content_type: str) -> str
     return bucket
 
 
+def download_bytes(storage_path: str) -> bytes:
+    settings = get_settings()
+    client = get_supabase_admin()
+    try:
+        data = client.storage.from_(settings.supabase_storage_bucket).download(
+            storage_path
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Storage download failed: {exc.__class__.__name__}",
+        ) from exc
+
+    if isinstance(data, bytes):
+        return data
+    if isinstance(data, memoryview):
+        return data.tobytes()
+    if isinstance(data, bytearray):
+        return bytes(data)
+    raise HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail="Storage download returned unexpected payload",
+    )
+
+
 def create_signed_url(storage_path: str, *, expires_in: int = SIGNED_URL_SECONDS) -> str:
     settings = get_settings()
     client = get_supabase_admin()
