@@ -585,8 +585,8 @@ Auth, token revocation, Storage isolation, and ownership cannot.
 - [ ] User can log in and receive access + refresh tokens.
 - [ ] User can refresh tokens; old refresh token is revoked.
 - [ ] User can log out; refresh token no longer works.
-- [ ] User can request password reset email (Resend).
-- [ ] User can reset password; previous refresh tokens are invalid.
+- [x] User can request password reset email (Resend).
+- [x] User can reset password; previous refresh tokens are invalid.
 - [ ] Invalid credentials are rejected.
 - [ ] Expired/invalid access tokens are rejected.
 - [ ] Protected APIs reject unauthenticated requests.
