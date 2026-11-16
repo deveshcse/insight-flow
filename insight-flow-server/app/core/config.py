@@ -54,12 +54,27 @@ class Settings(BaseSettings):
     database_url: str = Field(default="", alias="DATABASE_URL")
     database_url_direct: str = Field(default="", alias="DATABASE_URL_DIRECT")
 
-    supabase_url: str = Field(default="", alias="NEXT_PUBLIC_SUPABASE_URL")
-    supabase_service_role_key: str = Field(default="", alias="SUPABASE_SERVICE_ROLE_KEY")
+    supabase_url: str = Field(default="", alias="SUPABASE_URL")
+    next_public_supabase_url: str = Field(
+        default="", alias="NEXT_PUBLIC_SUPABASE_URL"
+    )
+    supabase_secret_key: str = Field(default="", alias="SUPABASE_SECRET_KEY")
+    # Legacy fallback name (prefer SUPABASE_SECRET_KEY)
+    supabase_service_role_key: str = Field(
+        default="", alias="SUPABASE_SERVICE_ROLE_KEY"
+    )
     supabase_storage_bucket: str = Field(
         default="documents", alias="SUPABASE_STORAGE_BUCKET"
     )
     max_upload_size_mb: int = Field(default=25, alias="MAX_UPLOAD_SIZE_MB")
+
+    @property
+    def resolved_supabase_url(self) -> str:
+        return (self.supabase_url or self.next_public_supabase_url).strip()
+
+    @property
+    def resolved_supabase_secret_key(self) -> str:
+        return (self.supabase_secret_key or self.supabase_service_role_key).strip()
 
     google_api_key: str = Field(default="", alias="GOOGLE_API_KEY")
     groq_api_key: str = Field(default="", alias="GROQ_API_KEY")

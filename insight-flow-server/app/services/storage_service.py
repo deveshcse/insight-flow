@@ -1,0 +1,68 @@
+from uuid import UUID
+
+from fastapi import HTTPException, status
+
+from app.core.config import get_settings
+from app.core.supabase_client import get_supabase_admin
+
+SIGNED_URL_SECONDS = 60
+
+
+def build_storage_path(user_id: UUID, document_id: UUID, filename: str) -> str:
+    safe_name = filename.replace("\\", "_").replace("/", "_").strip() or "file"
+    return f"{user_id}/{document_id}/{safe_name}"
+
+
+def upload_bytes(*, storage_path: str, content: bytes, content_type: str) -> str:
+    settings = get_settings()
+    bucket = settings.supabase_storage_bucket
+    client = get_supabase_admin()
+    try:
+        client.storage.from_(bucket).upload(
+            path=storage_path,
+            file=content,
+            file_options={
+                "content-type": content_type,
+                "upsert": "false",
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Storage upload failed: {exc.__class__.__name__}",
+        ) from exc
+    return bucket
+
+
+def create_signed_url(storage_path: str, *, expires_in: int = SIGNED_URL_SECONDS) -> str:
+    settings = get_settings()
+    client = get_supabase_admin()
+    try:
+        result = client.storage.from_(settings.supabase_storage_bucket).create_signed_url(
+            storage_path, expires_in
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Storage signed URL failed: {exc.__class__.__name__}",
+        ) from exc
+
+    url = result.get("signedURL") or result.get("signedUrl") or result.get("signed_url")
+    if not url:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Storage signed URL missing from response",
+        )
+    return url
+
+
+def delete_object(storage_path: str) -> None:
+    settings = get_settings()
+    client = get_supabase_admin()
+    try:
+        client.storage.from_(settings.supabase_storage_bucket).remove([storage_path])
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Storage delete failed: {exc.__class__.__name__}",
+        ) from exc
