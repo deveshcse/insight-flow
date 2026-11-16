@@ -54,29 +54,29 @@ export function ChatShell({
     resetLive()
   }, [conversationId, resetLive])
 
-  const historyMessages: ChatMessage[] = useMemo(() => {
-    if (!conversation?.messages) return []
-    return conversation.messages
-      .filter((m) => m.role === "user" || m.role === "assistant")
-      .map((m) => ({
-        id: m.id,
-        role: m.role as "user" | "assistant",
-        content: m.content,
-        charts: m.role === "assistant" ? chartsFromMeta(m.meta) : undefined,
-      }))
-  }, [conversation?.messages])
+  const conversationMessages = conversation?.messages
 
   const messages = useMemo(() => {
+    const historyMessages: ChatMessage[] = !conversationMessages
+      ? []
+      : conversationMessages
+          .filter((m) => m.role === "user" || m.role === "assistant")
+          .map((m) => ({
+            id: m.id,
+            role: m.role as "user" | "assistant",
+            content: m.content,
+            charts: m.role === "assistant" ? chartsFromMeta(m.meta) : undefined,
+          }))
+
     if (!conversationId) return liveMessages
     if (liveMessages.length === 0) return historyMessages
 
     const liveIds = new Set(liveMessages.map((m) => m.id))
-    const merged = [
+    return [
       ...historyMessages.filter((m) => !liveIds.has(m.id)),
       ...liveMessages,
     ]
-    return merged
-  }, [conversationId, historyMessages, liveMessages])
+  }, [conversationId, conversationMessages, liveMessages])
 
   useEffect(() => {
     if (error) toast.error(error)
