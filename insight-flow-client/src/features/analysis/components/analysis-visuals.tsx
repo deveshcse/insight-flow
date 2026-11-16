@@ -47,6 +47,9 @@ export function AnalysisVisuals({ charts = [], className }: AnalysisVisualsProps
 }
 
 function ChartCard({ chart }: { chart: ChartSpec }) {
+  const pointCount = chart.data?.length || 0
+  const crowded = pointCount > 6
+
   return (
     <div className="rounded-xl border border-border/70 bg-background p-3">
       {chart.title ? (
@@ -55,7 +58,7 @@ function ChartCard({ chart }: { chart: ChartSpec }) {
       {chart.type === "table" ? (
         <DataTable chart={chart} />
       ) : (
-        <div className="h-64 w-full">
+        <div className={cn("w-full", crowded ? "h-72" : "h-64")}>
           <ResponsiveContainer width="100%" height="100%">
             {renderChart(chart)}
           </ResponsiveContainer>
@@ -65,6 +68,124 @@ function ChartCard({ chart }: { chart: ChartSpec }) {
   )
 }
 
+function trimLabel(value: unknown, maxChars: number) {
+  const full = String(value ?? "")
+  if (full.length <= maxChars) return full
+  return `${full.slice(0, Math.max(1, maxChars - 1))}…`
+}
+
+/** Trimmed axis label; full name available via native tooltip on hover. */
+function TruncatedTick({
+  x = 0,
+  y = 0,
+  payload,
+  angled = false,
+  maxChars = 12,
+}: {
+  x?: string | number
+  y?: string | number
+  payload?: { value?: unknown }
+  angled?: boolean
+  maxChars?: number
+}) {
+  const full = String(payload?.value ?? "")
+  const label = trimLabel(full, maxChars)
+  const tx = typeof x === "number" ? x : Number(x) || 0
+  const ty = typeof y === "number" ? y : Number(y) || 0
+
+  return (
+    <g transform={`translate(${tx},${ty})`}>
+      <title>{full}</title>
+      <text
+        dy={angled ? 4 : 12}
+        dx={angled ? -2 : 0}
+        textAnchor={angled ? "end" : "middle"}
+        transform={angled ? "rotate(-35)" : undefined}
+        fontSize={11}
+        className="fill-muted-foreground"
+        style={{ cursor: full.length > maxChars ? "help" : "default" }}
+      >
+        {label}
+      </text>
+    </g>
+  )
+}
+
+function ChartTooltip({
+  active,
+  payload,
+  label,
+}: {
+  active?: boolean
+  payload?: Array<{ name?: string; value?: unknown; color?: string }>
+  label?: unknown
+}) {
+  if (!active || !payload?.length) return null
+
+  return (
+    <div className="rounded-md border border-border bg-background px-2.5 py-2 text-xs shadow-md">
+      <p className="mb-1.5 max-w-56 font-medium wrap-break-word text-foreground">
+        {String(label ?? "")}
+      </p>
+      <div className="flex flex-col gap-1">
+        {payload.map((entry, index) => (
+          <div key={`${entry.name}-${index}`} className="flex items-center gap-2">
+            <span
+              className="size-2 shrink-0 rounded-full"
+              style={{ background: entry.color }}
+            />
+            <span className="text-muted-foreground">{entry.name}</span>
+            <span className="ms-auto font-medium text-foreground tabular-nums">
+              {formatCell(entry.value)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function categoryCount(data: ChartSpec["data"]) {
+  return data?.length || 0
+}
+
+function xAxisProps(data: ChartSpec["data"], xKey: string) {
+  const count = categoryCount(data)
+  const crowded = count > 6
+  const dense = count > 12
+  const maxChars = dense ? 10 : crowded ? 12 : 18
+
+  return {
+    dataKey: xKey,
+    interval: 0 as const,
+    height: crowded ? 56 : 30,
+    minTickGap: 0,
+    tick: (props: {
+      x?: string | number
+      y?: string | number
+      payload?: { value?: unknown }
+    }) => (
+      <TruncatedTick
+        x={props.x}
+        y={props.y}
+        payload={props.payload}
+        angled={crowded}
+        maxChars={maxChars}
+      />
+    ),
+  }
+}
+
+function cartesianMargin(data: ChartSpec["data"]) {
+  const crowded = categoryCount(data) > 6
+  return {
+    top: 8,
+    right: 12,
+    left: 4,
+    bottom: crowded ? 8 : 4,
+  }
+}
+
 function renderChart(chart: ChartSpec) {
   const data = chart.data
   const xKey = chart.x_key || Object.keys(data[0] || {})[0] || "name"
@@ -72,6 +193,8 @@ function renderChart(chart: ChartSpec) {
     chart.y_keys && chart.y_keys.length > 0
       ? chart.y_keys
       : Object.keys(data[0] || {}).filter((key) => key !== xKey).slice(0, 3)
+  const axis = xAxisProps(data, xKey)
+  const margin = cartesianMargin(data)
 
   if (chart.type === "pie") {
     const nameKey = chart.name_key || xKey
@@ -91,7 +214,7 @@ function renderChart(chart: ChartSpec) {
             <Cell key={index} fill={COLORS[index % COLORS.length]} />
           ))}
         </Pie>
-        <Tooltip />
+        <Tooltip content={<ChartTooltip />} />
         <Legend />
       </PieChart>
     )
@@ -99,11 +222,11 @@ function renderChart(chart: ChartSpec) {
 
   if (chart.type === "line") {
     return (
-      <LineChart data={data}>
+      <LineChart data={data} margin={margin}>
         <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-        <XAxis dataKey={xKey} tick={{ fontSize: 12 }} />
-        <YAxis tick={{ fontSize: 12 }} />
-        <Tooltip />
+        <XAxis {...axis} />
+        <YAxis tick={{ fontSize: 12 }} width={48} />
+        <Tooltip content={<ChartTooltip />} />
         <Legend />
         {yKeys.map((key, index) => (
           <Line
@@ -121,11 +244,11 @@ function renderChart(chart: ChartSpec) {
 
   if (chart.type === "area") {
     return (
-      <AreaChart data={data}>
+      <AreaChart data={data} margin={margin}>
         <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-        <XAxis dataKey={xKey} tick={{ fontSize: 12 }} />
-        <YAxis tick={{ fontSize: 12 }} />
-        <Tooltip />
+        <XAxis {...axis} />
+        <YAxis tick={{ fontSize: 12 }} width={48} />
+        <Tooltip content={<ChartTooltip />} />
         <Legend />
         {yKeys.map((key, index) => (
           <Area
@@ -142,11 +265,11 @@ function renderChart(chart: ChartSpec) {
   }
 
   return (
-    <BarChart data={data}>
+    <BarChart data={data} margin={margin} barCategoryGap="18%">
       <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-      <XAxis dataKey={xKey} tick={{ fontSize: 12 }} />
-      <YAxis tick={{ fontSize: 12 }} />
-      <Tooltip />
+      <XAxis {...axis} />
+      <YAxis tick={{ fontSize: 12 }} width={48} />
+      <Tooltip content={<ChartTooltip />} />
       <Legend />
       {yKeys.map((key, index) => (
         <Bar
@@ -154,6 +277,7 @@ function renderChart(chart: ChartSpec) {
           dataKey={key}
           fill={COLORS[index % COLORS.length]}
           radius={[4, 4, 0, 0]}
+          maxBarSize={48}
         />
       ))}
     </BarChart>
