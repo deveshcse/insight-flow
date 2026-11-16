@@ -32,7 +32,7 @@ async function refreshAccessToken(): Promise<string | null> {
     // Bare axios call avoids hitting the response interceptor recursively.
     const { data } = await axios.post<AuthResponse>(
       `${env.NEXT_PUBLIC_API_URL}/auth/refresh`,
-      null,
+      {},
       { withCredentials: true }
     )
     useAuthStore.getState().setAuth(data.user, data.access_token)

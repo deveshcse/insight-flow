@@ -33,7 +33,7 @@ export function RegisterForm({ ...props }: React.ComponentProps<typeof Card>) {
     }
 
     register.mutate({
-      full_name: String(formData.get("full_name") ?? ""),
+      name: String(formData.get("name") ?? ""),
       email: String(formData.get("email") ?? ""),
       password,
     })
@@ -51,10 +51,10 @@ export function RegisterForm({ ...props }: React.ComponentProps<typeof Card>) {
         <form onSubmit={onSubmit}>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="full_name">Full Name</FieldLabel>
+              <FieldLabel htmlFor="name">Full Name</FieldLabel>
               <Input
-                id="full_name"
-                name="full_name"
+                id="name"
+                name="name"
                 type="text"
                 placeholder="John Doe"
                 required
