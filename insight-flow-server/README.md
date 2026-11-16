@@ -22,7 +22,12 @@ uv sync
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Auth tables are created automatically in development on startup (or run `uv run python -m app.db.init_db`).
+## Migrations (Alembic)
+
+```bash
+uv run alembic revision --autogenerate -m "message"
+uv run alembic upgrade head
+```
 
 - API root: http://localhost:8000/
 - Health: http://localhost:8000/health

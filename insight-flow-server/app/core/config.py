@@ -90,6 +90,16 @@ class Settings(BaseSettings):
         return self._database_url_from_parts()
 
     @property
+    def sync_database_url(self) -> str:
+        """Sync URL for Alembic (psycopg v3)."""
+        url = self.resolved_database_url
+        if url.startswith("postgres://"):
+            url = url.replace("postgres://", "postgresql://", 1)
+        if url.startswith("postgresql://") and "+psycopg" not in url:
+            url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+        return url
+
+    @property
     def sqlalchemy_database_url(self) -> str:
         """Normalize Supabase/Postgres URLs for SQLAlchemy async (asyncpg)."""
         url = self.resolved_database_url
