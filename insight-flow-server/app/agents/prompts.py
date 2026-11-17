@@ -234,6 +234,14 @@ Rules:
 - Allowed operations only: drop_rows, split_segments, realign_columns, coerce_numeric,
   normalize_categories, exclude_duplicate_segment, flag_rows.
 - proposed_fix.params must be concrete (row_range / row_indices / columns / shift).
+- Set signal_kind to the supporting detector kind.
+- Useful issue kinds: stray_block, column_shift, possible_duplicate, summary_row,
+  repeated_header, numeric_as_text, categorical_variants, sentinel_values.
+- Summary rows: only propose a fix when evidence.statistical_hits / confirmed is true.
+  A cell that merely contains the word "total" inside a longer name is NOT a summary.
+- Stacked tables: drop mostly-empty stray blocks (safe); realign shifted blocks when
+  type/role evidence is strong (safe); exclude high-overlap duplicate blocks by default
+  (ambiguous, exclude_duplicate_segment) and explain the overlap in evidence.reason.
 """.strip()
 
 PLANNER_SYSTEM = f"""

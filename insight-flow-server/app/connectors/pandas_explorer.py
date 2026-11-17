@@ -257,7 +257,9 @@ def execute_pandas_code(
 
     if isinstance(df, dict):
         frames = {str(alias): frame.copy() for alias, frame in df.items()}
-        primary = frames.get(primary_alias) or next(iter(frames.values()), None)
+        primary = frames.get(primary_alias)
+        if primary is None:
+            primary = next(iter(frames.values()), None)
         if primary is None:
             raise PandasExplorerError("No DataFrames provided for analysis")
         local_ns: dict[str, Any] = {

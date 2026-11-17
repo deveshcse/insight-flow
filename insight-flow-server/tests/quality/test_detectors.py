@@ -73,7 +73,8 @@ def test_duplicate_blocks(duplicate_block_df: pd.DataFrame) -> None:
 def test_summary_rows(summary_rows_df: pd.DataFrame) -> None:
     signals = detect_summary_rows(summary_rows_df)
     assert signals
-    assert "Total" in str(signals[0].get("samples"))
+    assert 3 in (signals[0]["evidence"].get("statistical_hits") or [])
+    assert signals[0]["evidence"].get("confirmed") is True
 
 
 def test_numeric_as_text(numeric_as_text_df: pd.DataFrame) -> None:

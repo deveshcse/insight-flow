@@ -76,12 +76,18 @@ class AppliedFix(TypedDict, total=False):
 
 
 class QualityReport(TypedDict, total=False):
+    # Public / synthesizer-facing contract
+    issues_found: int
+    applied: list[dict[str, Any]]
+    excluded_by_default: list[dict[str, Any]]
+    normalizations: list[dict[str, Any]]
+    residual_signals: list[QualitySignal]
+    # Internal detail retained for agents / debugging
     signals: list[QualitySignal]
     issues: list[QualityIssue]
     applied_fixes: list[AppliedFix]
     deferred: list[QualityIssue]
     warnings: list[str]
-    residual_signals: list[QualitySignal]
     rows_before: int
     rows_after: int
     summary: str

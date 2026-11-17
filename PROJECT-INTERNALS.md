@@ -437,13 +437,35 @@ Works on **any** uploaded CSV. Detection is driven by evidence from the data —
 
 | Condition | Behavior |
 |-----------|----------|
-| `risk=safe` and `confidence >= QUALITY_AUTO_APPLY_CONFIDENCE` (default 0.8) | Apply automatically and log |
-| Ambiguous / destructive (`exclude_duplicate_segment`, `split_segments`, header/empty drops) | Do **not** apply silently without evidence; default-exclude with a prominent warning in the report / HITL message, or defer |
+| `risk=safe` and `confidence >= QUALITY_AUTO_APPLY_CONFIDENCE` (default 0.8) | Apply automatically and log before/after row counts |
+| Ambiguous / destructive (`possible_duplicate`, stray stacked blocks, etc.) | Do **not** apply silently; **exclude by default** with a visible warning (overlap % / reason) in the report and HITL payload, or defer |
+| Summary rows | Act only when the **statistical** check confirms (row numerics ≈ sum of other rows). Whole-cell tokens like `TOTAL` reinforce; a name that merely contains “total” (e.g. a real customer) is **kept** |
 | No recorded reason | Never remove rows |
 
-`data_quality_report` fields used downstream: `summary`, `applied_fixes`, `deferred`, `warnings`, `implicit_filters`, `residual_signals`, row counts. Discovery step detail surfaces a short DQ summary on the AG-UI timeline. Planner / explorer / critic / synthesizer read the report via `frames_catalog` as **ground truth**.
+**`data_quality_report` shape** (nested in `prep_profile`, passed through `frames_catalog`):
 
-**Pandas sandbox (`pandas_explorer`):** LLM-written code runs with restricted builtins (`pd`, `np`, `re`, `chart_spec`) against one `df` or a **map of named frames**. AST lint rejects DataFrame/Series in boolean context (`if df:`, `and`/`or`). Explorer retries up to `EXPLORER_MAX_RETRIES` with traceback + previous code; each attempt is an `AgentStep`. Results become `query_result` for the synthesizer.
+```json
+{
+  "issues_found": 3,
+  "applied": [
+    {"kind": "stray_block", "rows": "901-960", "rows_removed": 60, "reason": "...", "confidence": 0.9}
+  ],
+  "excluded_by_default": [
+    {"kind": "possible_duplicate", "rows": "961-1800", "overlap": 0.91, "reason": "...", "overridable": true}
+  ],
+  "normalizations": [{"column": "size", "merged": {"S": ["S", "s"]}}],
+  "residual_signals": [],
+  "summary": "Data notes: ...",
+  "warnings": [],
+  "implicit_filters": [],
+  "rows_before": 1800,
+  "rows_after": 900
+}
+```
+
+Internal detail (`signals`, `issues`, `applied_fixes`, `deferred`) is retained for agents/debugging. Discovery step detail surfaces a short DQ summary on the AG-UI timeline. Planner / explorer / critic / synthesizer treat this report as **ground truth**. Synthesizer must state in 1–2 sentences what was cleaned/excluded and why.
+
+**Pandas sandbox (`pandas_explorer`):** LLM-written code runs with restricted builtins (`pd`, `np`, `re`, `chart_spec`) against one `df` or a **map of named frames**. Host code must not use DataFrames in boolean context (primary-frame resolve uses `is None`, not `or`). AST lint rejects explorer `if df:` / `and`/`or` on Series. Explorer retries up to `EXPLORER_MAX_RETRIES` with traceback + previous code; each attempt is an `AgentStep`. Results become `query_result` for the synthesizer.
 
 **DuckDB `CsvConnector`:** Implemented with sqlglot validation for read-only SQL, but **not wired into the live LangGraph CSV path**. Live analysis uses the pandas explorer.
 
@@ -892,14 +914,15 @@ flowchart TB
 | CSV upload, profile, ownership APIs | Excel/PDF deep ingestion |
 | Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
 | LangGraph CSV path (discovery→planner→approval→explorer→critic→synth, multi-frame) | Live DuckDB SQL path / user MySQL/Postgres connectors |
-| **General STEP 0 data-quality analyst** (detect / diagnose / whitelist act + `data_quality_report`) | Richer HITL cards dedicated solely to ambiguous DQ choices |
+| **General STEP 0 data-quality analyst** (detect / diagnose / whitelist act; public report: `applied` / `excluded_by_default` / `normalizations`) | Richer HITL cards dedicated solely to ambiguous DQ choices |
+| Summary-row policy (statistical confirm; keep “Total … Ltd”-style entities) | |
 | Critic verification + DQ-aware checks + one explorer revision | Dedicated reports CRUD |
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
 | Chart specs + Recharts | Deploy + production cookie/CORS hardening |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | LangGraph checkpointer (Postgres / Memory) | |
 | Starter + follow-up suggestions | |
-| Quality unit/property/regression tests (`tests/quality/`) | Broader auth/isolation automated suite |
+| Quality unit/property/regression tests (`tests/quality/`, 29 cases) | Broader auth/isolation automated suite |
 
 ---
 
@@ -979,7 +1002,8 @@ Optional agent controls:
 | **AG-UI** | Protocol + SSE events for live agent UIs |
 | **STEP 0** | CSV prep before analysis: column config + **general quality pipeline** + profile |
 | **QualitySignal / QualityDiagnosis** | Detector evidence vs LLM-structured issues with whitelist `proposed_fix` |
-| **data_quality_report** | Nested in `prep_profile`; ground truth for cleaning/exclusions |
+| **data_quality_report** | Nested in `prep_profile`; ground truth (`issues_found`, `applied`, `excluded_by_default`, `normalizations`, …) |
+| **excluded_by_default** | Ambiguous destructive exclusions applied with a visible warning (overridable) |
 | **Chart spec** | JSON description of a chart; frontend renders it |
 | **Opaque token** | Random string; DB stores only its hash |
 | **Sandbox** | Restricted exec environment for LLM-generated pandas |

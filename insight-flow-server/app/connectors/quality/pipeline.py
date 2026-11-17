@@ -119,8 +119,20 @@ def run_quality_pipeline(
             break
 
     residual = detect_all(work)
-    summary = _summarize(applied, deferred, warnings, rows_before, len(work))
+    public = _public_sections(applied, all_issues)
+    summary = _summarize(
+        applied,
+        deferred,
+        warnings,
+        rows_before,
+        len(work),
+        public=public,
+    )
     report: QualityReport = {
+        "issues_found": len(all_issues),
+        "applied": public["applied"],
+        "excluded_by_default": public["excluded_by_default"],
+        "normalizations": public["normalizations"],
         "signals": first_signals,
         "issues": all_issues,
         "applied_fixes": applied,
@@ -184,16 +196,31 @@ def _apply_issue_batch(
             continue
 
         should_auto = risk == "safe" and confidence >= threshold
+        signal_kind = str(issue.get("signal_kind") or "")
         default_exclude = (
             not should_auto
             and op in {"exclude_duplicate_segment", "split_segments", "drop_rows"}
-            and kind
-            in {
-                "duplicate_block",
-                "repeated_header_rows",
-                "empty_row_run",
-                "type_signature_change",
-            }
+            and (
+                kind
+                in {
+                    "possible_duplicate",
+                    "duplicate_block",
+                    "stray_block",
+                    "repeated_header",
+                    "repeated_header_rows",
+                    "empty_row_run",
+                    "type_signature_change",
+                    "column_shift",
+                }
+                or signal_kind
+                in {
+                    "duplicate_block",
+                    "empty_row_run",
+                    "empty_column_run",
+                    "type_signature_change",
+                    "repeated_header_rows",
+                }
+            )
             and confidence >= max(0.5, threshold - 0.2)
         )
 
@@ -223,10 +250,7 @@ def _apply_issue_batch(
             continue
 
         if not should_auto:
-            log["warning"] = (
-                f"Default-excluded ambiguous '{kind}' "
-                f"(confidence={confidence:.2f}). Review before trusting totals."
-            )
+            log["warning"] = _exclusion_warning(issue, log)
             warnings.append(log["warning"])
         applied.append(log)
         flagged.extend(new_flags)
@@ -238,12 +262,16 @@ def _apply_issue_batch(
 
 def format_quality_summary(report: QualityReport | None) -> str:
     if not report:
-        return "No data-quality issues detected."
-    return str(report.get("summary") or "No data-quality issues detected.")
+        return "No data-quality issues found."
+    return str(report.get("summary") or "No data-quality issues found.")
 
 
 def _empty_report(rows: int) -> QualityReport:
     return {
+        "issues_found": 0,
+        "applied": [],
+        "excluded_by_default": [],
+        "normalizations": [],
         "signals": [],
         "issues": [],
         "applied_fixes": [],
@@ -252,10 +280,40 @@ def _empty_report(rows: int) -> QualityReport:
         "residual_signals": [],
         "rows_before": rows,
         "rows_after": rows,
-        "summary": "No data-quality issues detected.",
+        "summary": "No data-quality issues found.",
         "implicit_filters": [],
         "flagged_row_indices": [],
     }
+
+
+def _exclusion_warning(issue: QualityIssue, log: AppliedFix) -> str:
+    kind = str(issue.get("kind") or "")
+    evidence = issue.get("evidence") or {}
+    loc = issue.get("location") or {}
+    row_range = loc.get("row_range") or (log.get("params") or {}).get("row_range")
+    overlap = evidence.get("overlap")
+    reason = evidence.get("reason") or log.get("reason") or kind
+    rows_removed = int(log.get("rows_before") or 0) - int(log.get("rows_after") or 0)
+    range_txt = _format_row_span(row_range)
+    if kind in {"possible_duplicate", "duplicate_block"} and overlap is not None:
+        return (
+            f"Rows {range_txt} repeat {float(overlap):.0%} of an earlier block "
+            f"({reason}) and were excluded to avoid double-counting "
+            f"({rows_removed} row(s) removed)."
+        )
+    return (
+        f"Default-excluded ambiguous '{kind}' on rows {range_txt} "
+        f"({reason}; {rows_removed} row(s) removed). Review before trusting totals."
+    )
+
+
+def _format_row_span(row_range: Any) -> str:
+    if isinstance(row_range, (list, tuple)) and len(row_range) == 2:
+        start, end = int(row_range[0]), int(row_range[1])
+        if end <= start:
+            return str(start)
+        return f"{start}-{end - 1}"
+    return "?"
 
 
 def _defer_warning(issue: QualityIssue) -> str:
@@ -279,24 +337,124 @@ def _implicit_filter(log: AppliedFix, kind: str) -> str:
     return f"fixed:{op}:{kind}"
 
 
+def _public_sections(
+    applied_fixes: list[AppliedFix],
+    issues: list[QualityIssue],
+) -> dict[str, list[dict[str, Any]]]:
+    applied: list[dict[str, Any]] = []
+    excluded: list[dict[str, Any]] = []
+    normalizations: list[dict[str, Any]] = []
+
+    for fix in applied_fixes:
+        op = str(fix.get("op") or "")
+        params = dict(fix.get("params") or {})
+        rows_removed = int(fix.get("rows_before") or 0) - int(fix.get("rows_after") or 0)
+        entry = {
+            "kind": fix.get("reason") or op,
+            "op": op,
+            "rows": _format_row_span(params.get("row_range") or params.get("row_indices")),
+            "rows_removed": max(0, rows_removed),
+            "reason": fix.get("reason") or op,
+            "confidence": fix.get("confidence"),
+            "overridable": not bool(fix.get("auto_applied")),
+        }
+        if op == "normalize_categories":
+            cols = params.get("columns") or []
+            merged = params.get("merged") or {}
+            if isinstance(merged, dict) and any(
+                isinstance(v, dict) for v in merged.values()
+            ):
+                for col, mapping in merged.items():
+                    normalizations.append({"column": col, "merged": mapping})
+            else:
+                for col in cols:
+                    normalizations.append(
+                        {"column": col, "merged": merged if isinstance(merged, dict) else {}}
+                    )
+        elif op == "coerce_numeric":
+            applied.append(
+                {
+                    **entry,
+                    "kind": "numeric_as_text",
+                    "columns": params.get("columns") or [],
+                    "rows_removed": 0,
+                }
+            )
+        elif not fix.get("auto_applied") and op in {
+            "exclude_duplicate_segment",
+            "split_segments",
+            "drop_rows",
+        }:
+            excluded.append(
+                {
+                    **entry,
+                    "kind": "possible_duplicate"
+                    if op == "exclude_duplicate_segment"
+                    else entry["kind"],
+                    "overlap": None,
+                }
+            )
+        else:
+            applied.append(entry)
+
+    # Attach overlap from matching issues onto excluded entries.
+    for ex in excluded:
+        for issue in issues:
+            if str(issue.get("kind")) not in {
+                "possible_duplicate",
+                "duplicate_block",
+            }:
+                continue
+            ev = issue.get("evidence") or {}
+            if ev.get("overlap") is not None:
+                ex["overlap"] = ev.get("overlap")
+                ex["reason"] = ev.get("reason") or ex.get("reason")
+                break
+
+    return {
+        "applied": applied,
+        "excluded_by_default": excluded,
+        "normalizations": normalizations,
+    }
+
+
 def _summarize(
     applied: list[AppliedFix],
     deferred: list[QualityIssue],
     warnings: list[str],
     rows_before: int,
     rows_after: int,
+    *,
+    public: dict[str, list[dict[str, Any]]] | None = None,
 ) -> str:
     if not applied and not deferred:
-        return "No data-quality issues detected."
-    parts = [
-        f"Quality: {len(applied)} fix(es) applied, {len(deferred)} deferred; "
-        f"rows {rows_before}→{rows_after}."
-    ]
-    for fix in applied[:4]:
+        return "No data-quality issues found."
+    public = public or {"applied": [], "excluded_by_default": [], "normalizations": []}
+    parts: list[str] = []
+    if public["applied"] or public["excluded_by_default"] or public["normalizations"]:
+        bits = []
+        if public["applied"]:
+            bits.append(f"{len(public['applied'])} fix(es)")
+        if public["excluded_by_default"]:
+            bits.append(f"{len(public['excluded_by_default'])} exclusion(s)")
+        if public["normalizations"]:
+            bits.append(f"{len(public['normalizations'])} normalization(s)")
         parts.append(
-            f"{fix.get('op')} ({fix.get('reason')}: "
-            f"{fix.get('rows_before')}→{fix.get('rows_after')})"
+            f"Data notes: {', '.join(bits)}; rows {rows_before}→{rows_after}."
         )
-    if warnings:
+    else:
+        parts.append(
+            f"Quality: {len(applied)} fix(es), {len(deferred)} deferred; "
+            f"rows {rows_before}→{rows_after}."
+        )
+    for ex in (public.get("excluded_by_default") or [])[:2]:
+        if ex.get("overlap") is not None:
+            parts.append(
+                f"Excluded rows {ex.get('rows')} "
+                f"({float(ex['overlap']):.0%} overlap) to avoid double-counting."
+            )
+        else:
+            parts.append(f"Excluded rows {ex.get('rows')}: {ex.get('reason')}.")
+    if warnings and not any("Excluded" in p for p in parts):
         parts.append(warnings[0])
     return " ".join(parts)

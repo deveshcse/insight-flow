@@ -481,14 +481,21 @@ def detect_categorical_variants(df: pd.DataFrame) -> list[QualitySignal]:
 
 
 def detect_summary_rows(df: pd.DataFrame) -> list[QualitySignal]:
+    """Detect summary/total rows.
+
+    Whole-cell summary tokens alone are *not* enough to act — a customer named
+    like "Total Solutions Ltd" must be kept. Confirmed summaries need the
+    statistical check (row numerics ≈ sum of other rows), optionally reinforced
+    by a pure summary token such as ``TOTAL``.
+    """
     token_hits: list[int] = []
-    samples: list[Any] = []
-    for pos, (idx, row) in enumerate(df.iterrows()):
+    token_samples: list[Any] = []
+    for pos, (_idx, row) in enumerate(df.iterrows()):
         texts = [str(v) for v in row.tolist() if pd.notna(v)]
         if any(_SUMMARY_TOKEN.search(t) for t in texts):
             token_hits.append(pos)
-            if len(samples) < 5:
-                samples.append({str(c): _sample(v) for c, v in row.items()})
+            if len(token_samples) < 5:
+                token_samples.append({str(c): _sample(v) for c, v in row.items()})
 
     numeric_cols = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
     sum_hits: list[int] = []
@@ -500,7 +507,9 @@ def detect_summary_rows(df: pd.DataFrame) -> list[QualitySignal]:
             others = df.drop(df.index[pos])[numeric_cols]
             if others.empty:
                 continue
-            # Row approximately equals column-wise sum of other rows (classic total).
+            # Spec: amount equals the sum of the *other* rows (full-column total).
+            # Do NOT treat "equals sum of rows above" alone as a total — that false-
+            # positives ordinary values (e.g. 10+20=30).
             col_sums = others.sum(numeric_only=True)
             matched = 0
             compared = 0
@@ -509,27 +518,60 @@ def detect_summary_rows(df: pd.DataFrame) -> list[QualitySignal]:
                 if pd.isna(rv) or pd.isna(col_sums[c]):
                     continue
                 compared += 1
-                if abs(float(rv) - float(col_sums[c])) <= max(1e-6, 0.01 * abs(float(col_sums[c]))):
+                if abs(float(rv) - float(col_sums[c])) <= max(
+                    1e-6, 0.01 * abs(float(col_sums[c]))
+                ):
+                    matched += 1
+            if compared >= 1 and matched == compared:
+                sum_hits.append(pos)
+                continue
+
+            # Running-total (sum of rows above) only when a pure summary token
+            # is also present on the same row.
+            if pos not in token_hits or pos == 0:
+                continue
+            above = df.iloc[:pos][numeric_cols]
+            if above.empty:
+                continue
+            above_sums = above.sum(numeric_only=True)
+            matched = 0
+            compared = 0
+            for c in numeric_cols:
+                rv = row_vals[c]
+                if pd.isna(rv) or pd.isna(above_sums[c]):
+                    continue
+                compared += 1
+                if abs(float(rv) - float(above_sums[c])) <= max(
+                    1e-6, 0.01 * abs(float(above_sums[c]))
+                ):
                     matched += 1
             if compared >= 1 and matched == compared:
                 sum_hits.append(pos)
 
-    hits = sorted(set(token_hits) | set(sum_hits))
-    if not hits:
+    # Actionable = statistical confirmation. Token-only never becomes a hit.
+    confirmed = sorted(set(sum_hits))
+    unconfirmed_tokens = [p for p in token_hits if p not in confirmed]
+    if not confirmed:
         return []
+
+    samples = [
+        {str(c): _sample(df.iloc[h][c]) for c in df.columns}
+        for h in confirmed[:5]
+    ]
     return [
         {
             "kind": "summary_rows",
             "columns": [str(c) for c in numeric_cols],
-            "row_range": [min(hits), max(hits) + 1],
+            "row_range": [min(confirmed), max(confirmed) + 1],
             "evidence": {
-                "row_indices": hits,
+                "row_indices": confirmed,
                 "token_hits": token_hits,
                 "statistical_hits": sum_hits,
+                "unconfirmed_token_hits": unconfirmed_tokens,
+                "confirmed": True,
             },
-            "samples": samples
-            or [_sample_rows(df, h, h + 1)[0] for h in hits[:3] if h < len(df)],
-            "score": min(1.0, 0.55 + 0.05 * len(hits)),
+            "samples": samples or token_samples,
+            "score": min(1.0, 0.75 + 0.05 * len(confirmed)),
         }
     ]
 
@@ -551,6 +593,11 @@ def detect_sentinel_values(df: pd.DataFrame) -> list[QualitySignal]:
         # Zero in a column that is otherwise strictly positive (impossible place).
         if (non_null > 0).mean() > 0.9 and (non_null == 0).any():
             found["0"] = int((non_null == 0).sum())
+        # Negative values where the column is otherwise non-negative (qty-like).
+        if (non_null >= 0).mean() > 0.9 and (non_null < 0).any():
+            neg_n = int((non_null < 0).sum())
+            if neg_n:
+                found["negative"] = neg_n
         if not found:
             continue
         signals.append(

@@ -100,6 +100,31 @@ Total,60
 
 
 @pytest.fixture
+def ambiguous_total_name_df() -> pd.DataFrame:
+    """Entity contains 'total' but amounts do NOT equal the column sum — keep it."""
+    return _df(
+        """customer,amount
+Acme Corp,10
+Beta Inc,20
+Total Solutions Ltd,30
+Gamma LLC,40
+"""
+    )
+
+
+@pytest.fixture
+def confirmed_total_df() -> pd.DataFrame:
+    return _df(
+        """customer,amount
+Acme Corp,10
+Beta Inc,20
+Gamma LLC,30
+TOTAL,60
+"""
+    )
+
+
+@pytest.fixture
 def numeric_as_text_df() -> pd.DataFrame:
     return _df(
         """sku,price

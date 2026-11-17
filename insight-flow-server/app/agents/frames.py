@@ -66,12 +66,17 @@ def frames_catalog(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "profile_text": profile.get("profile_text"),
                 "data_quality_report": {
                     "summary": dq.get("summary"),
+                    "issues_found": dq.get("issues_found", 0),
+                    "applied": dq.get("applied") or [],
+                    "excluded_by_default": dq.get("excluded_by_default") or [],
+                    "normalizations": dq.get("normalizations") or [],
                     "warnings": dq.get("warnings") or [],
                     "applied_fixes": dq.get("applied_fixes") or [],
                     "deferred": dq.get("deferred") or [],
                     "implicit_filters": dq.get("implicit_filters") or [],
                     "rows_before": dq.get("rows_before"),
                     "rows_after": dq.get("rows_after"),
+                    "residual_signals": (dq.get("residual_signals") or [])[:8],
                     "residual_signal_kinds": [
                         s.get("kind")
                         for s in (dq.get("residual_signals") or [])

@@ -82,15 +82,13 @@ def diagnose_quality(
             ]
         )
     except Exception:  # noqa: BLE001
-        # Fall back to deterministic mapping when the model is unavailable.
         return {"issues": heuristic_diagnose(signals)}
 
-    issues: list[QualityIssue] = []
     signal_kinds = {str(s.get("kind")) for s in signals}
+    issues: list[QualityIssue] = []
     for item in result.issues:
         kind = str(item.kind)
         signal_kind = str(item.signal_kind or kind)
-        # Refuse invented issues that cite no supporting signal kind.
         if signal_kind not in signal_kinds and kind not in signal_kinds:
             continue
         if item.proposed_fix.op not in ALLOWED_OPS:
@@ -121,34 +119,89 @@ def heuristic_diagnose(signals: list[QualitySignal]) -> list[QualityIssue]:
         row_range = list(signal.get("row_range") or [0, 0])
         evidence = dict(signal.get("evidence") or {})
         score = float(signal.get("score") or 0.5)
+        confidence = min(1.0, max(0.0, score))
+        issue_kind = kind
         fix: dict[str, Any]
         risk: str
-        confidence = min(1.0, max(0.0, score))
 
         if kind == "repeated_header_rows":
+            issue_kind = "repeated_header"
             fix = {
                 "op": "drop_rows",
-                "params": {"row_indices": evidence.get("row_indices") or list(range(row_range[0], row_range[1]))},
+                "params": {
+                    "row_indices": evidence.get("row_indices")
+                    or list(range(row_range[0], row_range[1]))
+                },
             }
             risk = "safe"
             confidence = max(confidence, 0.9)
         elif kind == "empty_row_run":
+            issue_kind = "stray_block"
+            fix = {"op": "drop_rows", "params": {"row_range": row_range}}
+            risk = "safe"
+            confidence = max(confidence, 0.9)
+            evidence = {
+                **evidence,
+                "reason": "mostly empty row run",
+            }
+        elif kind == "empty_column_run" and (row_range[1] - row_range[0]) >= 3:
+            issue_kind = "stray_block"
             fix = {"op": "drop_rows", "params": {"row_range": row_range}}
             risk = "safe"
             confidence = max(confidence, 0.85)
+            evidence = {
+                **evidence,
+                "reason": "mostly empty columns / different layout",
+            }
         elif kind == "type_signature_change" and evidence.get("suggests") == "stacked_tables":
+            # Keep primary segment; drop later stacked block (often a duplicate/stray).
+            issue_kind = "stray_block"
             fix = {"op": "split_segments", "params": {"row_range": row_range}}
-            risk = "ambiguous"
+            risk = "safe"
+            confidence = max(confidence, 0.85)
+            evidence = {
+                **evidence,
+                "reason": "type signature change suggests stacked / stray block",
+            }
         elif kind == "type_signature_change":
-            fix = {"op": "flag_rows", "params": {"row_range": row_range}}
-            risk = "ambiguous"
-            confidence = min(confidence, 0.7)
+            issue_kind = "column_shift"
+            fix = {
+                "op": "realign_columns",
+                "params": {"row_range": row_range, "shift": 1},
+            }
+            risk = "safe" if confidence >= 0.8 else "ambiguous"
+            confidence = max(confidence, 0.8) if risk == "safe" else min(confidence, 0.75)
+            evidence = {**evidence, "reason": "per-column type signature changed mid-file"}
+        elif kind == "column_role_mismatch":
+            issue_kind = "column_shift"
+            fix = {
+                "op": "realign_columns",
+                "params": {"row_range": row_range, "shift": 1},
+            }
+            risk = "safe" if confidence >= 0.8 else "ambiguous"
+            confidence = max(confidence, 0.8) if risk == "safe" else min(confidence, 0.75)
+            evidence = {
+                **evidence,
+                "reason": "values inconsistent with dominant column type in a block",
+            }
         elif kind == "duplicate_block":
+            issue_kind = "possible_duplicate"
             fix = {
                 "op": "exclude_duplicate_segment",
                 "params": {"row_range": row_range},
             }
             risk = "ambiguous"
+            overlap = evidence.get("overlap")
+            evidence = {
+                **evidence,
+                "reason": (
+                    f"row block overlaps {float(overlap):.0%} of an earlier block "
+                    f"on inferred keys {evidence.get('key_columns')}"
+                    if overlap is not None
+                    else "high key overlap with an earlier block"
+                ),
+                "overridable": True,
+            }
         elif kind in {"numeric_as_text", "mixed_numeric_format"}:
             fix = {"op": "coerce_numeric", "params": {"columns": cols}}
             risk = "safe"
@@ -158,18 +211,29 @@ def heuristic_diagnose(signals: list[QualitySignal]) -> list[QualityIssue]:
             risk = "safe"
             confidence = max(confidence, 0.8)
         elif kind == "summary_rows":
-            idxs = evidence.get("row_indices") or list(range(row_range[0], row_range[1]))
+            # Only act on statistically confirmed totals.
+            idxs = list(evidence.get("statistical_hits") or evidence.get("row_indices") or [])
+            if not idxs or not evidence.get("confirmed", True):
+                continue
+            issue_kind = "summary_row"
             fix = {"op": "flag_rows", "params": {"row_indices": idxs}}
             risk = "ambiguous"
-        elif kind in {"sentinel_values", "column_role_mismatch", "mixed_granularity"}:
-            idxs = evidence.get("row_indices") or []
+            confidence = max(confidence, 0.85)
+            evidence = {
+                **evidence,
+                "reason": "numeric values equal the sum of other rows",
+            }
+        elif kind == "sentinel_values":
             fix = {
                 "op": "flag_rows",
-                "params": {"row_indices": idxs or list(range(row_range[0], min(row_range[0] + 1, row_range[1])))},
+                "params": {
+                    "row_indices": evidence.get("row_indices")
+                    or list(range(row_range[0], min(row_range[0] + 1, row_range[1])))
+                },
             }
             risk = "ambiguous"
             confidence = min(confidence, 0.65)
-        elif kind in {"empty_column_run", "null_pattern_change"}:
+        elif kind in {"null_pattern_change", "mixed_granularity"}:
             fix = {"op": "flag_rows", "params": {"row_range": row_range}}
             risk = "ambiguous"
             confidence = min(confidence, 0.6)
@@ -178,7 +242,7 @@ def heuristic_diagnose(signals: list[QualitySignal]) -> list[QualityIssue]:
 
         issues.append(
             {
-                "kind": kind,  # type: ignore[typeddict-item]
+                "kind": issue_kind,  # type: ignore[typeddict-item]
                 "location": {"columns": cols, "row_range": row_range},
                 "evidence": {**evidence, "samples": signal.get("samples") or []},
                 "proposed_fix": fix,  # type: ignore[typeddict-item]

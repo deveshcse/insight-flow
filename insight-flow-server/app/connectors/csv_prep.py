@@ -11,8 +11,11 @@ import pandas as pd
 from app.connectors.quality.pipeline import format_quality_summary, run_quality_pipeline
 from app.core.config import get_settings
 
+# Whole-cell only — do not flag entity names like "Total Solutions Ltd".
 TOTAL_HINT = re.compile(
-    r"total|all |overall|sum|grand|subtotal|average|mean", re.I
+    r"^\s*(grand\s+)?(sub)?totals?\s*$|^\s*all\s*$|^\s*overall\s*$|"
+    r"^\s*sum\s*$|^\s*average\s*$|^\s*mean\s*$",
+    re.I,
 )
 DATE_HINT = re.compile(r"date|time|day|month|period", re.I)
 
@@ -156,6 +159,10 @@ def prepare_dataframe(
         ],
         "data_quality_report": quality_report
         or {
+            "issues_found": 0,
+            "applied": [],
+            "excluded_by_default": [],
+            "normalizations": [],
             "signals": [],
             "issues": [],
             "applied_fixes": [],

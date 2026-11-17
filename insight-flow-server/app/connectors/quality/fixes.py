@@ -192,25 +192,35 @@ def _coerce_numeric(df: pd.DataFrame, params: dict[str, Any]) -> pd.DataFrame:
 
 
 def _normalize_categories(df: pd.DataFrame, params: dict[str, Any]) -> pd.DataFrame:
-    params = validate_fix_params("normalize_categories", params)
+    validated = validate_fix_params("normalize_categories", params)
     work = df.copy()
-    for col in params["columns"]:
+    merged_out: dict[str, dict[str, list[str]]] = {}
+    for col in validated["columns"]:
         if col not in work.columns:
             continue
         series = work[col].astype("string")
-        # Canonical form: strip, collapse whitespace, title-case stable groups.
         stripped = series.str.strip().str.replace(r"\s+", " ", regex=True)
-        # Map case/punct variants onto the most frequent original spelling's norm key.
-        norms = stripped.fillna("").map(_cat_key)
         counts = stripped.dropna().value_counts()
         canon: dict[str, str] = {}
+        groups: dict[str, list[str]] = {}
         for original, _count in counts.items():
             key = _cat_key(str(original))
-            if key and key not in canon:
+            if not key:
+                continue
+            groups.setdefault(key, []).append(str(original).strip())
+            if key not in canon:
                 canon[key] = str(original).strip()
         work[col] = stripped.map(
             lambda v: canon.get(_cat_key(str(v)), v) if pd.notna(v) else v
         )
+        merged_out[col] = {
+            canon[k]: vals for k, vals in groups.items() if len(vals) > 1 and k in canon
+        }
+    validated["merged"] = {
+        col: mapping for col, mapping in merged_out.items() if mapping
+    }
+    params.clear()
+    params.update(validated)
     return work
 
 
