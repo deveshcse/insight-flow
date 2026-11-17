@@ -178,7 +178,7 @@ insight-flow/
 | `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions |
 | `connectors/` | CSV prep, **llm_file_profile** (full-file markdown → LLM verdict, cached at prepare-columns), optional legacy **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
 | `tests/quality/` | File-profile + legacy DQ unit/property/regression tests |
-| `llm/` | Chat model factory (Google / Groq / OpenRouter stub) |
+| `llm/` | Chat model factory (Google / Groq / OpenRouter via OpenAI-compatible API) |
 | `core/` | Settings, JWT/password, cookies, deps, Supabase client |
 | `db/` | Async engine + session |
 
@@ -395,10 +395,10 @@ Column-review **LLM full-file gate** (STEP 0) is cached on the document; ask-tim
 
 `POST /documents/{id}/prepare-columns` (column review sheet) now runs **both**:
 
-1. **STEP 0** `profile_file_with_llm` (sequential batch full-file scan) → cached as `documents.profile.file_profile`
+1. **STEP 0** `structure_profile.profile_file_structure` — fast detectors on the full frame + optional LLM on ≤200 sample rows → **rules** → `usable`/`ignored` ranges, cached as `documents.profile.file_profile` (never dumps the whole CSV to an LLM)
 2. **Column drafts** `column_profiler.profile_csv_for_columns` (sample rows + LLM descriptions)
 
-Auto-save via `PUT /columns` persists `file_profile` with the column metadata. Ask-time analysis **reuses** that cache (slice + light prep only) instead of re-scanning. Missing cache (older docs) falls back to a live STEP 0 run.
+Auto-save via `PUT /columns` persists `file_profile`. **Data tab** (`GET /documents/{id}/rows`, TanStack Table) highlights ignore rows; `PUT /documents/{id}/file-profile` saves user toggles. Ask-time analysis **reuses** the cache.
 
 Lightweight summary stored on `documents.profile`:
 
@@ -414,14 +414,15 @@ Used for UI summary and starter suggestions. (Live upload may still set `profile
 
 ### C) Analysis-time STEP 0 (`csv_prep.prepare_csv_bytes`)
 
-Preferentially uses **`documents.profile.file_profile`** produced at column review. Live LLM scan runs only when that cache is missing. Ask path still downloads CSV bytes to slice/prep the DataFrame. **No DataFrames in `CsvQAState`** — only JSON-friendly `prep_profile` and closed-over frames for the explorer.
+Preferentially uses **`documents.profile.file_profile`** from column review. If missing, runs `profile_file_structure` (detectors + optional sample LLM). Ask path downloads CSV bytes only to **slice/prep**. **No DataFrames in `CsvQAState`**.
 
 Order of work:
 
-1. Resolve verdict: cached `file_profile` if present, else live scan:
-   - Parse **entire** CSV as text (`csv` module / string cells — no silent type coercion)
-   - Render **full file** as markdown table `Document` part(s) — chunked by `FILE_PROFILE_ROWS_PER_CHUNK` with `<!-- row:N -->` absolute indices
-   - **Sequential batch scan** (`FILE_PROFILE_SYSTEM`): pack consecutive parts under `FILE_PROFILE_MAX_PROMPT_CHARS` (default 200k), one structured LLM call per batch with **TPM pacing** + **429 retry/backoff**, then **merge** into `analysis_status` (`ready` | `partial` | `blocked`)
+1. Resolve verdict: cached `file_profile` if present, else `structure_profile`:
+   - Parse CSV as text → DataFrame
+   - Fast detectors (`repeated_header`, empty/null/type-signature windows, …) → ignore ranges
+   - Optional LLM on ≤200 sample rows + signal snippets → extra `ignore_row_range` rules
+   - Merge rules → `analysis_status` (`ready` | `partial` | `blocked`)
 2. Deterministically slice to usable ranges (empty frame when `blocked`)
 3. Light prep: column config, strip, optional numeric/date coerce **only if not blocked**
 4. Build `prep_profile` / `profile_text` + `data_quality_report` mapped from the verdict
@@ -504,7 +505,7 @@ Important implementation details:
 - Each node returns a **partial** dict; LangGraph merges it into `CsvQAState`.
 - Prompts live in `agents/prompts.py`: shared `ANALYST_CORE` (trust STEP 0 `analysis_status` / `data_handling`; never re-profile structure in explorer) plus `FILE_PROFILE_SYSTEM`, optional `QUALITY_DIAGNOSIS_SYSTEM`, and role systems for planner / explorer / **critic** / synthesizer / charts / suggestions.
 - Checkpointer: `agents/checkpointer.py` — prefers **PostgresSaver** (`LANGGRAPH_CHECKPOINT=postgres`, same DB as the app) and falls back to **MemorySaver**.
-- LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (default Google `gemini-3.5-flash-lite`).
+- LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (local default OpenRouter `qwen/qwen4-max` with `extra_body.reasoning.enabled`; Google Gemini still supported).
 - **LangSmith (optional):** with `LANGSMITH_TRACING=true` + `LANGSMITH_API_KEY` (prefer Tracing Only `lsv2_tr_…`), LangGraph/LangChain auto-trace node + LLM spans. Extra `@traceable` spans: `csv_qa_pipeline` / `csv_qa_invoke` (`agents/graph.py`), `data_prep_load_frames`, `pandas_sandbox` (`connectors/pandas_explorer.py`), `synthesizer_stream` (`agents/nodes.py`). Boot calls `apply_langsmith_env()` so Settings `.env` values reach `os.environ` for the SDK. Inputs redact CSV bytes / DataFrames via `observability/tracing.py`.
 
 ### Shared state (`CsvQAState`)
@@ -673,7 +674,7 @@ sequenceDiagram
 
 **Timeline order in `AgentTrace` (analysis path):** `data_prep` (apply cached STEP 0 `file_profile`, or live scan if missing) → discovery → (stop if blocked) → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer.
 
-**Column review sheet:** prepare-columns runs STEP 0 + column descriptions before the file is askable; `file_profile` is auto-saved with columns.
+**Column review sheet:** prepare-columns runs structure STEP 0 + column descriptions; **Data** tab (TanStack Table) shows keep/ignore highlighting with save via `/file-profile`.
 
 **Package layout (`app/services/agui_service/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `suggest_path.py`, `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.services.agui_service import stream_agui_run`.
 
@@ -1004,7 +1005,7 @@ Optional agent controls:
 - `CRITIC_MAX_REVISIONS=1`
 - `EXPLORER_MAX_RETRIES=1` (sandbox self-repair attempts)
 - `CRITIC_MAX_REVISIONS=0` (no explorer bounce by default)
-- `FILE_PROFILE_USE_LLM=true` / `FILE_PROFILE_ROWS_PER_CHUNK=250` / `FILE_PROFILE_MAX_PROMPT_CHARS=200000`
+- `FILE_PROFILE_USE_LLM=true` / `FILE_PROFILE_ROWS_PER_CHUNK=250` / `FILE_PROFILE_MAX_PROMPT_CHARS=70000`
 - `RUN_LEGACY_QUALITY_PIPELINE=false` / `QUALITY_USE_LLM=false` / `QUALITY_AUTO_APPLY_CONFIDENCE=0.8`
 
 Optional LangSmith latency tracing:
@@ -1023,7 +1024,7 @@ Optional LangSmith latency tracing:
 |------|----------------|
 | **Agent** | A LangGraph node with a specialized job |
 | **AG-UI** | Protocol + SSE events for live agent UIs |
-| **STEP 0** | Full-file markdown → LLM usability verdict (cached at column review) → slice usable rows → light prep/profile |
+| **STEP 0** | Detectors + sample LLM rules → usable/ignored ranges (cached at column review) → slice → light prep |
 | **analysis_status** | `ready` / `partial` / `blocked` — graph gate from STEP 0 |
 | **data_handling** | Disclosure note: which ranges used/ignored and why |
 | **QualitySignal / QualityDiagnosis** | Legacy detector path (opt-in); not the live gate |

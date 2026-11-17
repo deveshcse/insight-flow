@@ -401,6 +401,8 @@ _CACHEABLE_VERDICT_KEYS = (
     "parts_sent",
     "profile_batches",
     "parts_sampled",
+    "rules",
+    "signal_kinds",
 )
 
 
@@ -416,6 +418,25 @@ def cacheable_file_profile(verdict: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def is_stale_full_file_llm_failure(verdict: dict[str, Any] | None) -> bool:
+    """True for old full-file batch-LLM failures that should not be reused."""
+    if not isinstance(verdict, dict):
+        return False
+    blob = " ".join(
+        [
+            str(verdict.get("data_handling") or ""),
+            " ".join(str(f) for f in (verdict.get("findings") or [])),
+        ]
+    ).lower()
+    return (
+        "file profile llm call failed on batch" in blob
+        or ("batch " in blob and "/76" in blob)
+        or ("failing closed" in blob and "resource_exhausted" in blob)
+        or ("failing closed" in blob and "402" in blob)
+        or ("failing closed" in blob and "prompt tokens limit exceeded" in blob)
+    )
+
+
 def cached_file_profile_from_document_profile(
     profile: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
@@ -427,6 +448,9 @@ def cached_file_profile_from_document_profile(
         return None
     status = str(nested.get("analysis_status") or "").strip()
     if status not in {"ready", "partial", "blocked"}:
+        return None
+    # Discard blocked caches left by the retired full-file batch LLM path.
+    if is_stale_full_file_llm_failure(nested):
         return None
     return cacheable_file_profile(nested)
 
@@ -443,6 +467,15 @@ def is_rate_limit_error(exc: BaseException) -> bool:
         or "RESOURCE_EXHAUSTED" in text
         or "RATE_LIMIT" in text
         or "QUOTA EXCEEDED" in text
+        # OpenRouter credit / per-request prompt budget (often 402).
+        or "PROMPT TOKENS LIMIT EXCEEDED" in text
+    )
+
+
+def is_prompt_budget_error(exc: BaseException) -> bool:
+    text = str(exc).upper()
+    return "PROMPT TOKENS LIMIT EXCEEDED" in text or (
+        "402" in text and "PROMPT" in text
     )
 
 

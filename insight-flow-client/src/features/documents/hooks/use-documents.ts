@@ -7,9 +7,11 @@ import { toast } from "sonner"
 import {
   deleteDocument,
   getDocument,
+  listDocumentRows,
   listDocuments,
   prepareColumns,
   saveColumns,
+  saveFileProfile,
   uploadDocument,
 } from "@/features/documents/api/documents"
 import { analysisKeys } from "@/features/analysis/api/query-keys"
@@ -18,6 +20,7 @@ import type {
   Document,
   PrepareColumnsResponse,
   SaveColumnsRequest,
+  SaveFileProfileRequest,
 } from "@/features/documents/types"
 import { useAppMutation } from "@/hooks/use-app-mutation"
 import { useAppQuery } from "@/hooks/use-app-query"
@@ -122,6 +125,43 @@ export function useDeleteDocument() {
     },
     onError: () => {
       toast.error("Could not delete document")
+    },
+  }))
+}
+
+export function useDocumentRows(
+  documentId: string | null | undefined,
+  offset: number,
+  limit = 100,
+  enabled = true
+) {
+  return useAppQuery(() => ({
+    queryKey: documentKeys.rows(documentId || "none", offset, limit),
+    queryFn: () => listDocumentRows(documentId!, { offset, limit }),
+    enabled: Boolean(documentId) && enabled,
+    staleTime: 30_000,
+  }))
+}
+
+export function useSaveFileProfile() {
+  return useAppMutation<
+    Document,
+    Error,
+    { documentId: string; payload: SaveFileProfileRequest }
+  >(({ queryClient }) => ({
+    mutationKey: [...documentKeys.all, "save-file-profile"],
+    mutationFn: ({ documentId, payload }) =>
+      saveFileProfile(documentId, payload),
+    onSuccess: (document) => {
+      void queryClient.invalidateQueries({ queryKey: documentKeys.list() })
+      void queryClient.invalidateQueries({
+        queryKey: [...documentKeys.all, "rows", document.id],
+      })
+      queryClient.setQueryData(documentKeys.detail(document.id), document)
+      toast.success("Row selection saved")
+    },
+    onError: (error) => {
+      toast.error(apiErrorMessage(error, "Could not save row selection"))
     },
   }))
 }

@@ -28,6 +28,7 @@ dependencies = [
     "langchain-core",
     "langchain-google-genai",
     "langchain-groq",
+    "langchain-openai",
     "duckdb",
     "sqlglot",
     "ag-ui-protocol>=1.0.0",

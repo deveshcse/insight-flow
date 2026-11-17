@@ -2,8 +2,10 @@ import { apiClient } from "@/lib/api-client"
 import type {
   Document,
   DocumentColumn,
+  DocumentRowsResponse,
   PrepareColumnsResponse,
   SaveColumnsRequest,
+  SaveFileProfileRequest,
 } from "@/features/documents/types"
 
 export async function listDocuments() {
@@ -67,4 +69,31 @@ export async function listColumns(documentId: string) {
 
 export async function deleteDocument(documentId: string) {
   await apiClient.delete(`/documents/${documentId}`)
+}
+
+export async function listDocumentRows(
+  documentId: string,
+  opts?: { offset?: number; limit?: number }
+) {
+  const { data } = await apiClient.get<DocumentRowsResponse>(
+    `/documents/${documentId}/rows`,
+    {
+      params: {
+        offset: opts?.offset ?? 0,
+        limit: opts?.limit ?? 100,
+      },
+    }
+  )
+  return data
+}
+
+export async function saveFileProfile(
+  documentId: string,
+  payload: SaveFileProfileRequest
+) {
+  const { data } = await apiClient.put<Document>(
+    `/documents/${documentId}/file-profile`,
+    payload
+  )
+  return data
 }

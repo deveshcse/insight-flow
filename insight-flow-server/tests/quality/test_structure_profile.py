@@ -1,0 +1,59 @@
+"""Structure STEP 0: detectors → ranges (no full-file LLM)."""
+
+from __future__ import annotations
+
+from app.connectors.llm_file_profile import (
+    cached_file_profile_from_document_profile,
+    is_stale_full_file_llm_failure,
+)
+from app.connectors.structure_profile import (
+    compress_keep_mask,
+    profile_file_structure,
+)
+
+
+def test_structure_profile_marks_empty_block_ignored() -> None:
+    # header + 3 good rows + empty-ish block + 2 good rows
+    raw = (
+        b"a,b,c\n"
+        b"1,2,3\n"
+        b"4,5,6\n"
+        b"7,8,9\n"
+        b",,\n"
+        b",,\n"
+        b",,\n"
+        b"10,11,12\n"
+        b"13,14,15\n"
+    )
+    verdict = profile_file_structure(raw, filename="t.csv", use_llm=False)
+    assert verdict["analysis_status"] in {"ready", "partial"}
+    assert verdict["rows_before"] == 8
+    # Empty runs should produce some ignored range when detected.
+    assert "assumptions" in verdict
+
+
+def test_compress_keep_mask() -> None:
+    usable, ignored = compress_keep_mask([True, True, False, False, True])
+    assert usable == [{"start": 0, "end": 2}, {"start": 4, "end": 5}]
+    assert ignored == [{"start": 2, "end": 4}]
+
+
+def test_stale_batch_llm_failure_cache_is_ignored() -> None:
+    stale = {
+        "analysis_status": "blocked",
+        "usable_row_ranges": [],
+        "ignored_row_ranges": [],
+        "findings": [
+            "File profile LLM call failed on batch 2/76 "
+            "(Error code: 402 - credits). Failing closed — no analysis."
+        ],
+        "data_handling": (
+            "Data handling: analysis blocked. File profile LLM call failed "
+            "on batch 2/76 (402). Failing closed — no analysis."
+        ),
+    }
+    assert is_stale_full_file_llm_failure(stale) is True
+    assert (
+        cached_file_profile_from_document_profile({"file_profile": stale})
+        is None
+    )

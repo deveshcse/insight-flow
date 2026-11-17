@@ -17,6 +17,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Textarea } from "@/components/ui/textarea"
+import { DocumentDataReviewTable } from "@/features/documents/components/document-data-review-table"
 import {
   usePrepareColumns,
   useSaveColumns,
@@ -26,6 +27,7 @@ import type {
   DocumentColumn,
   DocumentProfile,
 } from "@/features/documents/types"
+import { cn } from "@/lib/utils"
 
 type DocumentColumnReviewSheetProps = {
   open: boolean
@@ -92,6 +94,7 @@ function ColumnReviewPanel({
   const [lastSaved, setLastSaved] = useState<Document | null>(
     isConfigured ? document : null
   )
+  const [tab, setTab] = useState<"columns" | "data">("columns")
 
   function persistColumns(
     nextColumns: DocumentColumn[],
@@ -211,71 +214,83 @@ function ColumnReviewPanel({
   return (
     <SheetContent
       side="right"
-      className="w-full gap-0 overflow-hidden p-0 sm:max-w-3xl data-[side=right]:sm:max-w-3xl"
+      className="w-full gap-0 overflow-hidden p-0 sm:max-w-5xl data-[side=right]:sm:max-w-5xl"
       showCloseButton
     >
       <SheetHeader className="shrink-0 border-b pr-12">
-        <SheetTitle>Review columns</SheetTitle>
+        <SheetTitle>Review data</SheetTitle>
         <SheetDescription className="wrap-break-words">
-          Column defaults for {document.filename} are saved automatically.
-          Edit anything you need, then Done.
+          Columns and row keep/ignore for {document.filename}. Structure is
+          detected locally; confirm garbage rows in the Data tab.
         </SheetDescription>
       </SheetHeader>
 
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
-        <span className="min-w-0 truncate">
-          {isPreparing
-            ? "Scanning file structure + columns…"
-            : `${usedCount} used · ${ignoredCount} ignored`}
-          {profile ? ` · ${profile.row_count.toLocaleString()} rows` : null}
-          {!isPreparing && profile?.file_profile?.analysis_status
-            ? ` · structure ${profile.file_profile.analysis_status}`
-            : null}
-        </span>
+      <div className="flex shrink-0 items-center gap-1 border-b px-4 py-2">
         <Button
           type="button"
-          variant="ghost"
           size="sm"
-          className="shrink-0"
-          disabled={prepare.isPending}
-          onClick={handleReProfile}
+          variant={tab === "columns" ? "default" : "ghost"}
+          onClick={() => setTab("columns")}
         >
-          {prepare.isPending ? (
-            <LoaderCircleIcon className="animate-spin" />
-          ) : (
-            <RotateCcwIcon />
-          )}
-          Re-run file + column AI
+          Columns
         </Button>
-      </div>
-
-      {!isPreparing && profile?.file_profile?.data_handling ? (
-        <div className="shrink-0 border-b px-4 py-2 text-xs text-muted-foreground">
-          <p className="wrap-break-words">
-            <span className="font-medium text-foreground">
-              Structure: {profile.file_profile.analysis_status ?? "unknown"}
-            </span>
-            {" — "}
-            {profile.file_profile.data_handling}
-          </p>
+        <Button
+          type="button"
+          size="sm"
+          variant={tab === "data" ? "default" : "ghost"}
+          disabled={isPreparing || columns.length === 0}
+          onClick={() => setTab("data")}
+        >
+          Data
+        </Button>
+        <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 truncate">
+            {isPreparing
+              ? "Profiling structure + columns…"
+              : `${usedCount} cols · ${ignoredCount} ignored`}
+            {profile ? ` · ${profile.row_count.toLocaleString()} rows` : null}
+            {!isPreparing && profile?.file_profile?.analysis_status
+              ? ` · ${profile.file_profile.analysis_status}`
+              : null}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="shrink-0"
+            disabled={prepare.isPending}
+            onClick={handleReProfile}
+          >
+            {prepare.isPending ? (
+              <LoaderCircleIcon className="animate-spin" />
+            ) : (
+              <RotateCcwIcon />
+            )}
+            Re-run
+          </Button>
         </div>
-      ) : null}
+      </div>
 
       {!isPreparing && isConfigured && !profile?.file_profile ? (
         <div className="shrink-0 border-b px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
-          No cached file-structure scan yet. Click “Re-run file + column AI” once so
-          questions can skip the heavy STEP 0 scan.
+          No structure profile yet. Click Re-run, then review the Data tab.
         </div>
       ) : null}
 
-      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <div
+        className={cn(
+          "min-h-0 min-w-0 flex-1",
+          tab === "columns" ? "overflow-x-hidden overflow-y-auto" : "flex flex-col overflow-hidden"
+        )}
+      >
         {isPreparing ? (
           <div className="flex h-64 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-muted-foreground">
             <LoaderCircleIcon className="size-6 animate-spin" />
-            <p>Scanning the full file for usable rows, then drafting column descriptions…</p>
-            <p className="text-xs">
-              Large CSVs may take a minute. This runs once and is reused for questions.
+            <p>
+              Running structure detectors + a small sample profile, then column
+              descriptions…
             </p>
+            <p className="text-xs">Cached once and reused for every question.</p>
           </div>
         ) : prepare.isError && columns.length === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center gap-3 px-6 text-center">
@@ -286,6 +301,16 @@ function ColumnReviewPanel({
               Try again
             </Button>
           </div>
+        ) : tab === "data" ? (
+          <DocumentDataReviewTable
+            document={lastSaved || document}
+            profile={profile}
+            onProfileSaved={(saved) => {
+              setLastSaved(saved)
+              setProfile(saved.profile)
+              onSaved(saved)
+            }}
+          />
         ) : (
           <ul className="box-border flex w-full min-w-0 flex-col gap-3 p-4">
             {columns.map((column) => (
@@ -402,7 +427,7 @@ function ColumnReviewPanel({
 
       <SheetFooter className="shrink-0 border-t sm:flex-row sm:justify-between">
         <p className="min-w-0 text-xs text-muted-foreground">
-          Analysis uses only non-ignored columns and their descriptions.
+          Analysis uses kept rows and non-ignored columns.
           {save.isPending ? " Saving…" : lastSaved ? " Saved." : null}
         </p>
         <div className="flex shrink-0 gap-2">

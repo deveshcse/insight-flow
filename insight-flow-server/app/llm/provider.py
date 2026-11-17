@@ -61,11 +61,20 @@ def get_chat_model(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="OpenRouter support requires langchain-openai",
             ) from exc
+        # OpenRouter OpenAI-compatible client; enable Qwen reasoning the same
+        # way as raw OpenAI SDK: extra_body={"reasoning": {"enabled": True}}.
         return ChatOpenAI(
-            model=model_name or "openrouter/auto",
+            model=model_name or "qwen/qwen4-max",
             api_key=settings.openrouter_api_key,
             base_url="https://openrouter.ai/api/v1",
             temperature=temperature,
+            # Avoid OpenRouter 402 when the client default max_tokens is huge.
+            max_tokens=8192,
+            extra_body={"reasoning": {"enabled": True}},
+            default_headers={
+                "HTTP-Referer": "https://insightflow.local",
+                "X-Title": "InsightFlow AI",
+            },
         )
 
     raise HTTPException(

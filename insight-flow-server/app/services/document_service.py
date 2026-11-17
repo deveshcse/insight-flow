@@ -17,8 +17,11 @@ from app.schemas.documents import (
     DocumentDownloadResponse,
     DocumentProfile,
     DocumentPublic,
+    DocumentRowPublic,
+    DocumentRowsResponse,
     PrepareColumnsResponse,
     SaveColumnsRequest,
+    SaveFileProfileRequest,
 )
 from app.services import storage_service
 from app.services.column_profiler import profile_csv_for_columns
@@ -205,16 +208,19 @@ async def prepare_columns(
 
     content = storage_service.download_bytes(doc.storage_path)
     try:
-        from app.connectors.llm_file_profile import (
-            cacheable_file_profile,
-            profile_file_with_llm,
-        )
+        from app.connectors.llm_file_profile import cacheable_file_profile
+        from app.connectors.structure_profile import profile_file_structure
 
-        # STEP 0 full-file structural gate — cached on the document so ask-time
-        # analysis does not re-scan the CSV on every question.
-        file_verdict = profile_file_with_llm(content, filename=doc.filename)
+        # STEP 0: detectors + small LLM sample → rules → ranges (cached).
+        file_verdict = profile_file_structure(content, filename=doc.filename)
         columns, profile = profile_csv_for_columns(content, filename=doc.filename)
         profile["file_profile"] = cacheable_file_profile(file_verdict)
+        if file_verdict.get("rules") is not None:
+            profile["file_profile"]["rules"] = file_verdict.get("rules")
+        if file_verdict.get("signal_kinds") is not None:
+            profile["file_profile"]["signal_kinds"] = file_verdict.get(
+                "signal_kinds"
+            )
         handling = str(file_verdict.get("data_handling") or "").strip()
         if handling:
             notes = list(profile.get("notes") or [])
@@ -351,6 +357,147 @@ async def get_download(
         download_url=url,
         expires_in_seconds=storage_service.SIGNED_URL_SECONDS,
     )
+
+
+async def list_document_rows(
+    session: AsyncSession,
+    *,
+    user: User,
+    document_id: UUID,
+    offset: int = 0,
+    limit: int = 100,
+) -> DocumentRowsResponse:
+    """Paginated raw rows with keep/ignore status from cached file_profile."""
+    from app.connectors.llm_file_profile import (
+        cached_file_profile_from_document_profile,
+        load_csv_as_text_table,
+    )
+    from app.connectors.structure_profile import row_in_ranges
+
+    doc = await _owned_document(session, user_id=user.id, document_id=document_id)
+    if (doc.file_type or "").lower() not in COLUMN_REVIEW_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Row review is currently only supported for CSV files",
+        )
+
+    content = storage_service.download_bytes(doc.storage_path)
+    header, data = load_csv_as_text_table(content)
+    total = len(data)
+    profile = doc.profile if isinstance(doc.profile, dict) else {}
+    fp = cached_file_profile_from_document_profile(profile) or {}
+    ignored = list(fp.get("ignored_row_ranges") or [])
+    usable = list(fp.get("usable_row_ranges") or [])
+    if not usable and not ignored and total:
+        # No structure profile yet — treat all as keep.
+        usable = [{"start": 0, "end": total}]
+
+    start = max(0, int(offset))
+    page_size = max(1, min(int(limit), 500))
+    end = min(total, start + page_size)
+    rows: list[DocumentRowPublic] = []
+    for idx in range(start, end):
+        is_ignore = row_in_ranges(idx, ignored) or (
+            usable and not row_in_ranges(idx, usable)
+        )
+        values = {
+            header[c_i] if c_i < len(header) else f"col_{c_i}": (
+                data[idx][c_i] if c_i < len(data[idx]) else ""
+            )
+            for c_i in range(len(header))
+        }
+        rows.append(
+            DocumentRowPublic(
+                row_index=idx,
+                status="ignore" if is_ignore else "keep",
+                values=values,
+            )
+        )
+
+    kept = sum(int(r["end"]) - int(r["start"]) for r in usable) if usable else 0
+    ignored_n = sum(int(r["end"]) - int(r["start"]) for r in ignored)
+    if usable and ignored:
+        pass
+    elif not ignored and total:
+        kept = total
+        ignored_n = 0
+
+    return DocumentRowsResponse(
+        document_id=doc.id,
+        filename=doc.filename,
+        columns=header,
+        total_rows=total,
+        offset=start,
+        limit=page_size,
+        kept=kept,
+        ignored=ignored_n,
+        analysis_status=fp.get("analysis_status"),
+        data_handling=fp.get("data_handling"),
+        rows=rows,
+    )
+
+
+async def save_file_profile(
+    session: AsyncSession,
+    *,
+    user: User,
+    document_id: UUID,
+    payload: SaveFileProfileRequest,
+) -> DocumentPublic:
+    """Update cached STEP 0 ranges after user edits in the data table."""
+    from app.connectors.llm_file_profile import (
+        cacheable_file_profile,
+        merge_ranges,
+    )
+
+    doc = await _owned_document(session, user_id=user.id, document_id=document_id)
+    now = datetime.now(UTC)
+    base = dict(doc.profile) if isinstance(doc.profile, dict) else {}
+    prev = dict(base.get("file_profile") or {}) if isinstance(base.get("file_profile"), dict) else {}
+
+    usable = merge_ranges(list(payload.usable_row_ranges or []))
+    ignored = merge_ranges(list(payload.ignored_row_ranges or []))
+    status = payload.analysis_status
+    if status is None:
+        if not usable:
+            status = "blocked"
+        elif ignored:
+            status = "partial"
+        else:
+            status = "ready"
+
+    next_fp = cacheable_file_profile(
+        {
+            **prev,
+            "analysis_status": status,
+            "usable_row_ranges": usable,
+            "ignored_row_ranges": ignored,
+            "data_handling": (
+                payload.data_handling
+                or prev.get("data_handling")
+                or f"Data handling: user-reviewed ranges; status={status}."
+            ),
+            "needs_user_confirm": (
+                bool(payload.needs_user_confirm)
+                if payload.needs_user_confirm is not None
+                else False
+            ),
+            "assumptions": list(prev.get("assumptions") or [])
+            + ["user edited keep/ignore ranges in data table"],
+            "rows_before": prev.get("rows_before"),
+            "rows_after": sum(r["end"] - r["start"] for r in usable),
+        }
+    )
+    base["file_profile"] = next_fp
+    doc = await document_repo.update_profile(
+        session, doc, profile=base, profiled_at=now
+    )
+    await session.commit()
+    doc = await document_repo.get_for_user(
+        session, document_id=doc.id, user_id=user.id
+    )
+    assert doc is not None
+    return _to_public(doc)
 
 
 async def delete_document(

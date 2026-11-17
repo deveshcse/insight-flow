@@ -75,3 +75,31 @@ export type SaveColumnsRequest = {
   columns: DocumentColumn[]
   profile?: DocumentProfile | null
 }
+
+export type DocumentRow = {
+  row_index: number
+  status: "keep" | "ignore"
+  values: Record<string, unknown>
+}
+
+export type DocumentRowsResponse = {
+  document_id: string
+  filename: string
+  columns: string[]
+  total_rows: number
+  offset: number
+  limit: number
+  kept: number
+  ignored: number
+  analysis_status?: string | null
+  data_handling?: string | null
+  rows: DocumentRow[]
+}
+
+export type SaveFileProfileRequest = {
+  usable_row_ranges: { start: number; end: number }[]
+  ignored_row_ranges: { start: number; end: number }[]
+  analysis_status?: "ready" | "partial" | "blocked" | null
+  data_handling?: string | null
+  needs_user_confirm?: boolean | null
+}

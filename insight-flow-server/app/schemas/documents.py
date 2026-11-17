@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -109,3 +109,33 @@ class DocumentDownloadResponse(BaseModel):
     filename: str
     download_url: str
     expires_in_seconds: int = Field(default=60)
+
+
+class DocumentRowPublic(BaseModel):
+    row_index: int
+    status: Literal["keep", "ignore"]
+    values: dict[str, Any] = Field(default_factory=dict)
+
+
+class DocumentRowsResponse(BaseModel):
+    document_id: UUID
+    filename: str
+    columns: list[str]
+    total_rows: int
+    offset: int
+    limit: int
+    kept: int
+    ignored: int
+    analysis_status: str | None = None
+    data_handling: str | None = None
+    rows: list[DocumentRowPublic] = Field(default_factory=list)
+
+
+class SaveFileProfileRequest(BaseModel):
+    """Persist user-edited keep/ignore ranges from the data review table."""
+
+    usable_row_ranges: list[dict[str, int]] = Field(default_factory=list)
+    ignored_row_ranges: list[dict[str, int]] = Field(default_factory=list)
+    analysis_status: Literal["ready", "partial", "blocked"] | None = None
+    data_handling: str | None = None
+    needs_user_confirm: bool | None = None

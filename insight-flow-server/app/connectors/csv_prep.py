@@ -9,11 +9,12 @@ import numpy as np
 import pandas as pd
 
 from app.connectors.llm_file_profile import (
+    is_stale_full_file_llm_failure,
     load_csv_as_text_table,
-    profile_file_with_llm,
     slice_rows_by_ranges,
     text_table_to_dataframe,
 )
+from app.connectors.structure_profile import profile_file_structure
 from app.connectors.quality.pipeline import format_quality_summary, run_quality_pipeline
 from app.core.config import get_settings
 
@@ -34,20 +35,22 @@ def prepare_csv_bytes(
     file_profile_use_llm: bool | None = None,
     cached_file_profile: dict[str, Any] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """STEP 0 entry: cached or live LLM verdict → slice → light prep."""
+    """STEP 0 entry: cached or detector/sample verdict → slice → light prep."""
     settings = get_settings()
-    if (
+    cache_ok = (
         isinstance(cached_file_profile, dict)
         and str(cached_file_profile.get("analysis_status") or "").strip()
         in {"ready", "partial", "blocked"}
-    ):
+        and not is_stale_full_file_llm_failure(cached_file_profile)
+    )
+    if cache_ok:
         verdict = dict(cached_file_profile)
         assumptions = list(verdict.get("assumptions") or [])
         if "reused cached STEP 0 file_profile" not in assumptions:
             assumptions.append("reused cached STEP 0 file_profile")
         verdict["assumptions"] = assumptions
     else:
-        verdict = profile_file_with_llm(
+        verdict = profile_file_structure(
             csv_bytes,
             filename=filename,
             use_llm=file_profile_use_llm,
