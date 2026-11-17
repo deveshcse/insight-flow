@@ -245,8 +245,9 @@ async def prepare_columns(
         raise
     except Exception as exc:  # noqa: BLE001
         detail = str(exc) or exc.__class__.__name__
+        # App-level failure (LLM / parse / validate) — not an upstream gateway.
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Could not prepare columns: {detail}",
         ) from exc
 
