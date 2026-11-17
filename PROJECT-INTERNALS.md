@@ -370,7 +370,9 @@ flowchart LR
 | Re-profile | `POST /documents/{id}/profile` reloads CSV from storage |
 | Delete | DB delete + storage remove |
 
-**Frontend:** `DocumentAttachmentPicker` in the composer (paperclip) — upload, list, expand CSV profile, select. Chat submit currently expects a **CSV**.
+**Frontend:** `DocumentAttachmentPicker` in the composer (paperclip) — upload, list, expand CSV profile, **add** to multi-attachment chips. Chat submit requires ≥1 configured CSV.
+
+**Column review sheet:** On open for an unconfigured CSV, `prepare-columns` runs then **auto-saves** defaults (`PUT /columns`). Fields stay editable; **Done** persists dirty edits and closes. Profiling is **one file at a time**; user can ask or attach the next CSV afterward.
 
 Ownership is enforced on every document and analysis route: User B cannot read User A’s docs/conversations by ID (isolation tests still listed as a progress checklist item).
 
@@ -390,9 +392,13 @@ Lightweight summary stored on `documents.profile`:
 
 Used for UI summary and starter suggestions.
 
-### B) Analysis-time STEP 0 prep (`csv_prep.prepare_dataframe`)
+### B) Column configure (prepare + save)
 
-Runs when a question is asked:
+`POST /documents/{id}/prepare-columns` drafts columns; `PUT /documents/{id}/columns` persists them and sets `columns_configured_at`. The review sheet auto-saves after prepare so the file is immediately attachable.
+
+### C) Analysis-time STEP 0 prep (`csv_prep.prepare_dataframe`)
+
+Runs when a question is asked (per selected file):
 
 - Clean column names  
 - Coerce numbers/dates  
@@ -409,7 +415,7 @@ flowchart TB
   Prep --> PrepProfile[prep_profile for agents]
 ```
 
-**Pandas sandbox (`pandas_explorer`):** LLM-written code is executed with restricted builtins (`pd`, `np`, `re`, helpers like `chart_spec`). No imports, no plotting libraries. Results become `query_result` for the synthesizer.
+**Pandas sandbox (`pandas_explorer`):** LLM-written code runs with restricted builtins (`pd`, `np`, `re`, `chart_spec`) against one `df` or a **map of named frames** (`df_orders`, …). No imports, no plotting libraries. Results become `query_result` for the synthesizer.
 
 **DuckDB `CsvConnector`:** Implemented with sqlglot validation for read-only SQL, but **not wired into the live LangGraph CSV path**. Live analysis uses the pandas explorer.
 
@@ -453,7 +459,7 @@ Entry points in `agents/graph.py`:
 
 Important implementation details:
 
-- The cleaned DataFrame is **closed over** into the `csv_explorer` node at graph build time (`lambda state: csv_explorer_node(state, df=df)`). It is **not** stuffed into LangGraph state (state stays JSON-friendly for streaming/logging).
+- Cleaned DataFrame(s) are **closed over** into the `csv_explorer` node at graph build time (`lambda state: csv_explorer_node(state, dfs=dfs)`). Frames are **not** stuffed into LangGraph state (state stays JSON-friendly for streaming/logging); `frames` meta carries aliases/filenames/profiles only.
 - Each node returns a **partial** dict; LangGraph merges it into `CsvQAState`.
 - Prompts live in `agents/prompts.py`: shared `ANALYST_CORE` (anti double-count, units, long-format, chart discipline) plus role systems for planner / explorer / synthesizer / charts / suggestions.
 - LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (default Google Gemini).
@@ -464,10 +470,12 @@ Key fields flowing through the graph (`agents/state.py`):
 
 | Field | Meaning |
 |-------|---------|
-| `question`, `document_id`, `filename` | Input |
-| `profile`, `prep_profile`, `schema_columns` | Dataset context |
+| `question`, `document_id`, `filename` | Input (primary / last-active file) |
+| `frames` | Per-file meta: `document_id`, `filename`, `alias`, profiles |
+| `profile`, `prep_profile`, `schema_columns` | Primary dataset context (+ combined schema) |
 | `plan_steps` | Planner output |
-| `explorer_code`, `query_result` | Explorer output |
+| `explorer_code`, `filters_used`, `query_result` | Explorer output |
+| `used_documents` | Citation: which file(s) + columns the explorer used |
 | `answer`, `charts`, `next_question` | Synthesizer output |
 | `asked_questions` | Prior questions (follow-up / suggestion dedupe) |
 | `steps[]` | Timeline log for UI/meta |
@@ -549,7 +557,7 @@ Not on the live path yet: critic/verifier node, LangGraph checkpointer, HITL gat
 
 **Endpoint:** `POST /analysis/agui` → `text/event-stream`
 
-**Client:** `useAguiRun` calls `ensureAccessToken()` (refresh if JWT near expiry), then builds `HttpAgent` with Bearer auth and `forwardedProps: { document_id, conversation_id? }`.
+**Client:** `useAguiRun` calls `ensureAccessToken()` (refresh if JWT near expiry), then builds `HttpAgent` with Bearer auth and `forwardedProps: { document_id, document_ids[], conversation_id? }`.
 
 ```mermaid
 sequenceDiagram
@@ -594,21 +602,22 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 
 ### Models
 
-- **Conversation:** `user_id`, optional `document_id`, `title`, unique `thread_id`, timestamps  
+- **Conversation:** `user_id`, optional `document_id` (denormalized **last-active** file), `title`, unique `thread_id`, timestamps  
+- **ConversationDocument:** junction `(conversation_id, document_id, position, attached_at)` — many CSVs per chat  
 - **ConversationMessage:** `role` (`user` | `assistant`), `content`, JSONB `meta`
 
 ### Persistence on ask / AG-UI
 
-1. Resolve or create conversation (tied to document)  
-2. Commit + insert user message  
-3. Run analysis  
-4. Insert assistant message with `meta` containing plan, code, query result, charts, steps, next question, etc.
+1. Resolve or create conversation; **auto-attach** all selected `document_ids` via junction; set last-active `document_id`  
+2. Commit + insert user message (`meta.document_ids` / `filenames`)  
+3. Run multi-frame analysis  
+4. Insert assistant message with `meta` containing plan, code, query result, charts, steps, `used_documents`, next question, etc.
 
 ### Frontend continuity
 
-- Sidebar: `GET /analysis/conversations`  
-- Open chat: `GET /analysis/conversations/{id}` → hydrate messages + charts from `meta`  
-- New chat locks to selected CSV; existing chat locks to conversation’s `document_id`  
+- Sidebar: `GET /analysis/conversations` (includes `documents[]`)  
+- Open chat: `GET /analysis/conversations/{id}` → hydrate messages + charts from `meta` + attachment chips from `documents`  
+- Composer holds **multiple** attachment chips (no single-file lock); each ask sends configured `document_ids`  
 - After AG-UI finish: optimistic cache seed so navigation doesn’t wait on refetch  
 
 **Not yet built:** LangGraph Postgres checkpointer, long-term user preference memory, HITL approval gates (see progress doc).
@@ -653,7 +662,9 @@ erDiagram
   users ||--o{ password_reset_tokens : has
   users ||--o{ documents : owns
   users ||--o{ conversations : owns
-  documents ||--o{ conversations : "optional link"
+  documents ||--o{ conversations : "last_active"
+  conversations ||--o{ conversation_documents : attaches
+  documents ||--o{ conversation_documents : attached_to
   conversations ||--o{ conversation_messages : contains
 
   users {
@@ -682,6 +693,12 @@ erDiagram
     string thread_id UK
   }
 
+  conversation_documents {
+    uuid conversation_id PK_FK
+    uuid document_id PK_FK
+    int position
+  }
+
   conversation_messages {
     uuid id PK
     uuid conversation_id FK
@@ -697,6 +714,8 @@ Alembic migration chain (high level):
 2. documents  
 3. documents.profile / profiled_at  
 4. conversations + conversation_messages  
+5. document_columns + columns_configured_at  
+6. conversation_documents (multi-CSV attachments)  
 
 ---
 
@@ -725,13 +744,13 @@ Interactive docs: `http://127.0.0.1:8000/docs`
 flowchart TB
   A["/ register"] --> B["JWT + refresh cookie"]
   B --> C["/app ChatShell"]
-  C --> D["Upload CSV via picker"]
-  D --> E["Storage + profile + documents row"]
-  E --> F["Optional starter suggestions"]
-  F --> G["Ask question"]
+  C --> D["Attach CSV via picker"]
+  D --> E["Column sheet prepare + auto-save"]
+  E --> F["Optional attach more CSVs"]
+  F --> G["Ask with document_ids"]
   G --> H["AG-UI SSE stream"]
-  H --> I["discovery → planner → explorer → synthesizer"]
-  I --> J["Streamed answer + charts + follow-up"]
+  H --> I["discovery → planner → multi-df explorer → synthesizer"]
+  I --> J["Streamed answer cites file/columns + charts"]
   J --> K["Navigate /app/c/:conversationId"]
 ```
 
@@ -810,8 +829,9 @@ flowchart TB
 |-----------|--------------------|
 | Custom auth + refresh cookies + Resend reset | Full auth acceptance checklist polish |
 | CSV upload, profile, ownership APIs | Excel/PDF deep ingestion |
-| LangGraph CSV path (4 nodes) | Verification/critic node |
-| Pandas sandbox explorer | Live DuckDB SQL path / user MySQL/Postgres connectors |
+| Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
+| LangGraph CSV path (4 nodes, multi-frame) | Verification/critic node |
+| Pandas sandbox explorer (named aliases) | Live DuckDB SQL path / user MySQL/Postgres connectors |
 | Chart specs + Recharts | Dedicated reports CRUD |
 | AG-UI SSE + conversation history | LangGraph checkpointer, long-term memory, HITL |
 | Starter + follow-up suggestions | Deploy + production cookie/CORS hardening |
@@ -836,15 +856,15 @@ Use this as a spoken outline.
 
 ### Level 3 — Data plane
 
-> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row that includes a JSON profile for CSVs. On ask, we download the bytes, run STEP 0 cleaning, then hand a DataFrame to the graph.
+> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row that includes a JSON profile for CSVs. Column review auto-saves after prepare. A conversation can attach many CSVs; on ask we download each selected file, run STEP 0, and hand named DataFrames to the graph.
 
 ### Level 4 — Agents
 
-> “Agents” here are specialized LangGraph nodes sharing `CsvQAState`, not autonomous peers. Flow is linear: discovery (no LLM — publish schema from STEP 0) → planner (structured analysis steps) → csv_explorer (structured pandas code run in a sandbox) → synthesizer (prose answer, charts, follow-up). Coordination is the graph merging partial state updates; `steps[]` powers the live timeline. Blocking `/analysis/ask` invokes the full graph; AG-UI streams discovery→explorer inside the graph and runs the synthesizer outside so tokens can SSE.
+> “Agents” here are specialized LangGraph nodes sharing `CsvQAState`, not autonomous peers. Flow is linear: discovery (no LLM — publish schema from STEP 0 for each attached file) → planner (structured analysis steps, naming which aliases/files) → csv_explorer (structured pandas on one or more named frames in a sandbox) → synthesizer (prose answer that cites file + columns, charts, follow-up). Coordination is the graph merging partial state updates; `steps[]` powers the live timeline. Blocking `/analysis/ask` invokes the full graph; AG-UI streams discovery→explorer inside the graph and runs the synthesizer outside so tokens can SSE.
 
 ### Level 5 — Frontend experience
 
-> ChatShell wires the composer, document picker, conversation history, AgentTrace, and Recharts. `useAguiRun` is the heart of the live path. Conversations lock to a document so follow-ups stay on the same dataset.
+> ChatShell wires the composer, multi-CSV attachment chips, conversation history, AgentTrace, and Recharts. `useAguiRun` is the heart of the live path. A conversation can attach many CSVs; each ask sends `document_ids` and the agent cites which file(s)/columns it used.
 
 ### Level 6 — Tradeoffs / honesty
 
@@ -888,7 +908,8 @@ Minimum env to actually answer questions:
 | **Chart spec** | JSON description of a chart; frontend renders it |
 | **Opaque token** | Random string; DB stores only its hash |
 | **Sandbox** | Restricted exec environment for LLM-generated pandas |
-| **forwardedProps** | AG-UI payload fields (`document_id`, `conversation_id`) |
+| **forwardedProps** | AG-UI payload fields (`document_id`, `document_ids[]`, `conversation_id`) |
+| **conversation_documents** | Junction table: many CSVs attached to one chat |
 
 ---
 

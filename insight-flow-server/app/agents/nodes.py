@@ -12,6 +12,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from app.agents.chart_rules import charts_from_query_result, should_emit_charts
+from app.agents.frames import frames_catalog, resolve_used_documents
 from app.agents.prompts import (
     CHART_PLANNER_SYSTEM,
     EXPLORER_SYSTEM,
@@ -99,44 +100,88 @@ def _active_profile(state: CsvQAState) -> dict[str, Any]:
     return state.get("prep_profile") or state.get("profile") or {}
 
 
-def discovery_node(state: CsvQAState) -> dict[str, Any]:
-    """Use STEP 0 prep profile (already computed) as discovery output."""
+def _frame_metas(state: CsvQAState) -> list[dict[str, Any]]:
+    frames = state.get("frames") or []
+    if frames:
+        return list(frames)
     profile = _active_profile(state)
-    columns = profile.get("columns") or []
-    schema_columns = [
+    return [
         {
-            "name": str(c.get("name", "")),
-            "dtype": str(c.get("dtype", "unknown")),
-            "role": str(c.get("role", "")),
-            "missing": c.get("missing"),
-            "unique": c.get("unique"),
-            "description": c.get("description"),
+            "document_id": state.get("document_id"),
+            "filename": state.get("filename"),
+            "alias": "df",
+            "profile": state.get("profile") or profile,
+            "prep_profile": profile,
         }
-        for c in columns
-        if c.get("name")
     ]
-    shape = profile.get("shape") or [
-        profile.get("row_count"),
-        profile.get("column_count", len(schema_columns)),
-    ]
-    warn_n = len(profile.get("warnings") or [])
-    detail = f"Profiled {shape[0]}×{shape[1]} · {warn_n} warning(s)"
+
+
+def discovery_node(state: CsvQAState) -> dict[str, Any]:
+    """Use STEP 0 prep profile(s) as discovery output."""
+    frames = _frame_metas(state)
+    schema_columns: list[dict[str, str]] = []
+    details: list[str] = []
+    enriched_frames: list[dict[str, Any]] = []
+
+    for frame in frames:
+        profile = frame.get("prep_profile") or frame.get("profile") or {}
+        columns = profile.get("columns") or []
+        frame_schema = [
+            {
+                "name": str(c.get("name", "")),
+                "dtype": str(c.get("dtype", "unknown")),
+                "role": str(c.get("role", "")),
+                "missing": c.get("missing"),
+                "unique": c.get("unique"),
+                "description": c.get("description"),
+            }
+            for c in columns
+            if c.get("name")
+        ]
+        slim = [{"name": c["name"], "dtype": c["dtype"]} for c in frame_schema]
+        for col in slim:
+            schema_columns.append(
+                {
+                    "name": f"{frame.get('alias')}.{col['name']}"
+                    if len(frames) > 1
+                    else col["name"],
+                    "dtype": col["dtype"],
+                }
+            )
+        shape = profile.get("shape") or [
+            profile.get("row_count"),
+            profile.get("column_count", len(slim)),
+        ]
+        warn_n = len(profile.get("warnings") or [])
+        details.append(
+            f"{frame.get('filename')} ({frame.get('alias')}): "
+            f"{shape[0]}×{shape[1]} · {warn_n} warning(s)"
+        )
+        enriched_frames.append(
+            {
+                **frame,
+                "schema_columns": slim,
+            }
+        )
+
+    detail = " · ".join(details) if details else "No frames"
+    if len(details) > 1:
+        detail = f"{len(details)} files · " + detail
     return {
-        "schema_columns": [
-            {"name": c["name"], "dtype": c["dtype"]} for c in schema_columns
-        ],
+        "frames": enriched_frames,
+        "schema_columns": schema_columns,
         "steps": _append_step(
             state.get("steps"),
             agent="discovery",
             status="completed",
-            detail=detail,
+            detail=detail[:240],
         ),
     }
 
 
 def planner_node(state: CsvQAState) -> dict[str, Any]:
     llm = get_chat_model(temperature=0.1)
-    profile = _active_profile(state)
+    frames = _frame_metas(state)
     structured = llm.with_structured_output(AnalysisPlan)
     plan: AnalysisPlan = structured.invoke(
         [
@@ -146,16 +191,7 @@ def planner_node(state: CsvQAState) -> dict[str, Any]:
                     {
                         "question": state.get("question"),
                         "filename": state.get("filename"),
-                        "prep_profile": {
-                            "shape": profile.get("shape"),
-                            "duplicate_row_count": profile.get("duplicate_row_count"),
-                            "notes": profile.get("notes") or [],
-                            "warnings": profile.get("warnings") or [],
-                            "long_format": profile.get("long_format"),
-                            "columns": profile.get("columns") or [],
-                            "sample_rows": (profile.get("sample_rows") or [])[:5],
-                            "profile_text": profile.get("profile_text"),
-                        },
+                        "frames": frames_catalog(frames),
                     },
                     default=str,
                 )
@@ -183,10 +219,21 @@ def planner_node(state: CsvQAState) -> dict[str, Any]:
     }
 
 
-def csv_explorer_node(state: CsvQAState, *, df: pd.DataFrame) -> dict[str, Any]:
+def csv_explorer_node(
+    state: CsvQAState, *, dfs: dict[str, pd.DataFrame]
+) -> dict[str, Any]:
     llm = get_chat_model(temperature=0)
-    profile = _active_profile(state)
+    frames = _frame_metas(state)
+    primary_alias = str(frames[0].get("alias") or "df") if frames else "df"
     structured = llm.with_structured_output(PandasAnalysis)
+    dataframe_info = {
+        alias: {
+            "row_count": int(len(frame)),
+            "column_count": int(frame.shape[1]),
+            "columns": [str(c) for c in frame.columns],
+        }
+        for alias, frame in dfs.items()
+    }
     try:
         analysis: PandasAnalysis = structured.invoke(
             [
@@ -196,28 +243,30 @@ def csv_explorer_node(state: CsvQAState, *, df: pd.DataFrame) -> dict[str, Any]:
                         {
                             "question": state.get("question"),
                             "plan": state.get("plan_steps") or [],
-                            "warnings": profile.get("warnings") or [],
-                            "notes": profile.get("notes") or [],
-                            "long_format": profile.get("long_format"),
-                            "columns": profile.get("columns") or [],
-                            "dataframe": {
-                                "row_count": int(len(df)),
-                                "column_count": int(df.shape[1]),
-                                "columns": [str(c) for c in df.columns],
-                            },
+                            "frames": frames_catalog(frames),
+                            "dataframes": dataframe_info,
                         },
                         default=str,
                     )
                 ),
             ]
         )
-        result = execute_pandas_code(df, analysis.code)
+        result = execute_pandas_code(
+            dfs, analysis.code, primary_alias=primary_alias
+        )
         detail = analysis.rationale or "Pandas analysis complete"
         if analysis.filters_used:
             detail = f"{detail} · filters: {', '.join(analysis.filters_used[:5])}"
+        used = resolve_used_documents(
+            frames=frames,
+            explorer_code=result["code"],
+            filters_used=analysis.filters_used,
+        )
         return {
             "explorer_code": result["code"],
+            "filters_used": list(analysis.filters_used or []),
             "query_result": result,
+            "used_documents": used,
             "error": "",
             "steps": _append_step(
                 state.get("steps"),
@@ -229,7 +278,9 @@ def csv_explorer_node(state: CsvQAState, *, df: pd.DataFrame) -> dict[str, Any]:
     except (PandasExplorerError, Exception) as exc:  # noqa: BLE001
         return {
             "explorer_code": state.get("explorer_code") or "",
+            "filters_used": state.get("filters_used") or [],
             "query_result": {},
+            "used_documents": state.get("used_documents") or [],
             "error": str(exc),
             "steps": _append_step(
                 state.get("steps"),
@@ -302,8 +353,13 @@ def _error_answer(state: CsvQAState) -> str:
 
 
 def _synthesizer_messages(state: CsvQAState) -> list[BaseMessage]:
-    profile = _active_profile(state)
+    frames = _frame_metas(state)
     result = state.get("query_result") or {}
+    used = state.get("used_documents") or resolve_used_documents(
+        frames=frames,
+        explorer_code=state.get("explorer_code"),
+        filters_used=state.get("filters_used"),
+    )
     return [
         SystemMessage(content=SYNTHESIZER_SYSTEM),
         HumanMessage(
@@ -311,19 +367,9 @@ def _synthesizer_messages(state: CsvQAState) -> list[BaseMessage]:
                 {
                     "question": state.get("question"),
                     "filename": state.get("filename"),
+                    "frames": frames_catalog(frames),
+                    "used_documents": used,
                     "plan": state.get("plan_steps") or [],
-                    "warnings": profile.get("warnings") or [],
-                    "notes": profile.get("notes") or [],
-                    "long_format": profile.get("long_format"),
-                    "columns": [
-                        {
-                            "name": c.get("name"),
-                            "dtype": c.get("dtype"),
-                            "role": c.get("role"),
-                            "description": c.get("description"),
-                        }
-                        for c in (profile.get("columns") or [])
-                    ],
                     "code": state.get("explorer_code"),
                     "result": result,
                     "error": state.get("error") or None,
@@ -465,6 +511,11 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
     answer_text = sanitize_answer_text("".join(iter_synthesizer_answer(state)))
     charts = resolve_charts(state)
     next_question = _follow_up(state, answer=answer_text)
+    used = state.get("used_documents") or resolve_used_documents(
+        frames=_frame_metas(state),
+        explorer_code=state.get("explorer_code"),
+        filters_used=state.get("filters_used"),
+    )
     detail = (
         "Reported analysis error"
         if _analysis_failed(state)
@@ -478,6 +529,7 @@ def synthesizer_node(state: CsvQAState) -> dict[str, Any]:
         "answer": answer_text or "No answer was produced.",
         "charts": charts,
         "next_question": next_question,
+        "used_documents": used,
         "steps": _append_step(
             state.get("steps"),
             agent="synthesizer",

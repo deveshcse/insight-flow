@@ -29,6 +29,7 @@ from ag_ui.encoder import EventEncoder
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.frames import resolve_used_documents
 from app.agents.graph import stream_csv_qa
 from app.agents.nodes import (
     _append_step,
@@ -39,12 +40,11 @@ from app.agents.nodes import (
 )
 from app.models.user import User
 from app.repositories import conversations as conversation_repo
-from app.repositories import documents as document_repo
-from app.services import storage_service
 from app.services.analysis_service import _title_from_question
-from app.services.document_service import (
-    _column_dicts_for_analysis,
-    build_analysis_profile,
+from app.services.conversation_docs import (
+    attach_and_set_active,
+    docs_to_frame_inputs,
+    load_csv_docs_for_user,
 )
 
 # Order matches the LangGraph CSV Q&A pipeline. StepStarted is emitted for the
@@ -107,13 +107,19 @@ async def stream_agui_run(
                 detail="A user message is required",
             )
 
-        document_raw = props.get("document_id")
-        if not document_raw:
+        raw_ids = props.get("document_ids") or []
+        document_ids: list[UUID] = []
+        if isinstance(raw_ids, list):
+            document_ids = [UUID(str(item)) for item in raw_ids if item]
+        if props.get("document_id"):
+            primary_id = UUID(str(props["document_id"]))
+            if primary_id not in document_ids:
+                document_ids.insert(0, primary_id)
+        if not document_ids:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="document_id is required in forwardedProps",
+                detail="document_ids or document_id is required in forwardedProps",
             )
-        document_id = UUID(str(document_raw))
 
         # Only an explicit conversation_id means "continue existing".
         # Do not treat a fresh AG-UI thread_id as an existing conversation —
@@ -122,21 +128,10 @@ async def stream_agui_run(
         if props.get("conversation_id"):
             conversation_id = UUID(str(props["conversation_id"]))
 
-        doc = await document_repo.get_for_user(
-            session, document_id=document_id, user_id=user.id
+        docs = await load_csv_docs_for_user(
+            session, user=user, document_ids=document_ids
         )
-        if not doc:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-        if (doc.file_type or "").lower() != "csv":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="CSV Q&A currently supports CSV documents only",
-            )
-        if not doc.columns_configured_at:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Review and save columns for this CSV before asking questions.",
-            )
+        primary = docs[0]
 
         conversation = None
         if conversation_id:
@@ -148,14 +143,6 @@ async def stream_agui_run(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail="Conversation not found",
                 )
-            if (
-                conversation.document_id
-                and conversation.document_id != document_id
-            ):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Conversation is bound to a different document",
-                )
 
         created_new = False
         if conversation is None:
@@ -165,12 +152,15 @@ async def stream_agui_run(
                 session,
                 conversation_id=new_id,
                 user_id=user.id,
-                document_id=doc.id,
+                document_id=primary.id,
                 title=_title_from_question(question),
                 thread_id=str(new_id),
             )
             # Conversation must exist in DB before the user message FK insert.
             await session.commit()
+
+        await attach_and_set_active(session, conversation=conversation, docs=docs)
+        await session.commit()
 
         # Persist the question next so its created_at precedes the answer.
         await conversation_repo.add_message(
@@ -178,6 +168,10 @@ async def stream_agui_run(
             conversation=conversation,
             role="user",
             content=question,
+            meta={
+                "document_ids": [str(d.id) for d in docs],
+                "filenames": [d.filename for d in docs],
+            },
         )
         await session.commit()
 
@@ -202,20 +196,16 @@ async def stream_agui_run(
         # Run blocking download + LangGraph stream off the event loop.
         queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
         loop = asyncio.get_running_loop()
+        frame_inputs = docs_to_frame_inputs(docs)
 
         def _enqueue(item: tuple[str, dict[str, Any]] | None) -> None:
             loop.call_soon_threadsafe(queue.put_nowait, item)
 
         def _produce() -> None:
             try:
-                csv_bytes = storage_service.download_bytes(doc.storage_path)
                 for item in stream_csv_qa(
                     question=question,
-                    document_id=doc.id,
-                    filename=doc.filename,
-                    profile=build_analysis_profile(doc),
-                    csv_bytes=csv_bytes,
-                    column_config=_column_dicts_for_analysis(doc),
+                    frames=frame_inputs,
                     asked_questions=asked_questions,
                     include_synthesizer=False,
                 ):
@@ -332,6 +322,13 @@ async def stream_agui_run(
                     status="completed",
                     detail=detail,
                 )
+                used_documents = list(final_state.get("used_documents") or [])
+                if not used_documents:
+                    used_documents = resolve_used_documents(
+                        frames=list(final_state.get("frames") or []),
+                        explorer_code=final_state.get("explorer_code"),
+                        filters_used=final_state.get("filters_used"),
+                    )
                 _enqueue_synth(
                     (
                         "done",
@@ -340,6 +337,7 @@ async def stream_agui_run(
                             "charts": charts,
                             "next_question": next_question,
                             "steps": steps,
+                            "used_documents": used_documents,
                         },
                     )
                 )
@@ -375,6 +373,9 @@ async def stream_agui_run(
                 final_state["steps"] = payload.get("steps") or final_state.get(
                     "steps"
                 )
+                final_state["used_documents"] = payload.get(
+                    "used_documents"
+                ) or final_state.get("used_documents")
             elif kind == "error":
                 raise RuntimeError(str(payload) or "Synthesizer failed")
 
@@ -408,6 +409,7 @@ async def stream_agui_run(
             )
         )
 
+        used_documents = list(final_state.get("used_documents") or [])
         meta = {
             "plan_steps": final_state.get("plan_steps") or [],
             "explorer_code": final_state.get("explorer_code") or None,
@@ -415,8 +417,11 @@ async def stream_agui_run(
             "charts": charts,
             "steps": final_state.get("steps") or [],
             "error": final_state.get("error") or None,
-            "document_id": str(doc.id),
-            "filename": doc.filename,
+            "document_id": str(primary.id),
+            "document_ids": [str(d.id) for d in docs],
+            "filename": primary.filename,
+            "filenames": [d.filename for d in docs],
+            "used_documents": used_documents,
             "next_question": next_question,
         }
         await conversation_repo.add_message(
@@ -435,13 +440,15 @@ async def stream_agui_run(
                 result={
                     "conversation_id": str(conversation.id),
                     "thread_id": thread_id,
-                    "document_id": str(doc.id),
+                    "document_id": str(primary.id),
+                    "document_ids": [str(d.id) for d in docs],
                     "created": created_new,
                     "plan_steps": meta["plan_steps"],
                     "explorer_code": meta["explorer_code"],
                     "charts": charts,
                     "steps": meta["steps"],
                     "error": meta["error"],
+                    "used_documents": used_documents,
                     "next_question": next_question,
                 },
                 outcome=RunFinishedSuccessOutcome(),

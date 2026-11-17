@@ -3,7 +3,6 @@
 import { useRef, useState } from "react"
 import {
   FileIcon,
-  GrabIcon,
   LoaderCircleIcon,
   PaperclipIcon,
   Trash2Icon,
@@ -27,7 +26,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Progress } from "@/components/ui/progress"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   useDeleteDocument,
   useDocuments,
@@ -78,11 +76,15 @@ export function DocumentAttachmentPicker({
           <PaperclipIcon />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" side="top" className="w-80 gap-3 p-3">
+      <PopoverContent
+        align="start"
+        side="top"
+        className="w-[min(100vw-2rem,28rem)] gap-3 overflow-visible p-3 sm:w-[32rem]"
+      >
         <PopoverHeader className="gap-0.5 px-1">
           <PopoverTitle>Documents</PopoverTitle>
           <PopoverDescription>
-            Select a CSV to review its columns, then ask questions.
+            Select a CSV to attach, or delete uploads you no longer need.
           </PopoverDescription>
         </PopoverHeader>
 
@@ -108,7 +110,7 @@ export function DocumentAttachmentPicker({
         ) : null}
 
         {!(upload.isPending && documents.length === 0 && !isLoading && !isError) ? (
-          <ScrollArea className="h-56">
+          <div className="max-h-56 overflow-y-auto overflow-x-hidden">
             {isLoading ? (
               <div className="flex h-40 items-center justify-center text-muted-foreground">
                 <LoaderCircleIcon className="size-5 animate-spin" />
@@ -122,7 +124,7 @@ export function DocumentAttachmentPicker({
                 No documents uploaded yet.
               </p>
             ) : (
-              <ul className="flex flex-col gap-1 pr-3">
+              <ul className="flex flex-col gap-1">
                 {documents.map((document) => {
                   const sizeLabel = formatBytes(document.size_bytes)
                   const deleting =
@@ -137,32 +139,26 @@ export function DocumentAttachmentPicker({
                   ).length
 
                   return (
-                    <li key={document.id}>
-                      <div
-                        role="button"
-                        tabIndex={0}
+                    <li
+                      key={document.id}
+                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-transparent px-1 py-1 hover:border-border hover:bg-muted/60"
+                    >
+                      <button
+                        type="button"
                         className={cn(
-                          "group flex w-full items-center gap-2 rounded-md px-2 py-2 text-left outline-none",
-                          "hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
-                          "cursor-grab active:cursor-grabbing"
+                          "flex min-w-0 items-center gap-2 rounded-md px-1 py-1.5 text-left outline-none",
+                          "focus-visible:ring-2 focus-visible:ring-ring/50"
                         )}
                         onClick={() => handleSelect(document)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault()
-                            handleSelect(document)
-                          }
-                        }}
                       >
-                        <span className="relative flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                          <FileIcon className="size-4 transition-opacity group-hover:opacity-0" />
-                          <GrabIcon className="absolute size-4 opacity-0 transition-opacity group-hover:opacity-100" />
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                          <FileIcon className="size-4" />
                         </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-foreground">
                             {document.filename}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
+                          </span>
+                          <span className="block truncate text-xs text-muted-foreground">
                             {[
                               document.file_type?.toUpperCase(),
                               sizeLabel,
@@ -178,33 +174,32 @@ export function DocumentAttachmentPicker({
                             ]
                               .filter(Boolean)
                               .join(" · ") || "Document"}
-                          </p>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className="shrink-0 text-muted-foreground hover:text-destructive"
-                          aria-label={`Delete ${document.filename}`}
-                          disabled={deleting}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            remove.mutate(document.id)
-                          }}
-                        >
-                          {deleting ? (
-                            <LoaderCircleIcon className="animate-spin" />
-                          ) : (
-                            <Trash2Icon />
-                          )}
-                        </Button>
-                      </div>
+                          </span>
+                        </span>
+                      </button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 shrink-0 gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        aria-label={`Delete ${document.filename}`}
+                        title={`Delete ${document.filename}`}
+                        disabled={deleting}
+                        onClick={() => remove.mutate(document.id)}
+                      >
+                        {deleting ? (
+                          <LoaderCircleIcon className="size-3.5 animate-spin" />
+                        ) : (
+                          <Trash2Icon className="size-3.5" />
+                        )}
+                        Delete
+                      </Button>
                     </li>
                   )
                 })}
               </ul>
             )}
-          </ScrollArea>
+          </div>
         ) : null}
 
         <input

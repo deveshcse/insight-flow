@@ -32,7 +32,7 @@ import type {
   ChatMessage,
   SuggestedQuestion,
 } from "@/features/analysis/types"
-import { useDocument } from "@/features/documents/hooks/use-documents"
+import { useDocuments } from "@/features/documents/hooks/use-documents"
 import type { Document } from "@/features/documents/types"
 
 type ChatShellProps = {
@@ -45,12 +45,9 @@ export function ChatShell({
   title = "New chat",
 }: ChatShellProps) {
   const router = useRouter()
-  const [selectedDocument, setSelectedDocument] = useState<Document | null>(
-    null
-  )
+  const [attachedDocuments, setAttachedDocuments] = useState<Document[]>([])
   const { data: conversation, isLoading } = useConversation(conversationId)
-  const lockedDocumentId = conversation?.document_id || null
-  const { data: lockedDocument } = useDocument(lockedDocumentId)
+  const { data: allDocuments } = useDocuments(Boolean(conversationId))
   const {
     run,
     isRunning,
@@ -65,9 +62,12 @@ export function ChatShell({
     resetLive,
   } = useAguiRun()
 
-  const activeDocument = selectedDocument || lockedDocument || null
-  const activeDocumentId = activeDocument?.id || lockedDocumentId
-  const columnsReady = Boolean(activeDocument?.columns_configured_at)
+  const activeDocument = attachedDocuments[0] || null
+  const activeDocumentId =
+    activeDocument?.id || conversation?.document_id || null
+  const columnsReady = attachedDocuments.some((d) =>
+    Boolean(d.columns_configured_at)
+  )
   const showStarters =
     !conversationId &&
     Boolean(activeDocumentId) &&
@@ -83,8 +83,39 @@ export function ChatShell({
     resetLive()
   }, [conversationId, resetLive])
 
-  const handleDocumentChange = useCallback((document: Document | null) => {
-    setSelectedDocument(document)
+  // Hydrate attachment chips from conversation.documents (+ full document rows).
+  useEffect(() => {
+    if (!conversationId || !conversation) return
+    const links = conversation.documents || []
+    if (!links.length && conversation.document_id) {
+      const fallback = (allDocuments || []).find(
+        (d) => d.id === conversation.document_id
+      )
+      if (fallback) setAttachedDocuments([fallback])
+      return
+    }
+    if (!links.length) return
+    const byId = new Map((allDocuments || []).map((d) => [d.id, d]))
+    const next: Document[] = links.map((link) => {
+      const full = byId.get(link.id)
+      if (full) return full
+      return {
+        id: link.id,
+        filename: link.filename,
+        file_type: link.file_type || "csv",
+        size_bytes: null,
+        profile: null,
+        profiled_at: null,
+        columns_configured_at: link.columns_configured_at || null,
+        columns: [],
+        created_at: conversation.created_at,
+      }
+    })
+    setAttachedDocuments(next)
+  }, [conversationId, conversation, allDocuments])
+
+  const handleDocumentsChange = useCallback((documents: Document[]) => {
+    setAttachedDocuments(documents)
   }, [])
 
   const conversationMessages = conversation?.messages
@@ -120,12 +151,14 @@ export function ChatShell({
 
   async function handleAsk(payload: {
     question: string
-    document: Document
+    documents: Document[]
   }) {
     try {
+      const documentIds = payload.documents.map((d) => d.id)
       const result = await run({
         question: payload.question,
-        documentId: payload.document.id,
+        documentIds,
+        documentId: documentIds[0],
         conversationId,
       })
       if (!conversationId || result.created) {
@@ -139,12 +172,14 @@ export function ChatShell({
   }
 
   async function handleSuggestion(suggestion: SuggestedQuestion) {
-    const document = activeDocument
-    if (!document) {
-      toast.error("Select a CSV document first.")
+    const configured = attachedDocuments.filter((d) =>
+      Boolean(d.columns_configured_at)
+    )
+    if (!configured.length) {
+      toast.error("Attach at least one configured CSV first.")
       return
     }
-    await handleAsk({ question: suggestion.question, document })
+    await handleAsk({ question: suggestion.question, documents: configured })
   }
 
   const headerTitle = conversation?.title || title
@@ -158,52 +193,37 @@ export function ChatShell({
     messages.length === 0 && !showStreaming && !showLiveTrace && !isLoading
 
   const followUp =
-    liveNextQuestion ||
-    [...messages]
-      .reverse()
-      .find((m) => m.role === "assistant" && m.nextQuestion)?.nextQuestion ||
+    (!isRunning && liveNextQuestion) ||
+    (!isRunning &&
+      messages.length > 0 &&
+      [...messages].reverse().find((m) => m.role === "assistant")
+        ?.nextQuestion) ||
     null
 
   const starters = starterData?.suggestions || []
 
   return (
-    <div className="absolute inset-0">
-      <header className="absolute inset-x-0 top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
-        <SidebarTrigger className="-ml-1" />
-        <Separator
-          orientation="vertical"
-          className="mr-1 data-vertical:h-4 data-vertical:self-auto"
-        />
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm font-medium">{headerTitle}</h1>
-          {isRunning && statusLabel ? (
-            <p className="truncate text-xs text-muted-foreground">
-              <span className="shimmer">{statusLabel}</span>
-            </p>
-          ) : null}
-        </div>
+    <div className="relative flex h-full min-h-0 flex-1 flex-col">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+        <SidebarTrigger className="-ms-1" />
+        <Separator orientation="vertical" className="me-2 h-4" />
+        <h1 className="truncate text-sm font-medium">{headerTitle}</h1>
       </header>
 
-      <div className="absolute inset-0 pt-14 pb-30">
-        {conversationId && isLoading ? (
-          <p className="px-5 py-4 text-sm text-muted-foreground">
-            Loading conversation…
-          </p>
-        ) : isEmpty ? (
+      <div className="relative min-h-0 flex-1 overflow-hidden pb-[7.5rem]">
+        {isEmpty ? (
           <div className="flex h-full flex-col items-center justify-center gap-6 px-4">
-            <div className="max-w-md space-y-2 text-center">
-              <p className="text-base font-medium text-foreground">
-                {activeDocument
-                  ? "Pick a question to get started"
-                  : "Ask anything about your CSV"}
-              </p>
+            <div className="max-w-md text-center">
+              <h2 className="text-lg font-semibold tracking-tight">
+                Ask anything about your data
+              </h2>
               <p className="text-sm text-muted-foreground">
-                {activeDocument
+                {attachedDocuments.length
                   ? "These are the most useful questions for this file. Click one to run it."
-                  : "Attach a CSV and we’ll suggest the top questions you can ask."}
+                  : "Attach one or more CSVs and we’ll suggest the top questions you can ask."}
               </p>
             </div>
-            {activeDocument ? (
+            {attachedDocuments.length ? (
               <div className="w-full max-w-2xl">
                 <SuggestedQuestions
                   title="Top questions for this file"
@@ -294,10 +314,10 @@ export function ChatShell({
           ) : null}
           <PromptComposer
             conversationId={conversationId}
-            lockedDocumentId={lockedDocumentId}
+            attachedDocuments={attachedDocuments}
             isRunning={isRunning}
             statusLabel={statusLabel}
-            onDocumentChange={handleDocumentChange}
+            onDocumentsChange={handleDocumentsChange}
             onAsk={handleAsk}
           />
         </div>

@@ -20,6 +20,7 @@ export type AskResponse = {
   conversation_id: string
   thread_id: string
   document_id: string
+  document_ids?: string[]
   question: string
   answer: string
   plan_steps: string[]
@@ -27,13 +28,22 @@ export type AskResponse = {
   query_result: Record<string, unknown> | null
   charts: ChartSpec[]
   steps: AgentStep[]
+  used_documents?: Array<Record<string, unknown>>
   error: string | null
 }
 
 export type AskRequest = {
   question: string
-  document_id: string
+  document_id?: string
+  document_ids?: string[]
   conversation_id?: string | null
+}
+
+export type ConversationDocument = {
+  id: string
+  filename: string
+  file_type?: string | null
+  columns_configured_at?: string | null
 }
 
 export type Conversation = {
@@ -43,6 +53,7 @@ export type Conversation = {
   thread_id: string
   created_at: string
   updated_at: string
+  documents?: ConversationDocument[]
 }
 
 export type ConversationMessage = {

@@ -1,4 +1,8 @@
-from app.models.conversation import Conversation, ConversationMessage
+from app.models.conversation import (
+    Conversation,
+    ConversationDocument,
+    ConversationMessage,
+)
 from app.models.document import Document, DocumentColumn
 from app.models.password_reset import PasswordResetToken
 from app.models.refresh_token import RefreshToken
@@ -11,5 +15,6 @@ __all__ = [
     "Document",
     "DocumentColumn",
     "Conversation",
+    "ConversationDocument",
     "ConversationMessage",
 ]

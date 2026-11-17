@@ -23,11 +23,13 @@ from app.schemas.analysis import (
     SuggestionsRequest,
     SuggestionsResponse,
 )
-from app.services import storage_service
-from app.services.document_service import (
-    _column_dicts_for_analysis,
-    build_analysis_profile,
+from app.services.conversation_docs import (
+    attach_and_set_active,
+    conversation_documents_public,
+    docs_to_frame_inputs,
+    load_csv_docs_for_user,
 )
+from app.services.document_service import build_analysis_profile
 
 
 def _title_from_question(question: str) -> str:
@@ -35,6 +37,18 @@ def _title_from_question(question: str) -> str:
     if len(cleaned) <= 80:
         return cleaned
     return f"{cleaned[:77]}..."
+
+
+def _conversation_public(row) -> ConversationPublic:
+    return ConversationPublic(
+        id=row.id,
+        document_id=row.document_id,
+        title=row.title,
+        thread_id=row.thread_id,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        documents=conversation_documents_public(row),
+    )
 
 
 async def suggest_questions(
@@ -85,22 +99,10 @@ async def ask(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Question is required"
         )
 
-    doc = await document_repo.get_for_user(
-        session, document_id=payload.document_id, user_id=user.id
+    docs = await load_csv_docs_for_user(
+        session, user=user, document_ids=payload.document_ids
     )
-    if not doc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-
-    if (doc.file_type or "").lower() != "csv":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="CSV Q&A currently supports CSV documents only",
-        )
-    if not doc.columns_configured_at:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Review and save columns for this CSV before asking questions.",
-        )
+    primary = docs[0]
 
     conversation = None
     if payload.conversation_id:
@@ -111,14 +113,6 @@ async def ask(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
             )
-        if (
-            conversation.document_id
-            and conversation.document_id != payload.document_id
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Conversation is bound to a different document",
-            )
 
     if conversation is None:
         conversation_id = uuid4()
@@ -126,12 +120,14 @@ async def ask(
             session,
             conversation_id=conversation_id,
             user_id=user.id,
-            document_id=doc.id,
+            document_id=primary.id,
             title=_title_from_question(question),
             thread_id=str(conversation_id),
         )
-        # Conversation must exist in DB before the user message FK insert.
         await session.commit()
+
+    await attach_and_set_active(session, conversation=conversation, docs=docs)
+    await session.commit()
 
     # Persist the question next so its created_at precedes the answer.
     await conversation_repo.add_message(
@@ -139,6 +135,10 @@ async def ask(
         conversation=conversation,
         role="user",
         content=question,
+        meta={
+            "document_ids": [str(d.id) for d in docs],
+            "filenames": [d.filename for d in docs],
+        },
     )
     await session.commit()
 
@@ -146,22 +146,16 @@ async def ask(
         session, conversation_id=conversation.id
     )
 
-    csv_bytes = storage_service.download_bytes(doc.storage_path)
     try:
         result = run_csv_qa(
             question=question,
-            document_id=doc.id,
-            filename=doc.filename,
-            profile=build_analysis_profile(doc),
-            csv_bytes=csv_bytes,
-            column_config=_column_dicts_for_analysis(doc),
+            frames=docs_to_frame_inputs(docs),
             asked_questions=asked_questions,
         )
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
         detail = str(exc) or exc.__class__.__name__
-        # Surface provider/model misconfig without dumping a raw ASGI 500.
         if "NOT_FOUND" in detail or "no longer available" in detail.lower():
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
@@ -177,6 +171,7 @@ async def ask(
 
     answer = (result.get("answer") or "").strip() or "No answer was produced."
     next_question = result.get("next_question")
+    used_documents = list(result.get("used_documents") or [])
     meta = {
         "plan_steps": result.get("plan_steps") or [],
         "explorer_code": result.get("explorer_code") or None,
@@ -184,8 +179,11 @@ async def ask(
         "charts": result.get("charts") or [],
         "steps": result.get("steps") or [],
         "error": result.get("error") or None,
-        "document_id": str(doc.id),
-        "filename": doc.filename,
+        "document_id": str(primary.id),
+        "document_ids": [str(d.id) for d in docs],
+        "filename": primary.filename,
+        "filenames": [d.filename for d in docs],
+        "used_documents": used_documents,
         "next_question": next_question,
     }
 
@@ -210,7 +208,8 @@ async def ask(
     return AskResponse(
         conversation_id=conversation.id,
         thread_id=conversation.thread_id,
-        document_id=doc.id,
+        document_id=primary.id,
+        document_ids=[d.id for d in docs],
         question=question,
         answer=answer,
         plan_steps=list(result.get("plan_steps") or []),
@@ -218,6 +217,7 @@ async def ask(
         query_result=result.get("query_result") or None,
         charts=list(result.get("charts") or []),
         steps=steps,
+        used_documents=used_documents,
         error=result.get("error") or None,
     )
 
@@ -226,7 +226,7 @@ async def list_conversations(
     session: AsyncSession, *, user: User
 ) -> list[ConversationPublic]:
     rows = await conversation_repo.list_for_user(session, user.id)
-    return [ConversationPublic.model_validate(row) for row in rows]
+    return [_conversation_public(row) for row in rows]
 
 
 async def get_conversation(
@@ -244,6 +244,7 @@ async def get_conversation(
         thread_id=conversation.thread_id,
         created_at=conversation.created_at,
         updated_at=conversation.updated_at,
+        documents=conversation_documents_public(conversation),
         messages=[
             ConversationMessagePublic.model_validate(message)
             for message in conversation.messages

@@ -89,16 +89,17 @@ export function useSaveColumns() {
   return useAppMutation<
     Document,
     Error,
-    { documentId: string; payload: SaveColumnsRequest }
+    { documentId: string; payload: SaveColumnsRequest; silent?: boolean }
   >(({ queryClient }) => ({
     mutationKey: [...documentKeys.all, "save-columns"],
     mutationFn: ({ documentId, payload }) => saveColumns(documentId, payload),
-    onSuccess: (document) => {
+    onSuccess: (document, variables) => {
       void queryClient.invalidateQueries({ queryKey: documentKeys.list() })
       void queryClient.invalidateQueries({
         queryKey: analysisKeys.suggestions(document.id),
       })
       queryClient.setQueryData(documentKeys.detail(document.id), document)
+      if (variables.silent) return
       const used = document.columns.filter((c) => !c.is_ignored).length
       const ignored = document.columns.filter((c) => c.is_ignored).length
       toast.success(

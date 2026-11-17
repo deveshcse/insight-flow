@@ -11,6 +11,15 @@ class AgentStep(TypedDict, total=False):
     detail: str
 
 
+class FrameMeta(TypedDict, total=False):
+    document_id: str
+    filename: str
+    alias: str
+    profile: dict[str, Any]
+    prep_profile: dict[str, Any]
+    schema_columns: list[dict[str, str]]
+
+
 class CsvQAState(TypedDict, total=False):
     question: str
     document_id: str
@@ -18,12 +27,15 @@ class CsvQAState(TypedDict, total=False):
     profile: dict[str, Any]
     prep_profile: dict[str, Any]
     schema_columns: list[dict[str, str]]
+    frames: list[FrameMeta]
     plan_steps: list[str]
     explorer_code: str
+    filters_used: list[str]
     query_result: dict[str, Any]
     answer: str
     charts: list[dict[str, Any]]
     next_question: dict[str, str] | None
     asked_questions: list[str]
+    used_documents: list[dict[str, Any]]
     error: str
     steps: list[AgentStep]

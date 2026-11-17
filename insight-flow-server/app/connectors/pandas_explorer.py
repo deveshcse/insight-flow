@@ -169,7 +169,13 @@ def chart_spec(
     return payload
 
 
-def execute_pandas_code(df: pd.DataFrame, code: str) -> dict[str, Any]:
+def execute_pandas_code(
+    df: pd.DataFrame | dict[str, pd.DataFrame],
+    code: str,
+    *,
+    primary_alias: str = "df",
+) -> dict[str, Any]:
+    """Run explorer code against one DataFrame or a named multi-frame map."""
     tree = validate_pandas_code(code)
     safe_builtins = {
         "True": True,
@@ -196,14 +202,34 @@ def execute_pandas_code(df: pd.DataFrame, code: str) -> dict[str, Any]:
         "isinstance": isinstance,
         "print": print,
     }
-    local_ns: dict[str, Any] = {
-        "df": df.copy(),
-        "pd": pd,
-        "np": np,
-        "re": re,
-        "chart_spec": chart_spec,
-        "result": None,
-    }
+
+    if isinstance(df, dict):
+        frames = {str(alias): frame.copy() for alias, frame in df.items()}
+        primary = frames.get(primary_alias) or next(iter(frames.values()), None)
+        if primary is None:
+            raise PandasExplorerError("No DataFrames provided for analysis")
+        local_ns: dict[str, Any] = {
+            "pd": pd,
+            "np": np,
+            "re": re,
+            "chart_spec": chart_spec,
+            "result": None,
+            **frames,
+        }
+        if "df" not in local_ns:
+            local_ns["df"] = primary.copy()
+        fallback_df = primary
+    else:
+        local_ns = {
+            "df": df.copy(),
+            "pd": pd,
+            "np": np,
+            "re": re,
+            "chart_spec": chart_spec,
+            "result": None,
+        }
+        fallback_df = df
+
     global_ns: dict[str, Any] = {"__builtins__": safe_builtins}
 
     stdout = io.StringIO()
@@ -222,9 +248,9 @@ def execute_pandas_code(df: pd.DataFrame, code: str) -> dict[str, Any]:
             value = printed
         else:
             value = {
-                "row_count": int(len(df)),
-                "column_count": int(df.shape[1]),
-                "columns": list(df.columns.astype(str)),
+                "row_count": int(len(fallback_df)),
+                "column_count": int(fallback_df.shape[1]),
+                "columns": list(fallback_df.columns.astype(str)),
             }
 
     preview = _to_preview(value)

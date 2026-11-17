@@ -86,6 +86,40 @@ function ColumnReviewPanel({
   const [profile, setProfile] = useState<DocumentProfile | null>(
     () => document.profile
   )
+  const [baseline, setBaseline] = useState(() =>
+    JSON.stringify(initialColumns(document))
+  )
+  const [lastSaved, setLastSaved] = useState<Document | null>(
+    isConfigured ? document : null
+  )
+
+  function persistColumns(
+    nextColumns: DocumentColumn[],
+    nextProfile: DocumentProfile | null,
+    { silent = false }: { silent?: boolean } = {}
+  ) {
+    const used = nextColumns.filter((c) => !c.is_ignored).length
+    if (!nextColumns.length || used === 0) return
+
+    save.mutate(
+      {
+        documentId: document.id,
+        payload: {
+          columns: nextColumns,
+          profile: nextProfile,
+        },
+        silent,
+      },
+      {
+        onSuccess: (saved) => {
+          setLastSaved(saved)
+          setBaseline(JSON.stringify(cloneColumns(saved.columns)))
+          setColumns(cloneColumns(saved.columns))
+          setProfile(saved.profile)
+        },
+      }
+    )
+  }
 
   useEffect(() => {
     if (isConfigured) return
@@ -94,8 +128,12 @@ function ColumnReviewPanel({
     prepare.mutate(document.id, {
       onSuccess: (result) => {
         if (cancelled) return
-        setColumns(cloneColumns(result.columns))
+        const nextColumns = cloneColumns(result.columns)
+        setColumns(nextColumns)
         setProfile(result.profile)
+        // Auto-save prepared defaults so the file is immediately usable;
+        // the sheet stays open for edits.
+        persistColumns(nextColumns, result.profile, { silent: true })
       },
     })
 
@@ -112,7 +150,13 @@ function ColumnReviewPanel({
   )
   const ignoredCount = columns.length - usedCount
   const isPreparing = prepare.isPending && columns.length === 0
-  const canSave = columns.length > 0 && usedCount > 0 && !save.isPending
+  const isDirty = JSON.stringify(columns) !== baseline
+  const canDone =
+    columns.length > 0 &&
+    usedCount > 0 &&
+    !save.isPending &&
+    !isPreparing &&
+    (Boolean(lastSaved) || isConfigured)
 
   function updateColumn(position: number, patch: Partial<DocumentColumn>) {
     setColumns((prev) =>
@@ -125,29 +169,43 @@ function ColumnReviewPanel({
   function handleReProfile() {
     prepare.mutate(document.id, {
       onSuccess: (result) => {
-        setColumns(cloneColumns(result.columns))
+        const nextColumns = cloneColumns(result.columns)
+        setColumns(nextColumns)
         setProfile(result.profile)
+        persistColumns(nextColumns, result.profile, { silent: true })
       },
     })
   }
 
-  function handleSave() {
-    if (!canSave) return
-    save.mutate(
-      {
-        documentId: document.id,
-        payload: {
-          columns,
-          profile,
+  function handleDone() {
+    if (!canDone && !isDirty) return
+    if (isDirty) {
+      save.mutate(
+        {
+          documentId: document.id,
+          payload: {
+            columns,
+            profile,
+          },
         },
-      },
-      {
-        onSuccess: (saved) => {
-          onSaved(saved)
-          onOpenChange(false)
-        },
-      }
-    )
+        {
+          onSuccess: (saved) => {
+            onSaved(saved)
+            onOpenChange(false)
+          },
+        }
+      )
+      return
+    }
+    const saved = lastSaved || document
+    onSaved(saved)
+    onOpenChange(false)
+  }
+
+  function handleCancel() {
+    // Auto-save may already have configured the document; keep that.
+    if (lastSaved) onSaved(lastSaved)
+    onOpenChange(false)
   }
 
   return (
@@ -159,8 +217,8 @@ function ColumnReviewPanel({
       <SheetHeader className="shrink-0 border-b pr-12">
         <SheetTitle>Review columns</SheetTitle>
         <SheetDescription className="wrap-break-words">
-          Confirm names and descriptions for {document.filename} before
-          analysis.
+          Column defaults for {document.filename} are saved automatically.
+          Edit anything you need, then Done.
         </SheetDescription>
       </SheetHeader>
 
@@ -320,24 +378,21 @@ function ColumnReviewPanel({
       <SheetFooter className="shrink-0 border-t sm:flex-row sm:justify-between">
         <p className="min-w-0 text-xs text-muted-foreground">
           Analysis uses only non-ignored columns and their descriptions.
+          {save.isPending ? " Saving…" : lastSaved ? " Saved." : null}
         </p>
         <div className="flex shrink-0 gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-          >
+          <Button type="button" variant="outline" onClick={handleCancel}>
             Cancel
           </Button>
           <Button
             type="button"
-            disabled={!canSave || isPreparing}
-            onClick={handleSave}
+            disabled={!canDone || isPreparing}
+            onClick={handleDone}
           >
             {save.isPending ? (
               <LoaderCircleIcon className="animate-spin" />
             ) : null}
-            Save & continue
+            Done
           </Button>
         </div>
       </SheetFooter>

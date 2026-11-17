@@ -22,7 +22,8 @@ import type {
 
 type RunArgs = {
   question: string
-  documentId: string
+  documentId?: string
+  documentIds: string[]
   conversationId?: string | null
 }
 
@@ -30,6 +31,7 @@ type RunResult = {
   conversationId: string
   created: boolean
   charts: ChartSpec[]
+  documentIds?: string[]
 }
 
 const STEP_TITLES: Record<string, string> = {
@@ -146,12 +148,13 @@ export function useAguiRun() {
   }, [])
 
   const seedConversationCache = useCallback(
-    (final: RunResult, documentId: string) => {
+    (final: RunResult, documentIds: string[]) => {
       const currentLive = liveMessagesRef.current
       const user = currentLive.find((m) => m.role === "user")
       const reply = [...currentLive].reverse().find((m) => m.role === "assistant")
       if (!user || !reply) return
 
+      const primaryId = documentIds[0] || ""
       const now = new Date().toISOString()
       const title =
         user.content.length > 80
@@ -172,20 +175,31 @@ export function useAguiRun() {
           if (!prev) {
             return {
               id: final.conversationId,
-              document_id: documentId,
+              document_id: primaryId,
               title,
               thread_id: final.conversationId,
               created_at: now,
               updated_at: now,
+              documents: documentIds.map((id) => ({
+                id,
+                filename: id,
+              })),
               messages: seededMessages,
             }
           }
           const existingIds = new Set(prev.messages.map((m) => m.id))
           const appended = seededMessages.filter((m) => !existingIds.has(m.id))
           // Also match by content if ids differ after persist.
-          if (!appended.length) return { ...prev, updated_at: now }
+          if (!appended.length) {
+            return {
+              ...prev,
+              document_id: primaryId || prev.document_id,
+              updated_at: now,
+            }
+          }
           return {
             ...prev,
+            document_id: primaryId || prev.document_id,
             updated_at: now,
             messages: [...prev.messages, ...appended],
           }
@@ -199,7 +213,7 @@ export function useAguiRun() {
           const idx = list.findIndex((c) => c.id === final.conversationId)
           const entry: Conversation = {
             id: final.conversationId,
-            document_id: documentId,
+            document_id: primaryId,
             title,
             thread_id: final.conversationId,
             created_at: now,
@@ -225,12 +239,21 @@ export function useAguiRun() {
     async ({
       question,
       documentId,
+      documentIds,
       conversationId,
     }: RunArgs): Promise<RunResult> => {
       // AG-UI uses HttpAgent (not apiClient), so refresh proactively before SSE.
       const token = await ensureAccessToken()
       if (!token) {
         throw new Error("Not authenticated")
+      }
+
+      const ids = [
+        ...documentIds,
+        ...(documentId && !documentIds.includes(documentId) ? [documentId] : []),
+      ]
+      if (!ids.length) {
+        throw new Error("Select at least one CSV document")
       }
 
       setIsRunning(true)
@@ -251,6 +274,7 @@ export function useAguiRun() {
         conversationId: conversationId || "",
         created: !conversationId,
         charts: [],
+        documentIds: ids,
       }
 
       const userMessage: ChatMessage = {
@@ -284,7 +308,8 @@ export function useAguiRun() {
           {
             runId,
             forwardedProps: {
-              document_id: documentId,
+              document_id: ids[0],
+              document_ids: ids,
               conversation_id: conversationId || null,
             },
           },
@@ -522,7 +547,7 @@ export function useAguiRun() {
           throw new Error("No conversation id returned from agent run")
         }
 
-        seedConversationCache(final, documentId)
+        seedConversationCache(final, ids)
         void queryClient.invalidateQueries({
           queryKey: analysisKeys.conversations(),
           refetchType: "active",

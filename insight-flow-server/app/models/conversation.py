@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -27,6 +27,8 @@ class Conversation(Base):
         nullable=False,
         index=True,
     )
+    # Denormalized last-active document (starters / UI default). Attachments live
+    # in conversation_documents — this is not a hard single-file lock.
     document_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("documents.id", ondelete="SET NULL"),
@@ -46,12 +48,44 @@ class Conversation(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="conversations")
-    document: Mapped[Document | None] = relationship()
+    document: Mapped[Document | None] = relationship(
+        foreign_keys=[document_id],
+    )
+    document_links: Mapped[list[ConversationDocument]] = relationship(
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="ConversationDocument.position",
+    )
     messages: Mapped[list[ConversationMessage]] = relationship(
         back_populates="conversation",
         cascade="all, delete-orphan",
         order_by="ConversationMessage.created_at",
     )
+
+
+class ConversationDocument(Base):
+    """Many CSVs attached to one conversation (attach order via position)."""
+
+    __tablename__ = "conversation_documents"
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    attached_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    conversation: Mapped[Conversation] = relationship(back_populates="document_links")
+    document: Mapped[Document] = relationship()
 
 
 class ConversationMessage(Base):

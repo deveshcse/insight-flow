@@ -1,14 +1,18 @@
 "use client"
 
 import { useEffect, useRef, useState, type FormEvent } from "react"
-import { ArrowRightIcon, Columns3Icon, LoaderCircleIcon, XIcon } from "lucide-react"
+import {
+  ArrowRightIcon,
+  Columns3Icon,
+  LoaderCircleIcon,
+  XIcon,
+} from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DocumentAttachmentPicker } from "@/features/documents/components/document-attachment-picker"
 import { DocumentColumnReviewSheet } from "@/features/documents/components/document-column-review-sheet"
-import { useDocument } from "@/features/documents/hooks/use-documents"
 import type { Document } from "@/features/documents/types"
 
 function insertMention(value: string, mention: string, caret: number | null) {
@@ -30,43 +34,46 @@ function mentionToken(filename: string) {
 
 type PromptComposerProps = {
   conversationId?: string | null
-  lockedDocumentId?: string | null
+  attachedDocuments?: Document[]
   isRunning?: boolean
   statusLabel?: string | null
-  onDocumentChange?: (document: Document | null) => void
-  onAsk: (payload: { question: string; document: Document }) => Promise<void> | void
+  onDocumentsChange?: (documents: Document[]) => void
+  onAsk: (payload: {
+    question: string
+    documents: Document[]
+  }) => Promise<void> | void
 }
 
 export function PromptComposer({
-  lockedDocumentId = null,
+  conversationId = null,
+  attachedDocuments: attachedDocumentsProp,
   isRunning = false,
   statusLabel = null,
-  onDocumentChange,
+  onDocumentsChange,
   onAsk,
 }: PromptComposerProps) {
   const [value, setValue] = useState("")
-  const [selectedDocument, setSelectedDocument] = useState<Document | null>(null)
+  const [attachedDocuments, setAttachedDocuments] = useState<Document[]>(
+    attachedDocumentsProp || []
+  )
   const [reviewOpen, setReviewOpen] = useState(false)
   const [reviewDocument, setReviewDocument] = useState<Document | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const { data: lockedDocument } = useDocument(lockedDocumentId)
 
+  // Keep composer chips in sync with the shell (conversation hydrate + local edits).
   useEffect(() => {
-    if (!lockedDocument) return
-    setSelectedDocument(lockedDocument)
-    onDocumentChange?.(lockedDocument)
-    if (
-      lockedDocument.file_type?.toLowerCase() === "csv" &&
-      !lockedDocument.columns_configured_at
-    ) {
-      setReviewDocument(lockedDocument)
-      setReviewOpen(true)
-    }
-  }, [lockedDocument, onDocumentChange])
+    setAttachedDocuments(attachedDocumentsProp || [])
+  }, [conversationId, attachedDocumentsProp])
 
-  function applySelectedDocument(document: Document, { mention = true } = {}) {
-    setSelectedDocument(document)
-    onDocumentChange?.(document)
+  function syncDocuments(next: Document[]) {
+    setAttachedDocuments(next)
+    onDocumentsChange?.(next)
+  }
+
+  function upsertDocument(document: Document, { mention = true } = {}) {
+    const without = attachedDocuments.filter((d) => d.id !== document.id)
+    const next = [...without, document]
+    syncDocuments(next)
     if (!mention) return
     const caret = inputRef.current?.selectionStart ?? value.length
     const { nextValue, nextCaret } = insertMention(
@@ -87,92 +94,110 @@ export function PromptComposer({
   }
 
   function handleSelectDocument(document: Document) {
-    if (lockedDocumentId && document.id !== lockedDocumentId) {
-      toast.error("This conversation is locked to its original CSV.")
+    if (document.file_type?.toLowerCase() !== "csv") {
+      toast.error("CSV Q&A currently supports CSV files only.")
       return
     }
-    if (document.file_type?.toLowerCase() !== "csv") {
-      applySelectedDocument(document)
+    if (attachedDocuments.some((d) => d.id === document.id)) {
+      toast.message("Already attached", {
+        description: document.filename,
+      })
       return
     }
     if (!document.columns_configured_at) {
-      setSelectedDocument(null)
-      onDocumentChange?.(null)
       openColumnReview(document)
       return
     }
-    applySelectedDocument(document)
+    upsertDocument(document)
   }
 
   function handleColumnsSaved(document: Document) {
-    applySelectedDocument(document)
+    upsertDocument(document)
     setReviewDocument(document)
   }
 
-  function clearDocument() {
-    setSelectedDocument(null)
-    onDocumentChange?.(null)
+  function removeDocument(documentId: string) {
+    syncDocuments(attachedDocuments.filter((d) => d.id !== documentId))
+  }
+
+  function clearDocuments() {
+    syncDocuments([])
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const question = value.trim()
     if (!question || isRunning) return
-    if (!selectedDocument) {
-      toast.error("Select a CSV document before asking.")
-      return
-    }
-    if (selectedDocument.file_type?.toLowerCase() !== "csv") {
-      toast.error("CSV Q&A currently supports CSV files only.")
-      return
-    }
-    if (!selectedDocument.columns_configured_at) {
-      toast.error("Review and save columns before asking.")
-      openColumnReview(selectedDocument)
+
+    const configured = attachedDocuments.filter(
+      (d) =>
+        d.file_type?.toLowerCase() === "csv" && Boolean(d.columns_configured_at)
+    )
+    if (!configured.length) {
+      toast.error("Attach at least one configured CSV before asking.")
+      const pending = attachedDocuments.find((d) => !d.columns_configured_at)
+      if (pending) openColumnReview(pending)
       return
     }
 
     setValue("")
-    await onAsk({ question, document: selectedDocument })
+    await onAsk({ question, documents: configured })
   }
 
   return (
     <>
       <form className="flex w-full flex-col gap-2" onSubmit={handleSubmit}>
-        {selectedDocument ? (
-          <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
-            <span>
-              Analyzing{" "}
-              <span className="font-medium text-foreground">
-                {selectedDocument.filename}
+        {attachedDocuments.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 px-1 text-xs text-muted-foreground">
+            <span className="shrink-0">Analyzing</span>
+            {attachedDocuments.map((document) => (
+              <span
+                key={document.id}
+                className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-foreground"
+              >
+                <span className="truncate font-medium">{document.filename}</span>
+                {document.file_type?.toLowerCase() === "csv" ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-5 px-1"
+                    onClick={() => openColumnReview(document)}
+                    aria-label={`Edit columns for ${document.filename}`}
+                  >
+                    <Columns3Icon className="size-3.5" />
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-5"
+                  aria-label={`Remove ${document.filename}`}
+                  onClick={() => removeDocument(document.id)}
+                >
+                  <XIcon className="size-3.5" />
+                </Button>
               </span>
-            </span>
-            {selectedDocument.file_type?.toLowerCase() === "csv" ? (
+            ))}
+            {attachedDocuments.length > 1 ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 className="h-6 px-2"
-                onClick={() => openColumnReview(selectedDocument)}
+                onClick={clearDocuments}
               >
-                <Columns3Icon />
-                Edit columns
-              </Button>
-            ) : null}
-            {!lockedDocumentId ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Clear selected document"
-                onClick={clearDocument}
-              >
-                <XIcon />
+                Clear all
               </Button>
             ) : null}
             {isRunning && statusLabel ? (
               <span className="ms-auto truncate shimmer">{statusLabel}</span>
             ) : null}
+          </div>
+        ) : isRunning && statusLabel ? (
+          <div className="px-1 text-xs text-muted-foreground">
+            <span className="shimmer">{statusLabel}</span>
           </div>
         ) : null}
         <div className="flex w-full items-center gap-2 rounded-xl border border-input bg-background p-2 shadow-xs">

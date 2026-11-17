@@ -2,11 +2,12 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.conversation import Conversation, ConversationMessage
+from app.models.conversation import Conversation, ConversationDocument, ConversationMessage
+from app.models.document import Document
 
 
 async def create_conversation(
@@ -27,6 +28,12 @@ async def create_conversation(
     )
     session.add(conversation)
     await session.flush()
+    if document_id is not None:
+        await attach_document(
+            session,
+            conversation=conversation,
+            document_id=document_id,
+        )
     return conversation
 
 
@@ -35,7 +42,12 @@ async def get_for_user(
 ) -> Conversation | None:
     result = await session.execute(
         select(Conversation)
-        .options(selectinload(Conversation.messages))
+        .options(
+            selectinload(Conversation.messages),
+            selectinload(Conversation.document_links).selectinload(
+                ConversationDocument.document
+            ).selectinload(Document.columns),
+        )
         .where(
             Conversation.id == conversation_id,
             Conversation.user_id == user_id,
@@ -47,10 +59,85 @@ async def get_for_user(
 async def list_for_user(session: AsyncSession, user_id: UUID) -> list[Conversation]:
     result = await session.execute(
         select(Conversation)
+        .options(
+            selectinload(Conversation.document_links).selectinload(
+                ConversationDocument.document
+            ).selectinload(Document.columns),
+        )
         .where(Conversation.user_id == user_id)
         .order_by(Conversation.updated_at.desc())
     )
     return list(result.scalars().all())
+
+
+async def list_attached_documents(
+    session: AsyncSession, *, conversation_id: UUID
+) -> list[Document]:
+    result = await session.execute(
+        select(Document)
+        .join(
+            ConversationDocument,
+            ConversationDocument.document_id == Document.id,
+        )
+        .options(selectinload(Document.columns))
+        .where(ConversationDocument.conversation_id == conversation_id)
+        .order_by(ConversationDocument.position.asc(), ConversationDocument.attached_at.asc())
+    )
+    return list(result.scalars().all())
+
+
+async def attach_document(
+    session: AsyncSession,
+    *,
+    conversation: Conversation,
+    document_id: UUID,
+) -> ConversationDocument:
+    """Idempotently attach a document; returns existing link if already attached."""
+    existing = await session.get(
+        ConversationDocument,
+        (conversation.id, document_id),
+    )
+    if existing:
+        return existing
+
+    result = await session.execute(
+        select(func.coalesce(func.max(ConversationDocument.position), -1)).where(
+            ConversationDocument.conversation_id == conversation.id
+        )
+    )
+    next_position = int(result.scalar_one()) + 1
+    link = ConversationDocument(
+        conversation_id=conversation.id,
+        document_id=document_id,
+        position=next_position,
+    )
+    session.add(link)
+    await session.flush()
+    return link
+
+
+async def ensure_documents_attached(
+    session: AsyncSession,
+    *,
+    conversation: Conversation,
+    document_ids: list[UUID],
+) -> None:
+    for document_id in document_ids:
+        await attach_document(
+            session, conversation=conversation, document_id=document_id
+        )
+
+
+async def set_last_active_document(
+    session: AsyncSession,
+    *,
+    conversation: Conversation,
+    document_id: UUID,
+) -> None:
+    conversation.document_id = document_id
+    conversation.updated_at = datetime.now(UTC)
+    session.add(conversation)
+    await session.flush()
 
 
 async def add_message(
