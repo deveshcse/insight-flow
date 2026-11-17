@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect } from "react"
+import { useCallback, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
@@ -13,17 +13,22 @@ export function useChatAsk(conversationId: string | null) {
   const router = useRouter()
   const agui = useAguiRun()
   const { run, resolveApproval, resetLive, error, pendingApproval } = agui
+  const pendingApprovalRef = useRef(pendingApproval)
+  pendingApprovalRef.current = pendingApproval
 
+  // Reset live timeline only when switching conversations — not when HITL
+  // approval is cleared at the start of resume (that used to wipe in-flight UI
+  // and interacted badly with Strict Mode / HMR dep-array size changes).
   useEffect(() => {
+    const pending = pendingApprovalRef.current
     if (
-      pendingApproval &&
-      (!conversationId ||
-        pendingApproval.conversationId === conversationId)
+      pending &&
+      (!conversationId || pending.conversationId === conversationId)
     ) {
       return
     }
     resetLive()
-  }, [conversationId, pendingApproval, resetLive])
+  }, [conversationId, resetLive])
 
   useEffect(() => {
     if (error) toast.error(error)

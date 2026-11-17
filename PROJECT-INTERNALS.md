@@ -684,6 +684,10 @@ sequenceDiagram
 
 **Timeline order in `AgentTrace` (analysis path):** `data_prep` (STEP 0 load/quality, with live `step_progress`) → discovery → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer.
 
+**STEP pairing (`agui_service._StepTracker`):** `@ag-ui/client` `verifyEvents` rejects `STEP_FINISHED` for a step that was never started (and a second `STEP_STARTED` while still open). The server tracks open steps, auto-opens before finish when needed, re-opens `csv_explorer` on critic revision loops (`route_after_critic` → `csv_explorer` instead of blindly advancing `PIPELINE_STEPS`), and starts `synthesizer` immediately before the external token stream if critic did not already open it. Open steps are closed on interrupt / cancel / error before `RunFinished` / `RunError`.
+
+**Client reset:** `useChatAsk` resets the live timeline only when `conversationId` changes (HITL pending kept via ref). Clearing `pendingApproval` at resume start must not wipe in-flight steps.
+
 **Suggestion-only path:** `classify_question_intent` (`agents/intent.py`) detects asks like “suggest questions” / “what should I ask” and skips STEP 0 + planner/explorer/critic. Uses saved column profiles → short discovery + synthesizer answer listing starter questions.
 
 **Stop agents:** Composer shows a Stop control while a run is live (`useAguiRun.abort` → `HttpAgent.abortRun`). Server watches `request.is_disconnected` and a `cancel_event` to halt `stream_csv_qa` between prep/nodes and persist a short “Stopped” assistant note.

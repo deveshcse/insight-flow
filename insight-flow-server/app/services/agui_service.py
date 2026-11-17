@@ -40,6 +40,7 @@ from app.agents.nodes import (
     _follow_up,
     iter_synthesizer_answer,
     resolve_charts,
+    route_after_critic,
     sanitize_answer_text,
 )
 from app.agents.suggestions import suggest_starter_questions
@@ -65,6 +66,93 @@ PIPELINE_STEPS = (
     "critic",
     "synthesizer",
 )
+
+STEP_PROGRESS_DETAIL = {
+    "discovery": "Reading STEP 0 profiles into schema…",
+    "planner": "Calling the planner model…",
+    "approval_gate": "Estimating scope for approval…",
+    "csv_explorer": "Generating and running pandas…",
+    "critic": "Verifying result vs question…",
+    "synthesizer": "Writing the answer…",
+}
+
+
+class _StepTracker:
+    """Keep AG-UI STEP_STARTED / STEP_FINISHED paired for the JS client verifier.
+
+    @ag-ui/client rejects STEP_FINISHED for a step that was never started, and
+    rejects a second STEP_STARTED while the same step is still open. Critic
+    revisions re-enter csv_explorer, so we must re-open that step explicitly.
+    """
+
+    def __init__(self, encode):
+        self._encode = encode
+        self.open: set[str] = set()
+
+    def start(self, name: str, *, detail: str | None = None) -> list[str]:
+        out: list[str] = []
+        if name in self.open:
+            if detail:
+                out.append(
+                    self._encode(
+                        CustomEvent(
+                            name="step_progress",
+                            value={"step": name, "detail": detail},
+                        )
+                    )
+                )
+            return out
+        self.open.add(name)
+        out.append(self._encode(StepStartedEvent(step_name=name)))
+        if detail:
+            out.append(
+                self._encode(
+                    CustomEvent(
+                        name="step_progress",
+                        value={"step": name, "detail": detail},
+                    )
+                )
+            )
+        return out
+
+    def finish(
+        self, name: str, *, metadata: dict[str, Any] | None = None
+    ) -> list[str]:
+        out: list[str] = []
+        if name not in self.open:
+            # Defensive: open then close so the client verifier never trips.
+            out.extend(self.start(name))
+        self.open.discard(name)
+        out.append(
+            self._encode(
+                StepFinishedEvent(step_name=name, metadata=metadata or None)
+            )
+        )
+        return out
+
+    def close_all(self, *, detail: str = "Closed") -> list[str]:
+        out: list[str] = []
+        for name in list(self.open):
+            out.extend(self.finish(name, metadata={"detail": detail}))
+        return out
+
+
+def _next_pipeline_step(node_name: str, node_state: dict[str, Any]) -> str | None:
+    """Which STEP_STARTED to emit after a graph node finishes."""
+    if node_name == "critic":
+        decision = route_after_critic(node_state)  # type: ignore[arg-type]
+        if decision == "csv_explorer":
+            return "csv_explorer"
+        if decision == "end":
+            return None
+        return "synthesizer"
+    try:
+        idx = PIPELINE_STEPS.index(node_name)
+    except ValueError:
+        return None
+    if 0 <= idx < len(PIPELINE_STEPS) - 1:
+        return PIPELINE_STEPS[idx + 1]
+    return None
 
 
 def _format_suggestions_answer(
@@ -200,6 +288,8 @@ async def stream_agui_run(
     def encode(event: Any) -> str:
         return encoder.encode(event)
 
+    steps = _StepTracker(encode)
+
     async def _client_gone() -> bool:
         if request is None:
             return False
@@ -253,7 +343,11 @@ async def stream_agui_run(
                     input=input_data,
                 )
             )
-            yield encode(StepStartedEvent(step_name="approval_gate"))
+            for chunk in steps.start(
+                "approval_gate",
+                detail="Resuming after approval…",
+            ):
+                yield chunk
         else:
             question = _latest_user_text(input_data.messages)
             if not question:
@@ -318,19 +412,14 @@ async def stream_agui_run(
 
             # Suggestion-only asks: skip STEP 0 + planner/explorer/critic.
             if classify_question_intent(question) == "suggest_questions":
-                yield encode(StepStartedEvent(step_name="discovery"))
-                yield encode(
-                    CustomEvent(
-                        name="step_progress",
-                        value={
-                            "step": "discovery",
-                            "detail": (
-                                "Suggestion request detected — using saved "
-                                "column profiles (no full prep / pandas run)"
-                            ),
-                        },
-                    )
-                )
+                for chunk in steps.start(
+                    "discovery",
+                    detail=(
+                        "Suggestion request detected — using saved "
+                        "column profiles (no full prep / pandas run)"
+                    ),
+                ):
+                    yield chunk
                 suggestions: list[dict[str, str]] = []
                 for doc in docs:
                     try:
@@ -353,18 +442,21 @@ async def stream_agui_run(
                     unique.append(item)
                     if len(unique) >= 5:
                         break
-                yield encode(
-                    StepFinishedEvent(
-                        step_name="discovery",
-                        metadata={
-                            "detail": (
-                                f"Profile ready · {len(docs)} file(s) · "
-                                "skipped heavy STEP 0"
-                            )
-                        },
-                    )
-                )
-                yield encode(StepStartedEvent(step_name="synthesizer"))
+                for chunk in steps.finish(
+                    "discovery",
+                    metadata={
+                        "detail": (
+                            f"Profile ready · {len(docs)} file(s) · "
+                            "skipped heavy STEP 0"
+                        )
+                    },
+                ):
+                    yield chunk
+                for chunk in steps.start(
+                    "synthesizer",
+                    detail=STEP_PROGRESS_DETAIL["synthesizer"],
+                ):
+                    yield chunk
                 answer = _format_suggestions_answer(
                     filenames=[d.filename for d in docs],
                     suggestions=unique,
@@ -384,7 +476,7 @@ async def stream_agui_run(
                             value={"suggestions": unique},
                         )
                     )
-                steps = [
+                step_meta = [
                     {
                         "agent": "discovery",
                         "status": "completed",
@@ -396,12 +488,11 @@ async def stream_agui_run(
                         "detail": f"{len(unique)} suggestion(s)",
                     },
                 ]
-                yield encode(
-                    StepFinishedEvent(
-                        step_name="synthesizer",
-                        metadata={"detail": f"{len(unique)} suggestion(s)"},
-                    )
-                )
+                for chunk in steps.finish(
+                    "synthesizer",
+                    metadata={"detail": f"{len(unique)} suggestion(s)"},
+                ):
+                    yield chunk
                 await conversation_repo.add_message(
                     session,
                     conversation=conversation,
@@ -410,7 +501,7 @@ async def stream_agui_run(
                     meta={
                         "intent": "suggest_questions",
                         "suggestions": unique,
-                        "steps": steps,
+                        "steps": step_meta,
                         "document_ids": [str(d.id) for d in docs],
                         "filenames": [d.filename for d in docs],
                         "lightweight": True,
@@ -429,25 +520,21 @@ async def stream_agui_run(
                             "created": created_new,
                             "intent": "suggest_questions",
                             "suggestions": unique,
-                            "steps": steps,
+                            "steps": step_meta,
                         },
                         outcome=RunFinishedSuccessOutcome(),
                     )
                 )
                 return
 
-            yield encode(StepStartedEvent(step_name="data_prep"))
-            yield encode(
-                CustomEvent(
-                    name="step_progress",
-                    value={
-                        "step": "data_prep",
-                        "detail": "Loading CSVs · STEP 0 prep + data quality…",
-                    },
-                )
-            )
+            for chunk in steps.start(
+                "data_prep",
+                detail="Loading CSVs · STEP 0 prep + data quality…",
+            ):
+                yield chunk
 
         final_state: dict[str, Any] = {}
+        merged_ui_state: dict[str, Any] = {}
         interrupt_payload: dict[str, Any] | None = None
 
         queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
@@ -472,15 +559,6 @@ async def stream_agui_run(
                         "run_id": run_id,
                         "document_ids": [str(d.id) for d in docs],
                         "path": "agui",
-                    },
-                    langsmith_extra={
-                        "metadata": {
-                            "conversation_id": str(conversation.id),
-                            "run_id": run_id,
-                            "thread_id": thread_id,
-                            "document_ids": [str(d.id) for d in docs],
-                        },
-                        "tags": ["agui", "csv_qa"],
                     },
                 ):
                     if cancel_event.is_set():
@@ -531,6 +609,8 @@ async def stream_agui_run(
                     },
                 )
                 await session.commit()
+                for chunk in steps.close_all(detail="Stopped by user"):
+                    yield chunk
                 yield encode(
                     RunFinishedEvent(
                         thread_id=thread_id,
@@ -557,37 +637,33 @@ async def stream_agui_run(
             if node_name == "__prep__":
                 detail = str(node_state.get("detail") or "Preparing data…")
                 status_value = str(node_state.get("status") or "running")
+                prep_step = "data_prep" if not is_resume else "approval_gate"
                 yield encode(
                     CustomEvent(
                         name="step_progress",
-                        value={
-                            "step": "data_prep" if not is_resume else "approval_gate",
-                            "detail": detail,
-                        },
+                        value={"step": prep_step, "detail": detail},
                     )
                 )
                 if status_value == "completed" and not is_resume:
-                    yield encode(
-                        StepFinishedEvent(
-                            step_name="data_prep",
-                            metadata={"detail": detail},
-                        )
-                    )
-                    yield encode(StepStartedEvent(step_name="discovery"))
-                    yield encode(
-                        CustomEvent(
-                            name="step_progress",
-                            value={
-                                "step": "discovery",
-                                "detail": (
-                                    "Publishing schema from STEP 0 profiles…"
-                                ),
-                            },
-                        )
-                    )
+                    for chunk in steps.finish(
+                        "data_prep", metadata={"detail": detail}
+                    ):
+                        yield chunk
+                    for chunk in steps.start(
+                        "discovery",
+                        detail="Publishing schema from STEP 0 profiles…",
+                    ):
+                        yield chunk
                 continue
 
             if node_name == "csv_explorer":
+                # Re-open on critic revision loops (step was finished earlier).
+                if "csv_explorer" not in steps.open:
+                    for chunk in steps.start(
+                        "csv_explorer",
+                        detail=STEP_PROGRESS_DETAIL["csv_explorer"],
+                    ):
+                        yield chunk
                 tool_id = str(uuid4())
                 code = node_state.get("explorer_code") or ""
                 yield encode(
@@ -616,11 +692,12 @@ async def stream_agui_run(
                     )
                 )
 
+            merged_ui_state = {**merged_ui_state, **node_state}
             step_detail = None
             step_status = None
-            steps = node_state.get("steps") or []
-            if steps:
-                latest = steps[-1] if isinstance(steps[-1], dict) else {}
+            node_steps = node_state.get("steps") or []
+            if node_steps:
+                latest = node_steps[-1] if isinstance(node_steps[-1], dict) else {}
                 step_detail = latest.get("detail")
                 step_status = latest.get("status")
             meta: dict[str, Any] = {}
@@ -628,38 +705,16 @@ async def stream_agui_run(
                 meta["detail"] = step_detail
             if step_status:
                 meta["status"] = step_status
-            yield encode(
-                StepFinishedEvent(
-                    step_name=node_name,
-                    metadata=meta or None,
-                )
-            )
+            for chunk in steps.finish(node_name, metadata=meta or None):
+                yield chunk
 
-            try:
-                idx = PIPELINE_STEPS.index(node_name)
-            except ValueError:
-                idx = -1
-            # Advance the live timeline to the next graph stage (skip data_prep;
-            # that step is finished from __prep__ before discovery starts).
-            if 0 <= idx < len(PIPELINE_STEPS) - 1:
-                nxt = PIPELINE_STEPS[idx + 1]
-                yield encode(StepStartedEvent(step_name=nxt))
-                yield encode(
-                    CustomEvent(
-                        name="step_progress",
-                        value={
-                            "step": nxt,
-                            "detail": {
-                                "discovery": "Reading STEP 0 profiles into schema…",
-                                "planner": "Calling the planner model…",
-                                "approval_gate": "Estimating scope for approval…",
-                                "csv_explorer": "Generating and running pandas…",
-                                "critic": "Verifying result vs question…",
-                                "synthesizer": "Writing the answer…",
-                            }.get(nxt, f"Running {nxt}…"),
-                        },
-                    )
-                )
+            nxt = _next_pipeline_step(node_name, merged_ui_state)
+            if nxt:
+                for chunk in steps.start(
+                    nxt,
+                    detail=STEP_PROGRESS_DETAIL.get(nxt, f"Running {nxt}…"),
+                ):
+                    yield chunk
 
         await producer
 
@@ -705,15 +760,16 @@ async def stream_agui_run(
                     },
                 )
             )
-            yield encode(
-                StepFinishedEvent(
-                    step_name="approval_gate",
-                    metadata={
-                        "detail": "Waiting for approval",
-                        "status": "pending",
-                    },
-                )
-            )
+            for chunk in steps.finish(
+                "approval_gate",
+                metadata={
+                    "detail": "Waiting for approval",
+                    "status": "pending",
+                },
+            ):
+                yield chunk
+            for chunk in steps.close_all(detail="Paused for approval"):
+                yield chunk
             yield encode(
                 RunFinishedEvent(
                     thread_id=thread_id,
@@ -757,6 +813,8 @@ async def stream_agui_run(
                 },
             )
             await session.commit()
+            for chunk in steps.close_all(detail="Cancelled"):
+                yield chunk
             yield encode(
                 RunFinishedEvent(
                     thread_id=thread_id,
@@ -775,6 +833,11 @@ async def stream_agui_run(
             return
 
         # Stream synthesizer prose tokens live; charts stay one-shot after text.
+        for chunk in steps.start(
+            "synthesizer",
+            detail=STEP_PROGRESS_DETAIL["synthesizer"],
+        ):
+            yield chunk
         message_id = str(uuid4())
         yield encode(
             TextMessageStartEvent(message_id=message_id, role="assistant")
@@ -879,18 +942,19 @@ async def stream_agui_run(
             )
 
         yield encode(TextMessageEndEvent(message_id=message_id))
-        yield encode(
-            StepFinishedEvent(
-                step_name="synthesizer",
-                metadata={
-                    "detail": (
-                        f"Final answer ready · {len(charts)} chart(s)"
-                        if charts
-                        else "Final answer ready"
-                    )
-                },
-            )
-        )
+        for chunk in steps.finish(
+            "synthesizer",
+            metadata={
+                "detail": (
+                    f"Final answer ready · {len(charts)} chart(s)"
+                    if charts
+                    else "Final answer ready"
+                )
+            },
+        ):
+            yield chunk
+        for chunk in steps.close_all(detail="Run complete"):
+            yield chunk
 
         used_documents = list(final_state.get("used_documents") or [])
         meta = {
@@ -944,6 +1008,8 @@ async def stream_agui_run(
         )
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        for chunk in steps.close_all(detail=detail):
+            yield chunk
         yield encode(RunErrorEvent(message=detail, code=str(exc.status_code)))
     except Exception as exc:  # noqa: BLE001
         detail = str(exc) or exc.__class__.__name__
@@ -952,4 +1018,6 @@ async def stream_agui_run(
                 "LLM model unavailable. Set DEFAULT_LLM_MODEL to a current "
                 "Gemini model (e.g. gemini-3.1-flash-lite) and restart the API."
             )
+        for chunk in steps.close_all(detail=detail):
+            yield chunk
         yield encode(RunErrorEvent(message=detail, code="analysis_failed"))
