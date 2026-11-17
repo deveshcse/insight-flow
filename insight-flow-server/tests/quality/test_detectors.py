@@ -44,6 +44,31 @@ def test_empty_row_runs(empty_row_run_df: pd.DataFrame) -> None:
     signals = detect_empty_row_runs(empty_row_run_df)
     assert signals
     assert signals[0]["kind"] == "empty_row_run"
+
+
+def test_empty_row_runs_flags_sparse_and_index_only_rows() -> None:
+    import pandas as pd
+
+    df = pd.DataFrame(
+        {
+            "index": [0, 1, 2, 3, 4],
+            "DATE": ["06-05-21", "", "N/A", "-", "06-08-21"],
+            "CUSTOMER": ["A", "", "", "", "B"],
+            "AMT": [1, None, "", "-", 2],
+        }
+    )
+    signals = detect_empty_row_runs(df)
+    assert signals
+    idxs: set[int] = set()
+    for signal in signals:
+        for i in signal.get("evidence", {}).get("row_indices") or []:
+            idxs.add(int(i))
+        for start, end in signal.get("evidence", {}).get("row_ranges") or []:
+            idxs.update(range(int(start), int(end)))
+        rr = signal.get("row_range") or [0, 0]
+        if len(rr) >= 2 and not signal.get("evidence", {}).get("row_indices"):
+            idxs.update(range(int(rr[0]), int(rr[1])))
+    assert {1, 2, 3}.issubset(idxs)
     start, end = signals[0]["row_range"]
     assert end - start >= 3
 

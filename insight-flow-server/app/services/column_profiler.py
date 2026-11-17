@@ -22,6 +22,8 @@ from app.llm.provider import get_chat_model
 
 SAMPLE_ROWS = 50
 SAMPLE_VALUES_PER_COLUMN = 8
+# Auto-ignore columns where this fraction of cells are empty / N/A / "-".
+MOSTLY_EMPTY_COLUMN_FRAC = 0.7
 
 COLUMN_DESCRIBE_SYSTEM = """You profile CSV columns for a data analyst.
 Given column stats and sample rows, write a short plain-language description
@@ -84,12 +86,27 @@ def scan_csv_columns(df: pd.DataFrame) -> tuple[list[dict[str, Any]], dict[str, 
 
         is_ignored = False
         ignore_reason: str | None = None
+        raw_series = work[c]
+        empty_mask = raw_series.isna()
+        if not empty_mask.all():
+            as_str = raw_series.astype("string").fillna("")
+            empty_mask = empty_mask | as_str.str.strip().eq("")
+            empty_mask = empty_mask | as_str.str.fullmatch(
+                r"(?i)n/?a|null|none|nil|-|—|\.+"
+            ).fillna(False)
+        empty_frac = float(empty_mask.mean()) if len(raw_series) else 1.0
+
         if original.startswith("Unnamed") or re.match(r"^Unnamed:\s*\d+$", original):
             is_ignored = True
             ignore_reason = "Unnamed header — likely an empty or index column"
-        elif int(work[c].isna().all()):
+        elif empty_frac >= 1.0 or int(raw_series.isna().all()):
             is_ignored = True
             ignore_reason = "Column is entirely empty"
+        elif empty_frac >= MOSTLY_EMPTY_COLUMN_FRAC:
+            is_ignored = True
+            ignore_reason = (
+                f"Column is mostly empty ({empty_frac:.0%} blank/N/A/- cells)"
+            )
 
         if not is_ignored and not pd.api.types.is_numeric_dtype(series):
             hits = [

@@ -137,12 +137,19 @@ def heuristic_diagnose(signals: list[QualitySignal]) -> list[QualityIssue]:
             confidence = max(confidence, 0.9)
         elif kind == "empty_row_run":
             issue_kind = "stray_block"
-            fix = {"op": "drop_rows", "params": {"row_range": row_range}}
+            ranges = list(evidence.get("row_ranges") or [])
+            idxs = list(evidence.get("row_indices") or [])
+            if ranges:
+                fix = {"op": "drop_rows", "params": {"row_ranges": ranges}}
+            elif idxs:
+                fix = {"op": "drop_rows", "params": {"row_indices": idxs}}
+            else:
+                fix = {"op": "drop_rows", "params": {"row_range": row_range}}
             risk = "safe"
             confidence = max(confidence, 0.9)
             evidence = {
                 **evidence,
-                "reason": "mostly empty row run",
+                "reason": "blank or mostly-empty / sparse rows",
             }
         elif kind == "empty_column_run" and (row_range[1] - row_range[0]) >= 3:
             issue_kind = "stray_block"

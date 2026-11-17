@@ -27,7 +27,10 @@ _DATEISH = re.compile(
 _SENTINELS = {-1, 9999, 99999, -999, -9999}
 _NULLISH = re.compile(r"^\s*(n/?a|null|none|nil|-|—|\.+)?\s*$", re.I)
 _DEFAULT_BLOCK = 25
-_MIN_EMPTY_RUN = 3
+# Single blank/sparse rows should be ignored, not only long runs.
+_MIN_EMPTY_RUN = 1
+# Row is emptyish when this fraction of (non-index) cells are blank/N/A/-.
+_EMPTY_ROW_FRAC = 0.7
 _MIN_DUP_OVERLAP = 0.7
 # Column must be this dominant before we trust its "definition".
 _TYPE_DEFINITION_RATE = 0.7
@@ -96,17 +99,17 @@ def detect_repeated_header_rows(df: pd.DataFrame) -> list[QualitySignal]:
 
 
 def detect_empty_row_runs(df: pd.DataFrame) -> list[QualitySignal]:
+    """Flag fully blank, index-only, and mostly-empty/sparse rows for ignore."""
+    if df is None or df.empty:
+        return []
+    work = df.reset_index(drop=True)
+    columns = [str(c) for c in work.columns.tolist()]
     flags: list[bool] = []
-    for pos in range(len(df)):
-        row = df.iloc[pos]
-        empty = True
-        for value in row.tolist():
-            if pd.isna(value):
-                continue
-            if str(value).strip() != "":
-                empty = False
-                break
-        flags.append(empty)
+    for pos in range(len(work)):
+        flags.append(_row_is_emptyish(work.iloc[pos].tolist(), columns))
+    idxs = [i for i, flag in enumerate(flags) if flag]
+    if not idxs:
+        return []
     runs = _runs_from_mask(np.asarray(flags, dtype=bool))
     signals: list[QualitySignal] = []
     for start, end in runs:
@@ -118,9 +121,31 @@ def detect_empty_row_runs(df: pd.DataFrame) -> list[QualitySignal]:
                 "kind": "empty_row_run",
                 "columns": [],
                 "row_range": [start, end],
-                "evidence": {"length": length},
-                "samples": [],
-                "score": min(1.0, 0.4 + 0.05 * length),
+                "evidence": {
+                    "length": length,
+                    "row_indices": list(range(start, end))[:5000],
+                    "reason": "blank_or_sparse_row",
+                },
+                "samples": _sample_rows(work, start, min(start + 3, end)),
+                "score": min(1.0, 0.55 + 0.05 * length),
+            }
+        )
+    # Also emit a summary signal when many sparse rows exist (UI / findings).
+    if len(idxs) >= 3:
+        signals.append(
+            {
+                "kind": "empty_row_run",
+                "columns": [],
+                "row_range": [idxs[0], idxs[-1] + 1],
+                "evidence": {
+                    "length": len(idxs),
+                    "row_indices": idxs[:5000],
+                    "row_ranges": _compress_indices(idxs)[:500],
+                    "reason": "blank_or_sparse_rows",
+                    "truncated": len(idxs) > 5000,
+                },
+                "samples": _sample_rows(work, idxs[0], min(idxs[0] + 3, len(work))),
+                "score": min(1.0, 0.5 + len(idxs) / max(len(work), 1)),
             }
         )
     return signals
@@ -821,6 +846,28 @@ def _is_nullish(value: Any) -> bool:
         pass
     text = str(value).strip()
     return (not text) or bool(_NULLISH.match(text))
+
+
+def _row_is_emptyish(values: list[Any], columns: list[str]) -> bool:
+    """True for blank rows, index-only rows, or mostly empty/sparse rows."""
+    if not values:
+        return True
+    empty_flags = [_is_nullish(v) for v in values]
+    if all(empty_flags):
+        return True
+    # Common CSV artifact: positional index filled, everything else blank.
+    if len(values) >= 2 and all(empty_flags[1:]):
+        first = str(columns[0]).strip().lower() if columns else ""
+        if first in {"index", "idx", "id", "row", "unnamed: 0"} or first.startswith(
+            "unnamed"
+        ):
+            return True
+        # Numeric-looking first cell alone also counts as index-only blank.
+        if _value_bucket(values[0]) == "numeric" and all(empty_flags[1:]):
+            return True
+    empty_n = sum(1 for flag in empty_flags if flag)
+    need = max(3, int(np.ceil(_EMPTY_ROW_FRAC * len(values))))
+    return empty_n >= need
 
 
 def _type_bucket(series: pd.Series) -> str:
