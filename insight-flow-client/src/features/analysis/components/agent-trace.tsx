@@ -1,5 +1,6 @@
 "use client"
 
+import { Fragment } from "react"
 import {
   CheckIcon,
   CircleIcon,
@@ -68,6 +69,49 @@ function StepGlyph({ status }: { status: LiveStep["status"] }) {
   return <CircleIcon />
 }
 
+function ToolRows({ tools }: { tools: LiveToolCall[] }) {
+  return tools.map((tool) => (
+    <TraceCollapsible key={tool.id} defaultOpen={tool.status === "running"}>
+      <TraceCollapsibleTrigger>
+        <TraceLine
+          status={
+            tool.status === "running"
+              ? "running"
+              : tool.status === "failed"
+                ? "error"
+                : undefined
+          }
+        >
+          <TraceIcon>
+            {tool.status === "running" ? (
+              <LoaderCircleIcon className="animate-spin" />
+            ) : (
+              <TerminalIcon />
+            )}
+          </TraceIcon>
+          <TraceTitle>{tool.name}</TraceTitle>
+          <TraceDescription className="capitalize">
+            {tool.status}
+          </TraceDescription>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      {tool.args ? (
+        <TraceCollapsibleContent>
+          <CodeBlock size="sm" className="mt-1">
+            <CodeBlockHeader>
+              <CodeBlockTitle>Arguments</CodeBlockTitle>
+              <CodeBlockCopyButton value={tool.args} />
+            </CodeBlockHeader>
+            <CodeBlockContent wrap>
+              {formatToolArgs(tool.args)}
+            </CodeBlockContent>
+          </CodeBlock>
+        </TraceCollapsibleContent>
+      ) : null}
+    </TraceCollapsible>
+  ))
+}
+
 export function AgentTrace({
   steps,
   tools = [],
@@ -75,6 +119,9 @@ export function AgentTrace({
 }: AgentTraceProps) {
   const hasSteps = steps.length > 0
   if (!hasSteps && !tools.length && !statusLabel) return null
+
+  const hasExplorerStep = steps.some((s) => s.name === "csv_explorer")
+  const showTools = tools.length > 0
 
   return (
     <Trace className="w-full max-w-full">
@@ -88,67 +135,44 @@ export function AgentTrace({
       ) : null}
 
       {steps.map((step) => (
-        <TraceLine
-          key={step.name}
-          status={stepStatus(step.status)}
-          className={
-            step.status === "running"
-              ? "text-foreground **:data-[slot=trace-description]:text-foreground/70"
-              : undefined
-          }
-        >
-          <TraceIcon>
-            <StepGlyph status={step.status} />
-          </TraceIcon>
-          <TraceTitle>{stepDisplayName(step.name)}</TraceTitle>
-          <TraceDescription>
-            {step.status === "running" && step.detail
-              ? `Running — ${step.detail}`
-              : step.detail}
-          </TraceDescription>
-        </TraceLine>
+        <Fragment key={step.name}>
+          {/* If explorer row is missing, keep tool calls before synthesizer */}
+          {showTools &&
+          !hasExplorerStep &&
+          step.name === "synthesizer" ? (
+            <ToolRows tools={tools} />
+          ) : null}
+          <TraceLine
+            status={stepStatus(step.status)}
+            className={
+              step.status === "running"
+                ? "text-foreground **:data-[slot=trace-description]:text-foreground/70"
+                : undefined
+            }
+          >
+            <TraceIcon>
+              <StepGlyph status={step.status} />
+            </TraceIcon>
+            <TraceTitle>{stepDisplayName(step.name)}</TraceTitle>
+            <TraceDescription>
+              {step.status === "running" && step.detail
+                ? `Running — ${step.detail}`
+                : step.detail}
+            </TraceDescription>
+          </TraceLine>
+          {showTools && step.name === "csv_explorer" ? (
+            <ToolRows tools={tools} />
+          ) : null}
+        </Fragment>
       ))}
 
-      {tools.map((tool) => (
-        <TraceCollapsible key={tool.id} defaultOpen={tool.status === "running"}>
-          <TraceCollapsibleTrigger>
-            <TraceLine
-              status={
-                tool.status === "running"
-                  ? "running"
-                  : tool.status === "failed"
-                    ? "error"
-                    : undefined
-              }
-            >
-              <TraceIcon>
-                {tool.status === "running" ? (
-                  <LoaderCircleIcon className="animate-spin" />
-                ) : (
-                  <TerminalIcon />
-                )}
-              </TraceIcon>
-              <TraceTitle>{tool.name}</TraceTitle>
-              <TraceDescription className="capitalize">
-                {tool.status}
-              </TraceDescription>
-            </TraceLine>
-          </TraceCollapsibleTrigger>
-          {tool.args ? (
-            <TraceCollapsibleContent>
-              <CodeBlock size="sm" className="mt-1">
-                <CodeBlockHeader>
-                  <CodeBlockTitle>Arguments</CodeBlockTitle>
-                  <CodeBlockCopyButton value={tool.args} />
-                </CodeBlockHeader>
-                <CodeBlockContent wrap>
-                  {formatToolArgs(tool.args)}
-                </CodeBlockContent>
-              </CodeBlock>
-            </TraceCollapsibleContent>
-          ) : null}
-        </TraceCollapsible>
-      ))}
+      {/* Tools only / tools with steps but neither explorer nor synthesizer yet */}
+      {showTools &&
+      (!hasSteps ||
+        (!hasExplorerStep &&
+          !steps.some((s) => s.name === "synthesizer"))) ? (
+        <ToolRows tools={tools} />
+      ) : null}
     </Trace>
   )
 }

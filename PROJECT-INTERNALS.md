@@ -417,9 +417,50 @@ flowchart TB
 
 ## 10. LangGraph agent pipeline
 
+### How agents work (mental model)
+
+InsightFlow does **not** run one giant “chat with CSV” prompt. It runs a **fixed pipeline of specialized agents** orchestrated by LangGraph.
+
+What “agent” means here:
+
+- An **agent** is a LangGraph **node** with one job (discover schema, plan, code, or write the answer).
+- Agents are **not** free-roaming peers that talk to each other. They run **in order**, each reading a shared state bag and writing back only the fields it owns.
+- Coordination is the **graph + `CsvQAState`**, not a debate or a router that picks agents dynamically (today’s CSV path is linear).
+
+Why multiple agents instead of one LLM call:
+
+1. **Separation of concerns** — planning text ≠ executable pandas ≠ prose answer.
+2. **Structured outputs where it matters** — planner and explorer return Pydantic schemas (`AnalysisPlan`, `PandasAnalysis`) so the next step gets reliable fields, not free-form markdown.
+3. **Tool boundary** — only the explorer is allowed to touch data, and only through a **sandboxed** `execute_pandas_code` (AST-validated, restricted builtins). The LLM never sees raw file bytes after prep; it sees profile JSON + column names and writes code against `df`.
+4. **Visibility** — every node appends an `AgentStep` (`agent`, `status`, `detail`) into `steps[]`, which AG-UI maps to the live timeline.
+
+Lifecycle of one question:
+
+```text
+CSV bytes
+  → load DataFrame + STEP 0 prepare_dataframe (prep_profile)
+  → initial CsvQAState (question, ids, profiles, asked_questions, steps=[])
+  → LangGraph: discovery → planner → csv_explorer → [synthesizer]
+  → answer + charts + next_question (+ steps for UI/meta)
+```
+
+Entry points in `agents/graph.py`:
+
+| Function | Used by | Behavior |
+|----------|---------|----------|
+| `run_csv_qa` | `analysis_service` (`POST /analysis/ask`) | `invoke` full graph **including** synthesizer; returns final state |
+| `stream_csv_qa` | `agui_service` (`POST /analysis/agui`) | `stream(mode="updates")`; usually `include_synthesizer=False` so AG-UI can **token-stream** the synthesizer itself via `iter_synthesizer_answer` |
+
+Important implementation details:
+
+- The cleaned DataFrame is **closed over** into the `csv_explorer` node at graph build time (`lambda state: csv_explorer_node(state, df=df)`). It is **not** stuffed into LangGraph state (state stays JSON-friendly for streaming/logging).
+- Each node returns a **partial** dict; LangGraph merges it into `CsvQAState`.
+- Prompts live in `agents/prompts.py`: shared `ANALYST_CORE` (anti double-count, units, long-format, chart discipline) plus role systems for planner / explorer / synthesizer / charts / suggestions.
+- LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (default Google Gemini).
+
 ### Shared state (`CsvQAState`)
 
-Key fields flowing through the graph:
+Key fields flowing through the graph (`agents/state.py`):
 
 | Field | Meaning |
 |-------|---------|
@@ -428,8 +469,9 @@ Key fields flowing through the graph:
 | `plan_steps` | Planner output |
 | `explorer_code`, `query_result` | Explorer output |
 | `answer`, `charts`, `next_question` | Synthesizer output |
+| `asked_questions` | Prior questions (follow-up / suggestion dedupe) |
 | `steps[]` | Timeline log for UI/meta |
-| `error` | Failure detail |
+| `error` | Failure detail (explorer sandbox / LLM failures) |
 
 ### Graph topology
 
@@ -457,10 +499,17 @@ flowchart LR
 
 | Node | LLM? | Individual job |
 |------|------|----------------|
-| **discovery** | No | Copy STEP 0 prep into `schema_columns` + step log |
-| **planner** | Yes (structured `AnalysisPlan`) | Produce 3–7 analytical steps from profile + question |
-| **csv_explorer** | Yes (structured `PandasAnalysis`) | Write pandas code → sandbox exec → `query_result` |
-| **synthesizer** | Yes (prose) | Turn results into answer; resolve charts; suggest follow-up |
+| **discovery** | No | Copy STEP 0 prep into `schema_columns` + step log (deterministic; no model call) |
+| **planner** | Yes (structured `AnalysisPlan`) | Produce 3–7 analytical steps (+ assumptions) from profile + question |
+| **csv_explorer** | Yes (structured `PandasAnalysis`) | Write pandas code → sandbox exec → `query_result` (or `error`) |
+| **synthesizer** | Yes (prose stream) | Turn results into answer; `resolve_charts`; `suggest_follow_up` |
+
+Node-by-node handoff:
+
+1. **discovery** — Reads `prep_profile` / `profile`, publishes a slim `schema_columns` list and a “profiled N×M” step. Exists so the UI and later nodes share one schema snapshot even though cleaning already happened before the graph.
+2. **planner** — LLM + `AnalysisPlan`. Sees question, filename, shape, warnings, columns, sample rows, `profile_text`. Writes `plan_steps` the explorer must follow.
+3. **csv_explorer** — LLM + `PandasAnalysis` (`code`, `rationale`, `filters_used`). Code is validated and run in `pandas_explorer.execute_pandas_code` against the in-memory `df`; success → `explorer_code` + `query_result`; failure → `error` and a failed step (synthesizer still explains the failure).
+4. **synthesizer** — Streams prose from plan + code + result (JSON fences stripped). Charts: deterministic `charts_from_query_result` first, else structured LLM `ChartsPayload` when the question warrants visuals. Follow-up via `suggestions.suggest_follow_up` using `asked_questions`.
 
 ```mermaid
 sequenceDiagram
@@ -481,9 +530,16 @@ sequenceDiagram
   S->>S: prose answer + charts + next_question
 ```
 
-Prompts live in `agents/prompts.py` with a shared `ANALYST_CORE` (anti double-count, units, long-format, chart rules) plus role-specific systems for planner/explorer/synthesizer/suggestions/charts.
+Side modules (not separate graph nodes, but part of the agent system):
 
-LLM selection: `llm/provider.py` → `get_chat_model()` using `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (default Google Gemini).
+| Module | Role |
+|--------|------|
+| `agents/chart_rules.py` | Prefer rule-based chart specs from tabular `query_result` |
+| `agents/suggestions.py` | One follow-up question suggestion after the answer |
+| `agents/question_similarity.py` | Help suggestions avoid near-duplicate asks |
+| `connectors/pandas_explorer.py` | Load DF + sandboxed exec for explorer code |
+
+Not on the live path yet: critic/verifier node, LangGraph checkpointer, HITL gates, DuckDB SQL explorer (connector exists, unused by this graph).
 
 ---
 
@@ -522,11 +578,13 @@ sequenceDiagram
 | Event family | UI effect |
 |--------------|-----------|
 | `StepStarted` / `StepFinished` | Agent timeline rows (`AgentTrace`) |
-| `ToolCall*` | Collapsible pandas tool call + code |
+| `ToolCall*` | Collapsible pandas tool call + code, rendered **under CSV Explorer** (not after Synthesizer) |
 | `TextMessageContent` | Streaming assistant text |
 | `CustomEvent("charts")` | Attach charts to the live message |
 | `CustomEvent("suggestions")` | “Ask next” follow-up |
 | `RunFinished` | Seed conversation cache, navigate to `/app/c/:id` if new |
+
+**Timeline order in `AgentTrace`:** discovery → planner → csv_explorer → `pandas_analyze` tool row(s) → synthesizer. Tool rows are owned by the explorer step; appending them after all steps used to make the explorer work look like it ran last.
 
 Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE generator so the event loop stays responsive.
 
@@ -782,7 +840,7 @@ Use this as a spoken outline.
 
 ### Level 4 — Agents
 
-> Four nodes: discovery (no LLM), planner, csv_explorer, synthesizer. The explorer is the tool-using step — the model writes pandas, we execute it in a restricted sandbox, and results feed the synthesizer. For streaming we run synthesizer outside the graph so we can emit token deltas.
+> “Agents” here are specialized LangGraph nodes sharing `CsvQAState`, not autonomous peers. Flow is linear: discovery (no LLM — publish schema from STEP 0) → planner (structured analysis steps) → csv_explorer (structured pandas code run in a sandbox) → synthesizer (prose answer, charts, follow-up). Coordination is the graph merging partial state updates; `steps[]` powers the live timeline. Blocking `/analysis/ask` invokes the full graph; AG-UI streams discovery→explorer inside the graph and runs the synthesizer outside so tokens can SSE.
 
 ### Level 5 — Frontend experience
 
