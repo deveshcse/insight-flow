@@ -84,7 +84,7 @@ class Settings(BaseSettings):
     openrouter_api_key: str = Field(default="", alias="OPENROUTER_API_KEY")
     default_llm_provider: str = Field(default="google", alias="DEFAULT_LLM_PROVIDER")
     default_llm_model: str = Field(
-        default="gemini-3.5-flash-lite", alias="DEFAULT_LLM_MODEL"
+        default="gemini-3.1-flash-lite", alias="DEFAULT_LLM_MODEL"
     )
     embedding_model: str = Field(
         default="models/gemini-embedding-001", alias="EMBEDDING_MODEL"
@@ -121,11 +121,9 @@ class Settings(BaseSettings):
     file_profile_rows_per_chunk: int = Field(
         default=250, alias="FILE_PROFILE_ROWS_PER_CHUNK"
     )
-    # Cap each STEP 0 LLM call (chars ≈ tokens/4). Keep under OpenRouter
-    # per-request prompt budgets (often ~28k tokens on low-credit keys) and
-    # Gemini free-tier TPM when using Google.
+    # Cap STEP 0 sample-LLM prompts (chars). Over budget → drop rows only, then skip.
     file_profile_max_prompt_chars: int = Field(
-        default=70_000, alias="FILE_PROFILE_MAX_PROMPT_CHARS"
+        default=50_000, alias="FILE_PROFILE_MAX_PROMPT_CHARS"
     )
 
     # LangSmith observability (SDK also reads these from the process env).

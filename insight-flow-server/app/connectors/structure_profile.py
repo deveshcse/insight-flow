@@ -19,7 +19,7 @@ from app.connectors.llm_file_profile import (
     subtract_ranges,
     text_table_to_dataframe,
 )
-from app.connectors.quality.diagnose import heuristic_diagnose, region_samples_from_signals
+from app.connectors.quality.diagnose import heuristic_diagnose
 from app.connectors.quality.detectors import (
     detect_categorical_variants,
     detect_column_role_mismatch,
@@ -145,32 +145,36 @@ def _ranges_from_issues(issues: list[QualityIssue]) -> list[dict[str, int]]:
     return merge_ranges(ignored)
 
 
+# Cap STEP 0 LLM by row count only — keep full cell / column content.
+_SAMPLE_MAX_ROWS = 48
+
+
 def _sample_windows(
     df: pd.DataFrame,
     signals: list[QualitySignal],
     *,
-    max_rows: int = 200,
+    max_rows: int = _SAMPLE_MAX_ROWS,
 ) -> list[dict[str, Any]]:
-    """Head + tail + windows around detector hits, capped."""
+    """Head + tail + windows around detector hits; row budget only."""
     n = len(df)
     if n == 0:
         return []
-    budget = max(40, int(max_rows))
+    budget = max(16, min(int(max_rows), _SAMPLE_MAX_ROWS))
     spans: list[tuple[int, int]] = []
-    head = min(40, n, budget // 3)
+    head = min(16, n, budget // 3)
     spans.append((0, head))
     if n > head:
-        tail = min(40, n - head, budget // 3)
+        tail = min(16, n - head, budget // 3)
         spans.append((n - tail, n))
-    for signal in signals[:8]:
+    for signal in signals[:6]:
         rr = list(signal.get("row_range") or [0, 0])
         if len(rr) < 2:
             continue
         mid = (int(rr[0]) + int(rr[1])) // 2
-        w = 25
+        w = 8
         spans.append((max(0, mid - w), min(n, mid + w)))
 
-    # Merge overlapping windows, then trim to budget.
+    # Merge overlapping windows, then trim to row budget.
     merged = merge_ranges(
         [{"start": int(s), "end": int(e)} for s, e in spans if int(e) > int(s)]
     )
@@ -188,7 +192,7 @@ def _sample_windows(
                 {
                     "row_index": abs_i,
                     "values": {
-                        str(c): (None if pd.isna(v) else str(v)[:80])
+                        str(c): (None if pd.isna(v) else str(v))
                         for c, v in row.items()
                     },
                 }
@@ -205,10 +209,12 @@ def _llm_refine(
     signals: list[QualitySignal],
     sample_rows: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
+    """Sample LLM. Over budget → drop rows only; then skip if still too large."""
     from app.llm.provider import get_chat_model
 
-    llm = get_chat_model(temperature=0)
-    structured = llm.with_structured_output(StructureLLMVerdictModel)
+    settings = get_settings()
+    max_chars = max(2_000, int(settings.file_profile_max_prompt_chars))
+    rows = list(sample_rows)
     payload = {
         "filename": filename,
         "header": header,
@@ -225,14 +231,23 @@ def _llm_refine(
             }
             for s in signals[:12]
         ],
-        "sample_rows": sample_rows,
-        "region_samples": region_samples_from_signals(signals, limit=6),
+        "sample_rows": rows,
     }
+    body = json.dumps(payload, default=str)
+    while len(STRUCTURE_SAMPLE_SYSTEM) + len(body) > max_chars and len(rows) > 8:
+        rows = rows[: max(8, len(rows) // 2)]
+        payload["sample_rows"] = rows
+        body = json.dumps(payload, default=str)
+    if len(STRUCTURE_SAMPLE_SYSTEM) + len(body) > max_chars:
+        return None
+
     try:
+        llm = get_chat_model(temperature=0)
+        structured = llm.with_structured_output(StructureLLMVerdictModel)
         result: StructureLLMVerdictModel = structured.invoke(
             [
                 SystemMessage(content=STRUCTURE_SAMPLE_SYSTEM),
-                HumanMessage(content=json.dumps(payload, default=str)),
+                HumanMessage(content=body),
             ]
         )
     except Exception:  # noqa: BLE001
@@ -356,7 +371,7 @@ def profile_file_structure(
 
     llm_meta: dict[str, Any] | None = None
     if enabled_llm and total_rows > 0:
-        sample = _sample_windows(df, signals, max_rows=200)
+        sample = _sample_windows(df, signals, max_rows=_SAMPLE_MAX_ROWS)
         llm_meta = _llm_refine(
             filename=filename,
             header=header,
@@ -365,7 +380,9 @@ def profile_file_structure(
             sample_rows=sample,
         )
         if llm_meta:
-            assumptions.append("LLM refined rules from ≤200 sample rows + signals.")
+            assumptions.append(
+                f"LLM refined rules from ≤{_SAMPLE_MAX_ROWS} sample rows + signals."
+            )
             llm_ignored = apply_structure_rules(total_rows, llm_meta.get("rules") or [])
             ignored = merge_ranges([*ignored, *llm_ignored])
             for rule in llm_meta.get("rules") or []:
@@ -373,6 +390,11 @@ def profile_file_structure(
             needs_confirm = needs_confirm or bool(llm_meta.get("needs_user_confirm"))
             if llm_meta.get("data_handling"):
                 assumptions.append(str(llm_meta["data_handling"]))
+        else:
+            assumptions.append(
+                "LLM sample skipped or failed (prompt budget / API); "
+                "using detector ranges only."
+            )
 
     ignored = merge_ranges(ignored)
     usable = subtract_ranges(

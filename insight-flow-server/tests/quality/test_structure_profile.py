@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
 from app.connectors.llm_file_profile import (
     cached_file_profile_from_document_profile,
     is_stale_full_file_llm_failure,
 )
 from app.connectors.structure_profile import (
+    _sample_windows,
     compress_keep_mask,
     profile_file_structure,
 )
@@ -36,6 +39,16 @@ def test_compress_keep_mask() -> None:
     usable, ignored = compress_keep_mask([True, True, False, False, True])
     assert usable == [{"start": 0, "end": 2}, {"start": 4, "end": 5}]
     assert ignored == [{"start": 2, "end": 4}]
+
+
+def test_sample_windows_handles_merged_dict_ranges() -> None:
+    """Regression: merge_ranges returns dicts; unpacking as tuples TypeError'd."""
+    df = pd.DataFrame({"a": range(120), "b": range(120)})
+    signals = [{"kind": "empty_run", "row_range": [50, 60], "detail": "x"}]
+    sample = _sample_windows(df, signals, max_rows=80)
+    assert sample
+    assert all("row_index" in r and "values" in r for r in sample)
+    assert len(sample) <= 48  # hard cap regardless of max_rows arg
 
 
 def test_stale_batch_llm_failure_cache_is_ignored() -> None:

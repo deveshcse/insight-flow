@@ -395,7 +395,7 @@ Column-review **LLM full-file gate** (STEP 0) is cached on the document; ask-tim
 
 `POST /documents/{id}/prepare-columns` (column review sheet) now runs **both**:
 
-1. **STEP 0** `structure_profile.profile_file_structure` — fast detectors on the full frame + optional LLM on ≤200 sample rows → **rules** → `usable`/`ignored` ranges, cached as `documents.profile.file_profile` (never dumps the whole CSV to an LLM)
+1. **STEP 0** `structure_profile.profile_file_structure` — fast detectors on the full frame + optional LLM on ≤48 sample rows (full cell/column content; over `FILE_PROFILE_MAX_PROMPT_CHARS` drops rows only, then skips LLM) → **rules** → `usable`/`ignored` ranges, cached as `documents.profile.file_profile` (never dumps the whole CSV to an LLM)
 2. **Column drafts** `column_profiler.profile_csv_for_columns` (sample rows + LLM descriptions)
 
 Auto-save via `PUT /columns` persists `file_profile`. **Data tab** (`GET /documents/{id}/rows`, TanStack Table) highlights ignore rows; `PUT /documents/{id}/file-profile` saves user toggles. Ask-time analysis **reuses** the cache.
@@ -421,7 +421,7 @@ Order of work:
 1. Resolve verdict: cached `file_profile` if present, else `structure_profile`:
    - Parse CSV as text → DataFrame
    - Fast detectors (`repeated_header`, empty/null/type-signature windows, …) → ignore ranges
-   - Optional LLM on ≤200 sample rows + signal snippets → extra `ignore_row_range` rules
+   - Optional LLM on ≤48 sample rows (full content; row-count budget only; skipped if still over prompt budget or API fails) → extra `ignore_row_range` rules
    - Merge rules → `analysis_status` (`ready` | `partial` | `blocked`)
 2. Deterministically slice to usable ranges (empty frame when `blocked`)
 3. Light prep: column config, strip, optional numeric/date coerce **only if not blocked**
@@ -432,10 +432,13 @@ Legacy `connectors/quality/` detect→diagnose→act remains in-tree for tests /
 ```mermaid
 flowchart TB
   Bytes[CSV bytes from Storage] --> Text[Parse all rows as text]
-  Text --> MD["Markdown Documents (full file)"]
-  MD --> Batches["Sequential batches ≤ MAX_PROMPT_CHARS"]
-  Batches --> LLM["LLM verdict per batch"]
-  LLM --> Merge[Merge ranges / findings]
+  Text --> Detectors[Fast detectors on full frame]
+  Detectors --> Sample["Sample ≤48 rows (full cells)"]
+  Sample --> Budget{Prompt ≤ MAX_PROMPT_CHARS?}
+  Budget -->|yes| LLM[Sample LLM rules]
+  Budget -->|no / API fail| DetOnly[Detector ranges only]
+  LLM --> Merge[Merge ignore rules]
+  DetOnly --> Merge
   Merge -->|ready / partial| Slice[Slice usable ranges]
   Merge -->|blocked| Empty[Empty frame + data_handling]
   Slice --> Prep[Light prep + profile]
@@ -451,7 +454,7 @@ flowchart TB
 | `partial` | Same, but only usable rows in `df`; synthesizer leads with `data_handling` |
 | `blocked` | discovery → **synthesizer / end** (no planner, explorer, critic). Prefer a clear fail over retry loops |
 
-Fail closed: if the profile LLM call errors, status is `blocked`.
+If the sample LLM is over budget or errors, STEP 0 keeps **detector ranges** (does not block the whole file).
 
 **`prep_profile` additions:** `analysis_status`, `data_handling`, `usable_row_ranges`, `ignored_row_ranges`, `needs_user_confirm`, `assumptions`, `file_profile_findings`. `data_quality_report` still nested for agent compatibility (`summary` / `implicit_filters` / `excluded_by_default` derived from the verdict).
 
@@ -505,7 +508,7 @@ Important implementation details:
 - Each node returns a **partial** dict; LangGraph merges it into `CsvQAState`.
 - Prompts live in `agents/prompts.py`: shared `ANALYST_CORE` (trust STEP 0 `analysis_status` / `data_handling`; never re-profile structure in explorer) plus `FILE_PROFILE_SYSTEM`, optional `QUALITY_DIAGNOSIS_SYSTEM`, and role systems for planner / explorer / **critic** / synthesizer / charts / suggestions.
 - Checkpointer: `agents/checkpointer.py` — prefers **PostgresSaver** (`LANGGRAPH_CHECKPOINT=postgres`, same DB as the app) and falls back to **MemorySaver**.
-- LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (local default OpenRouter `qwen/qwen4-max` with `extra_body.reasoning.enabled`; Google Gemini still supported).
+- LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (local default Google `gemini-3.1-flash-lite`; OpenRouter still supported).
 - **LangSmith (optional):** with `LANGSMITH_TRACING=true` + `LANGSMITH_API_KEY` (prefer Tracing Only `lsv2_tr_…`), LangGraph/LangChain auto-trace node + LLM spans. Extra `@traceable` spans: `csv_qa_pipeline` / `csv_qa_invoke` (`agents/graph.py`), `data_prep_load_frames`, `pandas_sandbox` (`connectors/pandas_explorer.py`), `synthesizer_stream` (`agents/nodes.py`). Boot calls `apply_langsmith_env()` so Settings `.env` values reach `os.environ` for the SDK. Inputs redact CSV bytes / DataFrames via `observability/tracing.py`.
 
 ### Shared state (`CsvQAState`)
@@ -1005,7 +1008,8 @@ Optional agent controls:
 - `CRITIC_MAX_REVISIONS=1`
 - `EXPLORER_MAX_RETRIES=1` (sandbox self-repair attempts)
 - `CRITIC_MAX_REVISIONS=0` (no explorer bounce by default)
-- `FILE_PROFILE_USE_LLM=true` / `FILE_PROFILE_ROWS_PER_CHUNK=250` / `FILE_PROFILE_MAX_PROMPT_CHARS=70000`
+- `FILE_PROFILE_USE_LLM=true` / `FILE_PROFILE_ROWS_PER_CHUNK=250` / `FILE_PROFILE_MAX_PROMPT_CHARS=50000` (STEP 0 drops sample rows when over budget, then skips)
+- `DEFAULT_LLM_PROVIDER=google` / `DEFAULT_LLM_MODEL=gemini-3.1-flash-lite`
 - `RUN_LEGACY_QUALITY_PIPELINE=false` / `QUALITY_USE_LLM=false` / `QUALITY_AUTO_APPLY_CONFIDENCE=0.8`
 
 Optional LangSmith latency tracing:
