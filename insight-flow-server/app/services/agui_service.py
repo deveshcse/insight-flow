@@ -181,6 +181,10 @@ async def stream_agui_run(
         )
         await session.commit()
 
+        asked_questions = await conversation_repo.list_asked_questions(
+            session, conversation_id=conversation.id
+        )
+
         thread_id = conversation.thread_id
         yield encode(
             RunStartedEvent(
@@ -212,6 +216,7 @@ async def stream_agui_run(
                     profile=build_analysis_profile(doc),
                     csv_bytes=csv_bytes,
                     column_config=_column_dicts_for_analysis(doc),
+                    asked_questions=asked_questions,
                     include_synthesizer=False,
                 ):
                     _enqueue(item)

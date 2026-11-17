@@ -48,13 +48,19 @@ def _initial_state(
     filename: str,
     prep_profile: dict[str, Any],
     stored_profile: dict[str, Any] | None,
+    asked_questions: list[str] | None = None,
 ) -> CsvQAState:
+    asked = [q.strip() for q in (asked_questions or []) if q and str(q).strip()]
+    current = question.strip()
+    if current and current not in asked:
+        asked = [*asked, current]
     return {
-        "question": question.strip(),
+        "question": current,
         "document_id": str(document_id),
         "filename": filename,
         "profile": stored_profile or prep_profile,
         "prep_profile": prep_profile,
+        "asked_questions": asked,
         "steps": [],
     }
 
@@ -76,6 +82,7 @@ def run_csv_qa(
     profile: dict[str, Any] | None,
     csv_bytes: bytes,
     column_config: list[dict[str, Any]] | None = None,
+    asked_questions: list[str] | None = None,
 ) -> CsvQAState:
     df, prep_profile = _load_and_prep(csv_bytes, column_config=column_config)
     initial = _initial_state(
@@ -84,6 +91,7 @@ def run_csv_qa(
         filename=filename,
         prep_profile=prep_profile,
         stored_profile=profile,
+        asked_questions=asked_questions,
     )
     app = build_csv_qa_graph(df)
     return app.invoke(initial)
@@ -97,6 +105,7 @@ def stream_csv_qa(
     profile: dict[str, Any] | None,
     csv_bytes: bytes,
     column_config: list[dict[str, Any]] | None = None,
+    asked_questions: list[str] | None = None,
     include_synthesizer: bool = True,
 ) -> Iterator[tuple[str, CsvQAState]]:
     """Yield (node_name, state_update) pairs, then a final ('__end__', full_state)."""
@@ -107,6 +116,7 @@ def stream_csv_qa(
         filename=filename,
         prep_profile=prep_profile,
         stored_profile=profile,
+        asked_questions=asked_questions,
     )
     app = build_csv_qa_graph(df, include_synthesizer=include_synthesizer)
     merged: CsvQAState = dict(initial)

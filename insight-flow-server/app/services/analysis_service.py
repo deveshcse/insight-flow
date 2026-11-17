@@ -142,6 +142,10 @@ async def ask(
     )
     await session.commit()
 
+    asked_questions = await conversation_repo.list_asked_questions(
+        session, conversation_id=conversation.id
+    )
+
     csv_bytes = storage_service.download_bytes(doc.storage_path)
     try:
         result = run_csv_qa(
@@ -151,6 +155,7 @@ async def ask(
             profile=build_analysis_profile(doc),
             csv_bytes=csv_bytes,
             column_config=_column_dicts_for_analysis(doc),
+            asked_questions=asked_questions,
         )
     except HTTPException:
         raise

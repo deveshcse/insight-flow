@@ -441,12 +441,20 @@ def resolve_charts(state: CsvQAState) -> list[dict[str, Any]]:
 
 def _follow_up(state: CsvQAState, *, answer: str) -> dict[str, Any] | None:
     try:
+        asked = [
+            str(item).strip()
+            for item in (state.get("asked_questions") or [])
+            if str(item).strip()
+        ]
+        current = str(state.get("question") or "").strip()
+        if current and current not in asked:
+            asked = [*asked, current]
         return suggest_follow_up(
             filename=str(state.get("filename") or ""),
             profile=_active_profile(state),
-            question=str(state.get("question") or ""),
+            question=current,
             answer=answer,
-            asked=[str(state.get("question") or "")],
+            asked=asked,
         )
     except Exception:  # noqa: BLE001
         return None

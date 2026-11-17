@@ -198,10 +198,16 @@ based ONLY on the profile (columns, samples, warnings). Never invent columns.
 Modes:
 1) starter — return exactly 5 suggestions (most useful first).
 2) follow_up — return exactly 1 next_question that builds on the last answer
-   (or null if you would need a clarifying question instead).
+   (or null if clarifying / nothing new remains).
 
 Rules from "Suggested questions" above apply. Prefer specific, answerable
 questions that use real column names from the profile. Vary angles.
+
+Follow-up hard rules:
+- Treat already_asked as a denylist (prior user questions AND prior suggestions).
+- Never rephrase the same metric/filter/time window already covered there.
+- Prefer a new dimension (different industry, year, metric, comparison, ranking).
+- If every strong angle is exhausted, return next_question=null.
 """.strip()
 
 PLANNER_SYSTEM = f"""

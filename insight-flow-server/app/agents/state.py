@@ -24,5 +24,6 @@ class CsvQAState(TypedDict, total=False):
     answer: str
     charts: list[dict[str, Any]]
     next_question: dict[str, str] | None
+    asked_questions: list[str]
     error: str
     steps: list[AgentStep]

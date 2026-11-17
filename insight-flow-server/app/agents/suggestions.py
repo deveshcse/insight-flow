@@ -9,6 +9,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from app.agents.prompts import SUGGESTIONS_SYSTEM
+from app.agents.question_similarity import is_duplicate_question
 from app.llm.provider import get_chat_model
 
 
@@ -95,6 +96,39 @@ def suggest_starter_questions(
     return out
 
 
+def _invoke_follow_up(
+    *,
+    structured: Any,
+    filename: str,
+    profile: dict[str, Any],
+    question: str,
+    answer: str,
+    asked: list[str],
+    avoid: list[str] | None = None,
+) -> FollowUpSuggestion:
+    payload: dict[str, Any] = {
+        "mode": "follow_up",
+        "count": 1,
+        "profile": _profile_payload(filename=filename, profile=profile),
+        "last_question": question,
+        "last_answer": answer[:2000],
+        "already_asked": asked,
+    }
+    if avoid:
+        payload["do_not_suggest"] = avoid
+        payload["instruction"] = (
+            "Your previous suggestion was semantically the same as something "
+            "in already_asked. Propose a clearly different analytical angle, "
+            "or return next_question=null."
+        )
+    return structured.invoke(
+        [
+            SystemMessage(content=SUGGESTIONS_SYSTEM),
+            HumanMessage(content=json.dumps(payload, default=str)),
+        ]
+    )
+
+
 def suggest_follow_up(
     *,
     filename: str,
@@ -103,28 +137,44 @@ def suggest_follow_up(
     answer: str,
     asked: list[str] | None = None,
 ) -> dict[str, str] | None:
-    llm = get_chat_model(temperature=0.3)
+    asked_list = [q.strip() for q in (asked or []) if q and str(q).strip()]
+    current = question.strip()
+    if current and not is_duplicate_question(current, asked_list):
+        asked_list = [*asked_list, current]
+
+    llm = get_chat_model(temperature=0.4)
     structured = llm.with_structured_output(FollowUpSuggestion)
-    result: FollowUpSuggestion = structured.invoke(
-        [
-            SystemMessage(content=SUGGESTIONS_SYSTEM),
-            HumanMessage(
-                content=json.dumps(
-                    {
-                        "mode": "follow_up",
-                        "count": 1,
-                        "profile": _profile_payload(
-                            filename=filename, profile=profile
-                        ),
-                        "last_question": question,
-                        "last_answer": answer[:2000],
-                        "already_asked": asked or [],
-                    },
-                    default=str,
-                )
-            ),
-        ]
+
+    result = _invoke_follow_up(
+        structured=structured,
+        filename=filename,
+        profile=profile,
+        question=question,
+        answer=answer,
+        asked=asked_list,
     )
+    candidate = _extract_follow_up(result)
+    if candidate and not is_duplicate_question(candidate["question"], asked_list):
+        return candidate
+
+    # One retry with explicit reject list when the model repeats itself.
+    avoid = [candidate["question"]] if candidate else []
+    retry = _invoke_follow_up(
+        structured=structured,
+        filename=filename,
+        profile=profile,
+        question=question,
+        answer=answer,
+        asked=asked_list,
+        avoid=avoid,
+    )
+    candidate = _extract_follow_up(retry)
+    if candidate and not is_duplicate_question(candidate["question"], asked_list):
+        return candidate
+    return None
+
+
+def _extract_follow_up(result: FollowUpSuggestion) -> dict[str, str] | None:
     if not result.next_question:
         return None
     label = (result.next_question.label or "").strip()

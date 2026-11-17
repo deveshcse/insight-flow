@@ -86,6 +86,14 @@ class Settings(BaseSettings):
     default_llm_model: str = Field(
         default="gemini-3.1-flash-lite", alias="DEFAULT_LLM_MODEL"
     )
+    embedding_model: str = Field(
+        default="models/gemini-embedding-001", alias="EMBEDDING_MODEL"
+    )
+    # Cosine score at/above this auto-rejects without an LLM judge.
+    # Borderline neighbors below this still go through a same-question judge.
+    question_similarity_threshold: float = Field(
+        default=0.975, alias="QUESTION_SIMILARITY_THRESHOLD"
+    )
 
     @property
     def cors_origin_list(self) -> list[str]:
