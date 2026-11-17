@@ -5,6 +5,9 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
+import re
+import time
 from typing import Any, Literal
 
 from langchain_core.documents import Document
@@ -12,6 +15,12 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+# Free-tier GenerateContent input TPM is 250K; leave headroom for system/output.
+_FREE_TIER_TPM_BUDGET = 180_000
+_RATE_LIMIT_RETRIES = 4
 
 AnalysisStatus = Literal["ready", "partial", "blocked"]
 
@@ -422,6 +431,33 @@ def cached_file_profile_from_document_profile(
     return cacheable_file_profile(nested)
 
 
+def estimate_prompt_tokens(payload: str) -> int:
+    """Rough token estimate (chars/4) for free-tier TPM pacing."""
+    return max(1, len(payload) // 4)
+
+
+def is_rate_limit_error(exc: BaseException) -> bool:
+    text = str(exc).upper()
+    return (
+        "429" in text
+        or "RESOURCE_EXHAUSTED" in text
+        or "RATE_LIMIT" in text
+        or "QUOTA EXCEEDED" in text
+    )
+
+
+def rate_limit_retry_seconds(exc: BaseException, *, default: float = 15.0) -> float:
+    """Parse provider retry hint; add a small buffer."""
+    text = str(exc)
+    match = re.search(r"retry in\s+([0-9]+(?:\.[0-9]+)?)\s*s", text, re.I)
+    if match:
+        return max(1.0, float(match.group(1)) + 1.5)
+    match = re.search(r"'retryDelay':\s*'([0-9]+)s'", text)
+    if match:
+        return max(1.0, float(match.group(1)) + 1.5)
+    return default
+
+
 def profile_file_with_llm(
     content: bytes,
     *,
@@ -482,6 +518,8 @@ def profile_file_with_llm(
         max_chars=settings.file_profile_max_prompt_chars,
     )
     chunk_verdicts: list[dict[str, Any]] = []
+    window_tokens = 0
+    window_started = time.monotonic()
 
     for batch_i, batch_parts in enumerate(batches, start=1):
         default_usable = batch_default_usable(batch_parts)
@@ -505,17 +543,61 @@ def profile_file_with_llm(
             "parts_sent": len(batch_parts),
             "parts": batch_parts,
         }
-        try:
-            result: FileProfileVerdictModel = structured.invoke(
-                [
-                    SystemMessage(content=FILE_PROFILE_SYSTEM),
-                    HumanMessage(content=json.dumps(human, default=str)),
-                ]
+        human_payload = json.dumps(human, default=str)
+        est_tokens = estimate_prompt_tokens(human_payload)
+
+        # Pace under free-tier input TPM so rapid batches don't 429.
+        elapsed = time.monotonic() - window_started
+        if elapsed >= 60:
+            window_tokens = 0
+            window_started = time.monotonic()
+            elapsed = 0.0
+        if window_tokens + est_tokens > _FREE_TIER_TPM_BUDGET:
+            sleep_for = max(1.0, 60.0 - elapsed + 1.0)
+            logger.info(
+                "STEP 0 pacing before batch %s/%s: sleep %.1fs (window_tokens=%s)",
+                batch_i,
+                len(batches),
+                sleep_for,
+                window_tokens,
             )
-        except Exception as exc:  # noqa: BLE001
+            time.sleep(sleep_for)
+            window_tokens = 0
+            window_started = time.monotonic()
+
+        result: FileProfileVerdictModel | None = None
+        last_exc: BaseException | None = None
+        for attempt in range(1, _RATE_LIMIT_RETRIES + 1):
+            try:
+                result = structured.invoke(
+                    [
+                        SystemMessage(content=FILE_PROFILE_SYSTEM),
+                        HumanMessage(content=human_payload),
+                    ]
+                )
+                last_exc = None
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                if not is_rate_limit_error(exc) or attempt >= _RATE_LIMIT_RETRIES:
+                    break
+                delay = rate_limit_retry_seconds(exc)
+                logger.warning(
+                    "STEP 0 rate limit on batch %s/%s attempt %s/%s; retry in %.1fs",
+                    batch_i,
+                    len(batches),
+                    attempt,
+                    _RATE_LIMIT_RETRIES,
+                    delay,
+                )
+                time.sleep(delay)
+                window_tokens = 0
+                window_started = time.monotonic()
+
+        if result is None:
             verdict = _blocked_verdict(
                 f"File profile LLM call failed on batch {batch_i}/{len(batches)} "
-                f"({exc}). Failing closed — no analysis."
+                f"({last_exc}). Failing closed — no analysis."
             )
             verdict["header"] = header
             verdict["document_parts"] = len(docs)
@@ -523,6 +605,7 @@ def profile_file_with_llm(
             verdict["profile_batches"] = batch_i
             return verdict
 
+        window_tokens += est_tokens
         chunk_verdicts.append(
             _normalize_verdict(
                 result,

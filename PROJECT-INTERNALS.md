@@ -421,7 +421,7 @@ Order of work:
 1. Resolve verdict: cached `file_profile` if present, else live scan:
    - Parse **entire** CSV as text (`csv` module / string cells — no silent type coercion)
    - Render **full file** as markdown table `Document` part(s) — chunked by `FILE_PROFILE_ROWS_PER_CHUNK` with `<!-- row:N -->` absolute indices
-   - **Sequential batch scan** (`FILE_PROFILE_SYSTEM`): pack consecutive parts under `FILE_PROFILE_MAX_PROMPT_CHARS`, one structured LLM call per batch, **merge** into `analysis_status` (`ready` | `partial` | `blocked`)
+   - **Sequential batch scan** (`FILE_PROFILE_SYSTEM`): pack consecutive parts under `FILE_PROFILE_MAX_PROMPT_CHARS` (default 200k), one structured LLM call per batch with **TPM pacing** + **429 retry/backoff**, then **merge** into `analysis_status` (`ready` | `partial` | `blocked`)
 2. Deterministically slice to usable ranges (empty frame when `blocked`)
 3. Light prep: column config, strip, optional numeric/date coerce **only if not blocked**
 4. Build `prep_profile` / `profile_text` + `data_quality_report` mapped from the verdict
@@ -1004,7 +1004,7 @@ Optional agent controls:
 - `CRITIC_MAX_REVISIONS=1`
 - `EXPLORER_MAX_RETRIES=1` (sandbox self-repair attempts)
 - `CRITIC_MAX_REVISIONS=0` (no explorer bounce by default)
-- `FILE_PROFILE_USE_LLM=true` / `FILE_PROFILE_ROWS_PER_CHUNK=250` / `FILE_PROFILE_MAX_PROMPT_CHARS=350000`
+- `FILE_PROFILE_USE_LLM=true` / `FILE_PROFILE_ROWS_PER_CHUNK=250` / `FILE_PROFILE_MAX_PROMPT_CHARS=200000`
 - `RUN_LEGACY_QUALITY_PIPELINE=false` / `QUALITY_USE_LLM=false` / `QUALITY_AUTO_APPLY_CONFIDENCE=0.8`
 
 Optional LangSmith latency tracing:

@@ -6,12 +6,14 @@ from app.connectors.csv_prep import prepare_csv_bytes
 from app.connectors.llm_file_profile import (
     cacheable_file_profile,
     cached_file_profile_from_document_profile,
+    is_rate_limit_error,
     load_csv_as_text_table,
     markdown_documents_from_table,
     merge_chunk_verdicts,
     merge_ranges,
     pack_parts_into_batches,
     profile_file_with_llm,
+    rate_limit_retry_seconds,
     slice_rows_by_ranges,
     subtract_ranges,
     table_to_markdown,
@@ -51,6 +53,15 @@ def test_prepare_csv_bytes_offline_ready() -> None:
     assert len(df) == 2
     assert profile["analysis_status"] == "ready"
     assert "Data handling" in (profile.get("data_handling") or profile["notes"][0])
+
+
+def test_rate_limit_helpers_parse_retry_hint() -> None:
+    err = Exception(
+        "429 RESOURCE_EXHAUSTED. Please retry in 10.931069649s."
+    )
+    assert is_rate_limit_error(err) is True
+    assert 11.0 <= rate_limit_retry_seconds(err) <= 14.0
+    assert is_rate_limit_error(Exception("404 NOT_FOUND")) is False
 
 
 def test_prepare_csv_bytes_reuses_cached_file_profile() -> None:
