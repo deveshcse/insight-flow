@@ -4,8 +4,8 @@ import axios, {
 } from "axios"
 
 import { env } from "@/config/env"
+import { refreshAccessToken } from "@/features/auth/lib/refresh-access-token"
 import { useAuthStore } from "@/features/auth/store"
-import type { AuthResponse } from "@/features/auth/types"
 
 type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean }
 
@@ -28,25 +28,6 @@ apiClient.interceptors.request.use((config) => {
   }
   return config
 })
-
-let refreshPromise: Promise<string | null> | null = null
-
-async function refreshAccessToken(): Promise<string | null> {
-  try {
-    // Bare axios call avoids hitting the response interceptor recursively.
-    // No JSON body — refresh token comes from the HTTP-only cookie.
-    const { data } = await axios.post<AuthResponse>(
-      `${env.NEXT_PUBLIC_API_URL}/auth/refresh`,
-      undefined,
-      { withCredentials: true }
-    )
-    useAuthStore.getState().setAuth(data.user, data.access_token)
-    return data.access_token
-  } catch {
-    useAuthStore.getState().clearAuth()
-    return null
-  }
-}
 
 function shouldSkipRefresh(url?: string) {
   if (!url) return false
@@ -74,11 +55,7 @@ apiClient.interceptors.response.use(
     }
 
     original._retry = true
-    refreshPromise ??= refreshAccessToken().finally(() => {
-      refreshPromise = null
-    })
-
-    const token = await refreshPromise
+    const token = await refreshAccessToken()
     if (!token) {
       return Promise.reject(error)
     }

@@ -8,7 +8,7 @@ import { v4 as uuidv4 } from "uuid"
 import { env } from "@/config/env"
 import { analysisKeys } from "@/features/analysis/api/query-keys"
 import { parseCharts } from "@/features/analysis/lib/chart-spec"
-import { useAuthStore } from "@/features/auth/store"
+import { ensureAccessToken } from "@/features/auth/lib/refresh-access-token"
 import type {
   ChartSpec,
   ChatMessage,
@@ -227,7 +227,8 @@ export function useAguiRun() {
       documentId,
       conversationId,
     }: RunArgs): Promise<RunResult> => {
-      const token = useAuthStore.getState().accessToken
+      // AG-UI uses HttpAgent (not apiClient), so refresh proactively before SSE.
+      const token = await ensureAccessToken()
       if (!token) {
         throw new Error("Not authenticated")
       }

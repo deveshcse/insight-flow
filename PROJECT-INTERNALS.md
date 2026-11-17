@@ -267,17 +267,21 @@ flowchart TB
   ChatShell --> useAguiRun
   ChatShell --> useConversation
   ChatShell --> useDocuments
+  useAguiRun --> EnsureToken["ensureAccessToken()"]
+  EnsureToken --> SharedRefresh["refreshAccessToken single-flight"]
   useAguiRun --> HttpAgent["HttpAgent → /analysis/agui"]
   useConversation --> apiClient["Axios → REST"]
   useDocuments --> apiClient
-  apiClient --> AuthInterceptor["401 → /auth/refresh"]
+  apiClient --> AuthInterceptor["401 → shared refresh"]
+  AuthInterceptor --> SharedRefresh
 ```
 
 | Concern | Mechanism |
 |---------|-----------|
 | Access token | Zustand only (memory) — never localStorage |
 | Refresh token | HTTP-only cookie from API |
-| Session restore | `AuthBootstrap` + dashboard `RestoreSession` → `POST /auth/refresh` |
+| Session restore | `AuthBootstrap` + dashboard `RestoreSession` → shared `refreshAccessToken` |
+| Token renewal | Shared single-flight refresh (`features/auth/lib/refresh-access-token.ts`); axios 401 + AG-UI preflight + bootstrap all use it |
 | Route protection | Client-side gate (not edge middleware). `proxy.ts` is currently a passthrough |
 | Chat path | **AG-UI streaming** via `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 
@@ -311,8 +315,8 @@ sequenceDiagram
   C->>A: Authorization: Bearer access
   A->>A: verify JWT + load user
 
-  Note over C,A: Access expired
-  C->>A: POST /auth/refresh (cookie)
+  Note over C,A: Access expired / near expiry
+  C->>A: POST /auth/refresh (cookie) — client single-flight
   A->>DB: rotate refresh (revoke old, issue new)
   A-->>C: new access_token + new cookie
 ```
@@ -328,6 +332,7 @@ sequenceDiagram
 | Deps | `core/dependencies.py` | `get_current_user` from Bearer |
 | Service | `services/auth_service.py` | register/login/refresh/logout/forgot/reset |
 | Routes | `api/routes/auth.py` | `/auth/*` |
+| Client refresh | `features/auth/lib/refresh-access-token.ts` | `refreshAccessToken` / `ensureAccessToken` (JWT exp skew ~60s) |
 
 ### Password reset
 
@@ -338,7 +343,9 @@ sequenceDiagram
 ### Frontend auth UX
 
 - Forms call `useLogin` / `useRegister` → store token → redirect `/app`
-- Axios interceptor: on 401, single-flight refresh, retry original request; else clear auth
+- Shared `refreshAccessToken`: axios 401 retry, bootstrap, and `useAguiRun` preflight (HttpAgent does not use axios)
+- `ensureAccessToken` refreshes when the JWT is missing or within ~60s of `exp` so long AG-UI runs start with a live Bearer token
+- Failed refresh clears auth only if no still-valid access token remains (avoids race wiping a successful sibling refresh)
 - Logout clears cookie server-side + clears Zustand + redirects `/login`
 
 ---
@@ -486,7 +493,7 @@ LLM selection: `llm/provider.py` → `get_chat_model()` using `DEFAULT_LLM_PROVI
 
 **Endpoint:** `POST /analysis/agui` → `text/event-stream`
 
-**Client:** `useAguiRun` builds `HttpAgent` pointed at that URL with Bearer auth and `forwardedProps: { document_id, conversation_id? }`.
+**Client:** `useAguiRun` calls `ensureAccessToken()` (refresh if JWT near expiry), then builds `HttpAgent` with Bearer auth and `forwardedProps: { document_id, conversation_id? }`.
 
 ```mermaid
 sequenceDiagram
@@ -767,7 +774,7 @@ Use this as a spoken outline.
 
 ### Level 2 — Auth deep dive
 
-> Register/login create a user with Argon2 password hashing, return a JWT, and set a refresh cookie whose raw value is never stored — only a hash. Axios retries on 401 by refreshing once. Password reset uses Resend and revokes all sessions after a successful reset.
+> Register/login create a user with Argon2 password hashing, return a JWT, and set a refresh cookie whose raw value is never stored — only a hash. Access renewal is a client responsibility: shared single-flight `refreshAccessToken` is used by axios 401 retries, session bootstrap, and AG-UI preflight against `POST /auth/refresh`. Password reset uses Resend and revokes all sessions after a successful reset.
 
 ### Level 3 — Data plane
 

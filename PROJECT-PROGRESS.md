@@ -63,6 +63,7 @@ Docs: http://127.0.0.1:8000/docs
 - [x] Register / login / logout / refresh / `/auth/me`
 - [x] Access JWT + DB-backed refresh tokens (rotation)
 - [x] HTTP-only refresh cookie
+- [x] Shared client single-flight refresh + AG-UI `ensureAccessToken` preflight
 - [x] `get_current_user` dependency
 - [x] Password hashing (Argon2)
 - [x] Forgot-password email via **Resend** (`RESEND_API_KEY` + `EMAIL_FROM` wired; test sender `onboarding@resend.dev`)
@@ -70,7 +71,7 @@ Docs: http://127.0.0.1:8000/docs
 
 ### Frontend
 - [x] Login / register UI calling FastAPI
-- [x] Auth store + API client (Bearer + `withCredentials`)
+- [x] Auth store + API client (Bearer + `withCredentials` + shared refresh helper)
 - [x] Protected dashboard shell / session restore
 - [x] Forgot-password page
 - [x] Reset-password page

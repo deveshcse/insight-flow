@@ -1,4 +1,5 @@
-import { apiClient } from "@/lib/api-client"
+import { refreshAccessToken } from "@/features/auth/lib/refresh-access-token"
+import { useAuthStore } from "@/features/auth/store"
 import type {
   AuthResponse,
   ForgotPasswordPayload,
@@ -8,6 +9,7 @@ import type {
   ResetPasswordPayload,
   User,
 } from "@/features/auth/types"
+import { apiClient } from "@/lib/api-client"
 
 export async function login(payload: LoginPayload) {
   const { data } = await apiClient.post<AuthResponse>("/auth/login", payload)
@@ -20,9 +22,17 @@ export async function register(payload: RegisterPayload) {
 }
 
 /** Relies on the HTTP-only refresh_token cookie (withCredentials). */
-export async function refreshSession() {
-  const { data } = await apiClient.post<AuthResponse>("/auth/refresh")
-  return data
+export async function refreshSession(): Promise<AuthResponse> {
+  const accessToken = await refreshAccessToken()
+  const user = useAuthStore.getState().user
+  if (!accessToken || !user) {
+    throw new Error("Session refresh failed")
+  }
+  return {
+    access_token: accessToken,
+    token_type: "bearer",
+    user,
+  }
 }
 
 export async function logout() {
