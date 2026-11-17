@@ -1,0 +1,23 @@
+---
+description: Keep source files under 200 lines by splitting modules
+alwaysApply: true
+---
+
+# File size limit (200 lines)
+
+Do not grow a source file past **200 lines**. If a change would push a file over the limit, split it in the same change.
+
+## How to split
+
+- **React:** extract hooks (`use-*.ts`), column/table helpers, toolbar/grid/empty-state components.
+- **Python:** extract helpers, detectors, or route handlers into focused modules.
+- Prefer a thin orchestrator that imports named pieces; keep the public import path stable when possible.
+
+## Examples
+
+```text
+❌ document-data-review-table.tsx (500+ lines of hook + toolbar + grid)
+✅ document-data-review-table.tsx (<200) + use-document-data-review.ts + *-toolbar.tsx + *-grid.tsx
+```
+
+Counting: physical lines in the file (including blanks and comments). Generated lockfiles and migrations are exempt.
