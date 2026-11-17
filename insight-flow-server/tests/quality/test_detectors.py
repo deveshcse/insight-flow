@@ -85,6 +85,36 @@ def test_exact_duplicate_rows() -> None:
     assert signals[0]["evidence"]["row_indices"] == [2, 4]
 
 
+def test_type_violating_rows_flags_non_dates() -> None:
+    import pandas as pd
+
+    from app.connectors.quality.detectors import detect_type_violating_rows
+
+    df = pd.DataFrame(
+        {
+            "DATE": [
+                "06-05-21",
+                "06-08-21",
+                "06-11-21",
+                "06-12-21",
+                "06-15-21",
+                "06-18-21",
+                "06-20-21",
+                "06-22-21",
+                "NOT-A-DATE",
+                "SKU-APPENDIX",
+            ],
+            "AMT": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        }
+    )
+    signals = detect_type_violating_rows(df)
+    assert signals
+    assert signals[0]["kind"] == "type_violating_rows"
+    idxs = signals[0]["evidence"]["row_indices"]
+    assert 8 in idxs and 9 in idxs
+    assert 0 not in idxs
+
+
 def test_summary_rows(summary_rows_df: pd.DataFrame) -> None:
     signals = detect_summary_rows(summary_rows_df)
     assert signals

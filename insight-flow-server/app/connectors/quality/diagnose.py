@@ -227,6 +227,30 @@ def heuristic_diagnose(signals: list[QualitySignal]) -> list[QualityIssue]:
                 ),
                 "overridable": True,
             }
+        elif kind == "type_violating_rows":
+            issue_kind = "type_violating_rows"
+            idxs = list(evidence.get("row_indices") or [])
+            ranges = list(evidence.get("row_ranges") or [])
+            if ranges:
+                fix = {"op": "drop_rows", "params": {"row_ranges": ranges}}
+            else:
+                fix = {"op": "drop_rows", "params": {"row_indices": idxs}}
+            risk = "safe"
+            confidence = max(confidence, 0.9)
+            cols = evidence.get("columns") or []
+            col_bits = ", ".join(
+                f"{c.get('column')}={c.get('expected_type')}"
+                for c in cols[:4]
+                if isinstance(c, dict)
+            )
+            evidence = {
+                **evidence,
+                "reason": (
+                    f"{int(evidence.get('count') or len(idxs))} row(s) violate "
+                    f"column type definition ({col_bits or 'typed columns'})"
+                ),
+                "overridable": True,
+            }
         elif kind in {"numeric_as_text", "mixed_numeric_format"}:
             fix = {"op": "coerce_numeric", "params": {"columns": cols}}
             risk = "safe"

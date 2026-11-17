@@ -162,6 +162,10 @@ export function useInfiniteDocumentRows(
       const next = last.offset + last.rows.length
       return next < last.total_rows ? next : undefined
     },
+    getPreviousPageParam: (first) => {
+      if (first.offset <= 0) return undefined
+      return Math.max(0, first.offset - limit)
+    },
     enabled: Boolean(documentId) && enabled,
     staleTime: 30_000,
   })

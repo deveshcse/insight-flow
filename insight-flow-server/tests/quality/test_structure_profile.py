@@ -41,6 +41,22 @@ def test_compress_keep_mask() -> None:
     assert ignored == [{"start": 2, "end": 4}]
 
 
+def test_structure_profile_marks_type_violations_ignored() -> None:
+    # Mostly dates, then two garbage values in the date column.
+    lines = [b"DATE,AMT\n"]
+    for d in range(1, 10):
+        lines.append(f"2021-06-{d:02d},{d}\n".encode())
+    lines.append(b"TOTALS,99\n")
+    lines.append(b"SKU-BLOCK,0\n")
+    verdict = profile_file_structure(b"".join(lines), filename="typed.csv", use_llm=False)
+    ignored = verdict.get("ignored_row_ranges") or []
+    covered = set()
+    for r in ignored:
+        covered.update(range(int(r["start"]), int(r["end"])))
+    assert 9 in covered
+    assert 10 in covered
+
+
 def test_structure_profile_marks_exact_duplicates_ignored() -> None:
     raw = (
         b"a,b\n"

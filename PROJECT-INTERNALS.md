@@ -395,7 +395,7 @@ Column-review **LLM full-file gate** (STEP 0) is cached on the document; ask-tim
 
 `POST /documents/{id}/prepare-columns` (column review sheet) now runs **both**:
 
-1. **STEP 0** `structure_profile.profile_file_structure` — detectors on the full frame (including exact duplicate rows + duplicate blocks; no LLM required) + optional LLM on ≤48 sample rows (full cell/column content; over `FILE_PROFILE_MAX_PROMPT_CHARS` drops rows only, then skips LLM) → **rules** → `usable`/`ignored` ranges, cached as `documents.profile.file_profile` (never dumps the whole CSV to an LLM)
+1. **STEP 0** `structure_profile.profile_file_structure` — detectors on the full frame (exact duplicates, duplicate blocks, and rows that violate a column’s dominant date/numeric type; no LLM required) + optional LLM on ≤48 sample rows (full cell/column content; over `FILE_PROFILE_MAX_PROMPT_CHARS` drops rows only, then skips LLM) → **rules** → `usable`/`ignored` ranges, cached as `documents.profile.file_profile` (never dumps the whole CSV to an LLM)
 2. **Column drafts** `column_profiler.profile_csv_for_columns` (sample rows + LLM descriptions)
 
 Auto-save via `PUT /columns` persists `file_profile`. **Data tab** (`GET /documents/{id}/rows`, TanStack Table + Virtual, infinite scroll via `useInfiniteQuery`) highlights ignore rows; `PUT /documents/{id}/file-profile` saves user toggles. Ask-time analysis **reuses** the cache.
@@ -420,7 +420,7 @@ Order of work:
 
 1. Resolve verdict: cached `file_profile` if present, else `structure_profile`:
    - Parse CSV as text → DataFrame
-   - Detectors (`repeated_header`, empty/null/type-signature windows, **exact duplicate rows**, **duplicate blocks**, …) → ignore ranges (no LLM required)
+   - Detectors (`repeated_header`, empty/null/type-signature windows, **exact duplicate rows**, **duplicate blocks**, **type-violating rows** when a column’s dominant type is date/numeric, …) → ignore ranges (no LLM required)
    - Optional LLM on ≤48 sample rows (full content; row-count budget only; skipped if still over prompt budget or API fails) → extra `ignore_row_range` rules
    - Merge rules → `analysis_status` (`ready` | `partial` | `blocked`)
 2. Deterministically slice to usable ranges (empty frame when `blocked`)

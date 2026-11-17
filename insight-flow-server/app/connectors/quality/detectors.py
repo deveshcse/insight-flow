@@ -25,9 +25,12 @@ _DATEISH = re.compile(
     re.I,
 )
 _SENTINELS = {-1, 9999, 99999, -999, -9999}
+_NULLISH = re.compile(r"^\s*(n/?a|null|none|nil|-|—|\.+)?\s*$", re.I)
 _DEFAULT_BLOCK = 25
 _MIN_EMPTY_RUN = 3
 _MIN_DUP_OVERLAP = 0.7
+# Column must be this dominant before we trust its "definition".
+_TYPE_DEFINITION_RATE = 0.7
 
 
 def _block_size(n_rows: int) -> int:
@@ -54,6 +57,7 @@ def detect_all(df: pd.DataFrame) -> list[QualitySignal]:
     signals.extend(detect_column_role_mismatch(work))
     signals.extend(detect_duplicate_blocks(work))
     signals.extend(detect_exact_duplicate_rows(work))
+    signals.extend(detect_type_violating_rows(work))
     signals.extend(detect_numeric_as_text(work))
     signals.extend(detect_mixed_numeric_formats(work))
     signals.extend(detect_categorical_variants(work))
@@ -392,17 +396,7 @@ def detect_exact_duplicate_rows(df: pd.DataFrame) -> list[QualitySignal]:
     idxs = [int(i) for i in np.flatnonzero(mask.to_numpy())]
     if not idxs:
         return []
-    # Compress sparse hits into half-open ranges for ignore mapping.
-    ranges: list[list[int]] = []
-    start = idxs[0]
-    prev = idxs[0]
-    for i in idxs[1:]:
-        if i == prev + 1:
-            prev = i
-            continue
-        ranges.append([start, prev + 1])
-        start = prev = i
-    ranges.append([start, prev + 1])
+    ranges = _compress_indices(idxs)
     return [
         {
             "kind": "exact_duplicate_rows",
@@ -417,6 +411,95 @@ def detect_exact_duplicate_rows(df: pd.DataFrame) -> list[QualitySignal]:
             },
             "samples": _sample_rows(work, idxs[0], min(idxs[0] + 3, len(work))),
             "score": min(1.0, len(idxs) / max(len(work), 1)),
+        }
+    ]
+
+
+def detect_type_violating_rows(df: pd.DataFrame) -> list[QualitySignal]:
+    """Ignore rows whose values contradict a column's dominant type definition.
+
+    Example: DATE column is mostly dates → rows with plain text / SKU noise
+    in that cell are flagged. Empty / nullish cells are not treated as violations.
+    """
+    if df is None or df.empty:
+        return []
+    work = df.reset_index(drop=True)
+    n = len(work)
+    bad = np.zeros(n, dtype=bool)
+    column_defs: list[dict[str, Any]] = []
+    samples: list[dict[str, Any]] = []
+
+    for col in work.columns:
+        series = work[col]
+        buckets: list[str] = []
+        for v in series.tolist():
+            b = _value_bucket(v)
+            if b == "empty" or _is_nullish(v):
+                continue
+            buckets.append(b)
+        if len(buckets) < 8:
+            continue
+        counts = Counter(buckets)
+        dominant, dom_n = counts.most_common(1)[0]
+        if dominant not in {"date", "numeric"}:
+            continue
+        rate = dom_n / max(len(buckets), 1)
+        if rate < _TYPE_DEFINITION_RATE:
+            continue
+
+        col_bad: list[int] = []
+        for i, v in enumerate(series.tolist()):
+            if _is_nullish(v):
+                continue
+            bucket = _value_bucket(v)
+            if bucket == "empty":
+                continue
+            if bucket == dominant:
+                continue
+            # Allow numeric-looking values in date columns only when date-like.
+            if dominant == "date" and bucket == "numeric":
+                continue
+            bad[i] = True
+            col_bad.append(i)
+            if len(samples) < 8:
+                samples.append(
+                    {
+                        "row_index": i,
+                        "column": str(col),
+                        "expected": dominant,
+                        "got": bucket,
+                        "value": _sample(v),
+                    }
+                )
+        if col_bad:
+            column_defs.append(
+                {
+                    "column": str(col),
+                    "expected_type": dominant,
+                    "definition_rate": round(rate, 3),
+                    "violations": len(col_bad),
+                }
+            )
+
+    idxs = [int(i) for i in np.flatnonzero(bad)]
+    if not idxs or not column_defs:
+        return []
+    ranges = _compress_indices(idxs)
+    return [
+        {
+            "kind": "type_violating_rows",
+            "columns": [c["column"] for c in column_defs],
+            "row_range": [idxs[0], idxs[-1] + 1],
+            "evidence": {
+                "count": len(idxs),
+                "columns": column_defs,
+                "row_indices": idxs[:5000],
+                "row_ranges": ranges[:500],
+                "truncated": len(idxs) > 5000 or len(ranges) > 500,
+                "samples": samples,
+            },
+            "samples": samples[:5],
+            "score": min(1.0, 0.55 + len(idxs) / max(n, 1)),
         }
     ]
 
@@ -703,6 +786,35 @@ def _runs_from_mask(mask: np.ndarray) -> list[tuple[int, int]]:
     if start is not None:
         runs.append((start, len(mask)))
     return runs
+
+
+def _compress_indices(idxs: list[int]) -> list[list[int]]:
+    if not idxs:
+        return []
+    ranges: list[list[int]] = []
+    start = prev = idxs[0]
+    for i in idxs[1:]:
+        if i == prev + 1:
+            prev = i
+            continue
+        ranges.append([start, prev + 1])
+        start = prev = i
+    ranges.append([start, prev + 1])
+    return ranges
+
+
+def _is_nullish(value: Any) -> bool:
+    if value is None or (isinstance(value, float) and np.isnan(value)):
+        return True
+    if isinstance(value, str) and _NULLISH.match(value):
+        return True
+    try:
+        if pd.isna(value):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    text = str(value).strip()
+    return (not text) or bool(_NULLISH.match(text))
 
 
 def _type_bucket(series: pd.Series) -> str:

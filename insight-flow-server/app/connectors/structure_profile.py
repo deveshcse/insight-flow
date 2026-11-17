@@ -32,6 +32,7 @@ from app.connectors.quality.detectors import (
     detect_repeated_header_rows,
     detect_sentinel_values,
     detect_type_signature_changes,
+    detect_type_violating_rows,
 )
 from app.connectors.quality.types import QualityIssue, QualitySignal
 from app.core.config import get_settings
@@ -48,6 +49,7 @@ _STRUCTURE_DETECTORS = (
     detect_column_role_mismatch,
     detect_duplicate_blocks,
     detect_exact_duplicate_rows,
+    detect_type_violating_rows,
     detect_numeric_as_text,
     detect_categorical_variants,
     detect_sentinel_values,
@@ -105,6 +107,7 @@ def _ranges_from_issues(issues: list[QualityIssue]) -> list[dict[str, int]]:
         "possible_duplicate",
         "duplicate_block",
         "exact_duplicate_rows",
+        "type_violating_rows",
         "column_shift",
         "type_signature_change",
     }
@@ -123,8 +126,20 @@ def _ranges_from_issues(issues: list[QualityIssue]) -> list[dict[str, int]]:
             "type_signature_change",
             "duplicate_block",
             "exact_duplicate_rows",
+            "type_violating_rows",
             "null_pattern_change",
         }
+        # Whole-file realign suggestions must not wipe every row.
+        if op == "realign_columns":
+            rr = params.get("row_range") or location.get("row_range")
+            if (
+                isinstance(rr, (list, tuple))
+                and len(rr) >= 2
+                and int(rr[1]) > int(rr[0])
+                and int(rr[0]) > 0
+            ):
+                ignored.append({"start": int(rr[0]), "end": int(rr[1])})
+            continue
         is_structural = (
             op in structural_ops
             or kind in structural_kinds
@@ -360,6 +375,7 @@ def profile_file_structure(
             "column_shift",
             "possible_duplicate",
             "exact_duplicate_rows",
+            "type_violating_rows",
             "summary_row",
         }
         or str(issue.get("signal_kind") or "")
@@ -370,6 +386,7 @@ def profile_file_structure(
             "null_pattern_change",
             "duplicate_block",
             "exact_duplicate_rows",
+            "type_violating_rows",
         }
     ]
     rules: list[dict[str, Any]] = [
