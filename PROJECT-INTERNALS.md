@@ -938,6 +938,7 @@ flowchart TB
 | Stop agents (composer Stop + server cancel on disconnect) | |
 | LangGraph checkpointer (Postgres / Memory) | |
 | LangSmith tracing hooks (`LANGSMITH_*`, `@traceable` on prep/sandbox/synth) | AgentTrace UI step durations; OpenTelemetry collector export |
+| Rotating file logs (`logs/insight-flow.log`, `LOG_*` env) | Central log shipping / log UI |
 | Starter + follow-up suggestions | |
 | Quality unit/property/regression tests (`tests/quality/`) | Broader auth/isolation automated suite |
 
