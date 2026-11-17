@@ -262,11 +262,15 @@ Boot (`main.py`):
 flowchart TB
   Page["app/(dashboard)/app/..."] --> ChatShell
   ChatShell --> Composer[PromptComposer]
-  ChatShell --> Trace[AgentTrace]
-  ChatShell --> Messages[User/AssistantMessage]
-  ChatShell --> useAguiRun
-  ChatShell --> useConversation
-  ChatShell --> useDocuments
+  ChatShell --> Thread[ChatThread / ChatEmptyState]
+  ChatShell --> useChatAsk
+  ChatShell --> useChatAttachments
+  ChatShell --> useMergeChatMessages
+  useChatAsk --> useAguiRun
+  useChatAttachments --> useConversation
+  useChatAttachments --> useDocuments
+  Thread --> Trace[AgentTrace]
+  Thread --> Messages[User/AssistantMessage]
   useAguiRun --> EnsureToken["ensureAccessToken()"]
   EnsureToken --> SharedRefresh["refreshAccessToken single-flight"]
   useAguiRun --> HttpAgent["HttpAgent → /analysis/agui"]
@@ -283,7 +287,8 @@ flowchart TB
 | Session restore | `AuthBootstrap` + dashboard `RestoreSession` → shared `refreshAccessToken` |
 | Token renewal | Shared single-flight refresh (`features/auth/lib/refresh-access-token.ts`); axios 401 + AG-UI preflight + bootstrap all use it |
 | Route protection | Client-side gate (not edge middleware). `proxy.ts` is currently a passthrough |
-| Chat path | **AG-UI streaming** via `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
+| Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
+| Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 
 ---
 
@@ -897,7 +902,7 @@ Use this as a spoken outline.
 
 ### Level 5 — Frontend experience
 
-> ChatShell wires the composer, multi-CSV attachment chips, conversation history, AgentTrace, and Recharts. `useAguiRun` is the heart of the live path. A conversation can attach many CSVs; each ask sends `document_ids` and the agent cites which file(s)/columns it used.
+> ChatShell is a thin orchestrator: attachments (`useChatAttachments`), ask/HITL (`useChatAsk` → `useAguiRun`), merged messages, and `ChatThread` / composer. A conversation can attach many CSVs; each ask sends `document_ids` and the agent cites which file(s)/columns it used.
 
 ### Level 6 — Tradeoffs / honesty
 

@@ -1,93 +1,33 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
-import { toast } from "sonner"
-
 import { PromptComposer } from "@/components/prompt-composer"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import {
-  MessageScroller,
-  MessageScrollerButton,
-  MessageScrollerContent,
-  MessageScrollerItem,
-  MessageScrollerProvider,
-  MessageScrollerViewport,
-} from "@/components/ui/message-scroller"
-import { AgentTrace } from "@/features/analysis/components/agent-trace"
-import {
-  AssistantMessage,
-  UserMessage,
-} from "@/features/analysis/components/assistant-message"
+  ChatEmptyState,
+  ChatThread,
+} from "@/features/analysis/components/chat-thread"
 import { SuggestedQuestions } from "@/features/analysis/components/suggested-questions"
-import { useAguiRun } from "@/features/analysis/hooks/use-agui-run"
-import { useConversation } from "@/features/analysis/hooks/use-conversations"
+import { useChatAsk } from "@/features/analysis/hooks/use-chat-ask"
+import { useChatAttachments } from "@/features/analysis/hooks/use-chat-attachments"
+import { useMergeChatMessages } from "@/features/analysis/hooks/use-merge-chat-messages"
 import { useDocumentSuggestions } from "@/features/analysis/hooks/use-suggestions"
-import {
-  chartsFromMeta,
-  nextQuestionFromMeta,
-} from "@/features/analysis/lib/chart-spec"
-import type {
-  ChatMessage,
-  ConversationDetail,
-  SuggestedQuestion,
-} from "@/features/analysis/types"
-import { useDocuments } from "@/features/documents/hooks/use-documents"
-import type { Document } from "@/features/documents/types"
 
 type ChatShellProps = {
   conversationId?: string | null
   title?: string
 }
 
-function documentsFromConversation(
-  conversation: ConversationDetail,
-  allDocuments: Document[] | undefined
-): Document[] {
-  const links = conversation.documents || []
-  if (!links.length && conversation.document_id) {
-    const fallback = (allDocuments || []).find(
-      (d) => d.id === conversation.document_id
-    )
-    return fallback ? [fallback] : []
-  }
-  if (!links.length) return []
-  const byId = new Map((allDocuments || []).map((d) => [d.id, d]))
-  return links.map((link) => {
-    const full = byId.get(link.id)
-    if (full) return full
-    return {
-      id: link.id,
-      filename: link.filename,
-      file_type: link.file_type || "csv",
-      size_bytes: null,
-      profile: null,
-      profiled_at: null,
-      columns_configured_at: link.columns_configured_at || null,
-      columns: [],
-      created_at: conversation.created_at,
-    }
-  })
-}
-
 export function ChatShell({
   conversationId = null,
   title = "New chat",
 }: ChatShellProps) {
-  const router = useRouter()
-  // null = use derived conversation attachments; array = user override (incl. empty).
-  const [userAttachments, setUserAttachments] = useState<Document[] | null>(
-    null
-  )
-  const [attachmentsConversationId, setAttachmentsConversationId] = useState(
-    conversationId
-  )
-  const { data: conversation, isLoading } = useConversation(conversationId)
-  const { data: allDocuments } = useDocuments(Boolean(conversationId))
+  const { conversation, isLoading, attachedDocuments, setAttachedDocuments } =
+    useChatAttachments(conversationId)
   const {
-    run,
-    resolveApproval,
+    ask,
+    approve,
+    askSuggestion,
     isRunning,
     isResuming,
     pendingApproval,
@@ -98,31 +38,16 @@ export function ChatShell({
     liveNextQuestion,
     streamingText,
     statusLabel,
-    error,
-    resetLive,
-  } = useAguiRun()
+  } = useChatAsk(conversationId)
 
-  // Reset local attachment override when switching chats (render-time adjust).
-  if (conversationId !== attachmentsConversationId) {
-    setAttachmentsConversationId(conversationId)
-    setUserAttachments(null)
-  }
+  const messages = useMergeChatMessages(
+    conversationId,
+    conversation?.messages,
+    liveMessages
+  )
 
-  const derivedAttachments = useMemo(() => {
-    if (!conversationId || !conversation) return []
-    return documentsFromConversation(conversation, allDocuments)
-  }, [conversationId, conversation, allDocuments])
-
-  const attachedDocuments =
-    userAttachments !== null
-      ? userAttachments
-      : conversationId
-        ? derivedAttachments
-        : []
-
-  const activeDocument = attachedDocuments[0] || null
   const activeDocumentId =
-    activeDocument?.id || conversation?.document_id || null
+    attachedDocuments[0]?.id || conversation?.document_id || null
   const columnsReady = attachedDocuments.some((d) =>
     Boolean(d.columns_configured_at)
   )
@@ -137,110 +62,6 @@ export function ChatShell({
     isFetching: startersFetching,
   } = useDocumentSuggestions(showStarters ? activeDocumentId : null)
 
-  useEffect(() => {
-    // Keep HITL state on /app and when navigating into the interrupted chat.
-    if (
-      pendingApproval &&
-      (!conversationId ||
-        pendingApproval.conversationId === conversationId)
-    ) {
-      return
-    }
-    resetLive()
-  }, [conversationId, pendingApproval, resetLive])
-
-  const handleDocumentsChange = useCallback((documents: Document[]) => {
-    setUserAttachments(documents)
-  }, [])
-
-  const conversationMessages = conversation?.messages
-
-  const messages = useMemo(() => {
-    const historyMessages: ChatMessage[] = !conversationMessages
-      ? []
-      : conversationMessages
-          .filter((m) => m.role === "user" || m.role === "assistant")
-          .map((m) => ({
-            id: m.id,
-            role: m.role as "user" | "assistant",
-            content: m.content,
-            charts:
-              m.role === "assistant" ? chartsFromMeta(m.meta) : undefined,
-            nextQuestion:
-              m.role === "assistant" ? nextQuestionFromMeta(m.meta) : null,
-          }))
-
-    if (!conversationId) return liveMessages
-    if (liveMessages.length === 0) return historyMessages
-
-    const liveIds = new Set(liveMessages.map((m) => m.id))
-    return [
-      ...historyMessages.filter((m) => !liveIds.has(m.id)),
-      ...liveMessages,
-    ]
-  }, [conversationId, conversationMessages, liveMessages])
-
-  useEffect(() => {
-    if (error) toast.error(error)
-  }, [error])
-
-  async function handleAsk(payload: {
-    question: string
-    documents: Document[]
-  }) {
-    try {
-      const documentIds = payload.documents.map((d) => d.id)
-      const result = await run({
-        question: payload.question,
-        documentIds,
-        documentId: documentIds[0],
-        conversationId,
-      })
-      if (!result.conversationId) return
-      if (result.interrupted) {
-        if (!conversationId || result.created) {
-          router.push(`/app/c/${result.conversationId}`)
-        }
-        return
-      }
-      if (!conversationId || result.created) {
-        router.push(`/app/c/${result.conversationId}`)
-      } else {
-        resetLive()
-      }
-    } catch {
-      // useAguiRun already sets error state; the effect below toasts it.
-    }
-  }
-
-  async function handleApproval(approved: boolean) {
-    try {
-      const result = await resolveApproval(approved)
-      if (!result?.conversationId) return
-      if (!conversationId) {
-        router.push(`/app/c/${result.conversationId}`)
-      } else if (!approved) {
-        resetLive()
-      } else {
-        resetLive()
-      }
-    } catch {
-      // useAguiRun already sets error state; the effect below toasts it.
-    }
-  }
-
-  async function handleSuggestion(suggestion: SuggestedQuestion) {
-    const configured = attachedDocuments.filter((d) =>
-      Boolean(d.columns_configured_at)
-    )
-    if (!configured.length) {
-      toast.error("Attach at least one configured CSV first.")
-      return
-    }
-    await handleAsk({ question: suggestion.question, documents: configured })
-  }
-
-  const headerTitle = conversation?.title || title
   const hasAssistantReply = liveMessages.some((m) => m.role === "assistant")
   const showLiveTrace =
     isRunning ||
@@ -254,118 +75,54 @@ export function ChatShell({
     !showLiveTrace &&
     !isLoading &&
     !pendingApproval
-
   const followUp =
     (!isRunning && liveNextQuestion) ||
     (!isRunning &&
-      messages.length > 0 &&
       [...messages].reverse().find((m) => m.role === "assistant")
         ?.nextQuestion) ||
     null
-
   const starters = starterData?.suggestions || []
+  const onSuggestion = (s: (typeof starters)[number]) => {
+    void askSuggestion(s, attachedDocuments)
+  }
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
         <SidebarTrigger className="-ms-1" />
         <Separator orientation="vertical" className="me-2 h-4" />
-        <h1 className="truncate text-sm font-medium">{headerTitle}</h1>
+        <h1 className="truncate text-sm font-medium">
+          {conversation?.title || title}
+        </h1>
       </header>
 
       <div className="relative min-h-0 flex-1 overflow-hidden pb-30">
         {isEmpty ? (
-          <div className="flex h-full flex-col items-center justify-center gap-6 px-4">
-            <div className="max-w-md text-center">
-              <h2 className="text-lg font-semibold tracking-tight">
-                Ask anything about your data
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                {attachedDocuments.length
-                  ? "These are the most useful questions for this file. Click one to run it."
-                  : "Attach one or more CSVs and we’ll suggest the top questions you can ask."}
-              </p>
-            </div>
-            {attachedDocuments.length ? (
-              <div className="w-full max-w-2xl">
-                <SuggestedQuestions
-                  title="Top questions for this file"
-                  suggestions={starters}
-                  isLoading={startersLoading || startersFetching}
-                  disabled={isRunning}
-                  onSelect={handleSuggestion}
-                />
-              </div>
-            ) : null}
-          </div>
+          <ChatEmptyState
+            hasAttachments={attachedDocuments.length > 0}
+            starters={starters}
+            startersLoading={startersLoading || startersFetching}
+            disabled={isRunning}
+            onSuggestion={onSuggestion}
+          />
         ) : (
-          <MessageScrollerProvider>
-            <MessageScroller className="h-full">
-              <MessageScrollerViewport>
-                <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-6">
-                  {messages.map((message, index) => (
-                    <MessageScrollerItem
-                      key={message.id}
-                      scrollAnchor={
-                        index === messages.length - 1 &&
-                        !showStreaming &&
-                        !followUp
-                      }
-                    >
-                      {message.role === "assistant" ? (
-                        <AssistantMessage
-                          content={message.content}
-                          charts={message.charts}
-                        />
-                      ) : (
-                        <UserMessage content={message.content} />
-                      )}
-                    </MessageScrollerItem>
-                  ))}
-
-                  {showLiveTrace ? (
-                    <MessageScrollerItem scrollAnchor={!showStreaming}>
-                      <div className="pl-10">
-                        <AgentTrace
-                          steps={liveSteps}
-                          tools={liveTools}
-                          statusLabel={statusLabel}
-                          pendingApproval={pendingApproval}
-                          approvalBusy={isResuming}
-                          onApprove={() => void handleApproval(true)}
-                          onCancelApproval={() => void handleApproval(false)}
-                        />
-                      </div>
-                    </MessageScrollerItem>
-                  ) : null}
-
-                  {showStreaming ? (
-                    <MessageScrollerItem scrollAnchor>
-                      <AssistantMessage
-                        content={streamingText}
-                        charts={liveCharts}
-                        streaming
-                      />
-                    </MessageScrollerItem>
-                  ) : null}
-
-                  {!isRunning && followUp ? (
-                    <MessageScrollerItem scrollAnchor>
-                      <div className="pl-10">
-                        <SuggestedQuestions
-                          title="Ask next"
-                          suggestions={[followUp]}
-                          disabled={isRunning}
-                          onSelect={handleSuggestion}
-                        />
-                      </div>
-                    </MessageScrollerItem>
-                  ) : null}
-                </MessageScrollerContent>
-              </MessageScrollerViewport>
-              <MessageScrollerButton />
-            </MessageScroller>
-          </MessageScrollerProvider>
+          <ChatThread
+            messages={messages}
+            isRunning={isRunning}
+            showLiveTrace={showLiveTrace}
+            showStreaming={showStreaming}
+            streamingText={streamingText}
+            liveCharts={liveCharts}
+            liveSteps={liveSteps}
+            liveTools={liveTools}
+            statusLabel={statusLabel}
+            pendingApproval={pendingApproval}
+            approvalBusy={isResuming}
+            followUp={followUp}
+            onApprove={() => void approve(true)}
+            onCancelApproval={() => void approve(false)}
+            onSuggestion={onSuggestion}
+          />
         )}
       </div>
 
@@ -376,7 +133,7 @@ export function ChatShell({
               title="Or try one of these"
               suggestions={starters.slice(0, 3)}
               disabled={isRunning}
-              onSelect={handleSuggestion}
+              onSelect={onSuggestion}
             />
           ) : null}
           <PromptComposer
@@ -384,8 +141,8 @@ export function ChatShell({
             attachedDocuments={attachedDocuments}
             isRunning={isRunning || Boolean(pendingApproval)}
             statusLabel={statusLabel}
-            onDocumentsChange={handleDocumentsChange}
-            onAsk={handleAsk}
+            onDocumentsChange={setAttachedDocuments}
+            onAsk={ask}
           />
         </div>
       </div>
