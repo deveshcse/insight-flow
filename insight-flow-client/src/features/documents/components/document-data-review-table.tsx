@@ -24,6 +24,7 @@ import type {
   Document,
   DocumentProfile,
   DocumentRow,
+  DocumentRowStatusFilter,
 } from "@/features/documents/types"
 import { cn } from "@/lib/utils"
 
@@ -49,7 +50,15 @@ export function DocumentDataReviewTable({
   const [startOffset, setStartOffset] = useState(0)
   const [pageInput, setPageInput] = useState("1")
   const [pageFocused, setPageFocused] = useState(false)
-  const rowsQuery = useInfiniteDocumentRows(document.id, PAGE, true, startOffset)
+  const [statusFilter, setStatusFilter] =
+    useState<DocumentRowStatusFilter>("all")
+  const rowsQuery = useInfiniteDocumentRows(
+    document.id,
+    PAGE,
+    true,
+    startOffset,
+    statusFilter
+  )
   const saveProfile = useSaveFileProfile()
   const scrollRef = useRef<HTMLDivElement>(null)
   const pendingScrollAdjust = useRef<{
@@ -221,10 +230,15 @@ export function DocumentDataReviewTable({
   useEffect(() => {
     pendingScrollAdjust.current = null
     scrollRef.current?.scrollTo({ top: 0 })
-  }, [startOffset])
+  }, [startOffset, statusFilter])
 
   const dirty = Object.keys(overrides).length > 0
   const total = meta?.total_rows ?? 0
+  const fileTotal =
+    meta?.file_row_count ??
+    profile?.row_count ??
+    (meta ? meta.kept + meta.ignored : 0) ||
+    total
   const loaded = flatRows.length
   const colCount = Math.max(2, (meta?.columns.length || 0) + 2)
   const loadingDirection = rowsQuery.isFetchingPreviousPage
@@ -241,11 +255,18 @@ export function DocumentDataReviewTable({
     setStartOffset((page - 1) * PAGE)
   }
 
+  function changeStatusFilter(next: DocumentRowStatusFilter) {
+    if (next === statusFilter) return
+    setStatusFilter(next)
+    setStartOffset(0)
+    setPageInput("1")
+  }
+
   function handleSave() {
     const fp = profile?.file_profile
     const usable = fp?.usable_row_ranges || []
     const ignored = fp?.ignored_row_ranges || []
-    const next = applyStatusOverrides(total, usable, ignored, overrides)
+    const next = applyStatusOverrides(fileTotal, usable, ignored, overrides)
     saveProfile.mutate(
       {
         documentId: document.id,
@@ -300,11 +321,39 @@ export function DocumentDataReviewTable({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
-        <span>
-          {meta.kept.toLocaleString()} keep · {meta.ignored.toLocaleString()}{" "}
-          ignore · {total.toLocaleString()} rows
-          {meta.analysis_status ? ` · ${meta.analysis_status}` : ""}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span>
+            {meta.kept.toLocaleString()} keep · {meta.ignored.toLocaleString()}{" "}
+            ignore · {fileTotal.toLocaleString()} rows
+            {meta.analysis_status ? ` · ${meta.analysis_status}` : ""}
+          </span>
+          <div
+            className="flex items-center rounded-md border p-0.5"
+            role="group"
+            aria-label="Filter rows by status"
+          >
+            {(
+              [
+                ["all", "All"],
+                ["keep", "Keep"],
+                ["ignore", "Ignored"],
+              ] as const
+            ).map(([value, label]) => (
+              <Button
+                key={value}
+                type="button"
+                size="sm"
+                variant={statusFilter === value ? "default" : "ghost"}
+                className="h-7 px-2"
+                onClick={() => changeStatusFilter(value)}
+              >
+                {label}
+                {value === "ignore" ? ` (${meta.ignored.toLocaleString()})` : ""}
+                {value === "keep" ? ` (${meta.kept.toLocaleString()})` : ""}
+              </Button>
+            ))}
+          </div>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <form
             className="flex items-center gap-1.5"
@@ -345,7 +394,11 @@ export function DocumentDataReviewTable({
             </Button>
           </form>
           <span className="tabular-nums">
-            from row {(loadedOffset + 1).toLocaleString()}
+            {statusFilter === "all"
+              ? `from row ${(loadedOffset + 1).toLocaleString()}`
+              : `showing ${loaded.toLocaleString()} of ${total.toLocaleString()} ${
+                  statusFilter === "ignore" ? "ignored" : "kept"
+                }`}
             {loadingDirection === "earlier"
               ? " · loading earlier…"
               : loadingDirection === "later"

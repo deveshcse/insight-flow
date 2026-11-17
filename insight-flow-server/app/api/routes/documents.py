@@ -104,6 +104,7 @@ async def list_document_rows(
     document_id: UUID,
     offset: int = 0,
     limit: int = 100,
+    status: str = "all",
     session: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> DocumentRowsResponse:
@@ -113,6 +114,7 @@ async def list_document_rows(
         document_id=document_id,
         offset=offset,
         limit=limit,
+        status_filter=status,
     )
 
 

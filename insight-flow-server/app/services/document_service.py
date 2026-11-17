@@ -376,6 +376,7 @@ async def list_document_rows(
     document_id: UUID,
     offset: int = 0,
     limit: int = 100,
+    status_filter: str = "all",
 ) -> DocumentRowsResponse:
     """Paginated raw rows with keep/ignore status from cached file_profile."""
     from app.connectors.llm_file_profile import (
@@ -391,6 +392,13 @@ async def list_document_rows(
             detail="Row review is currently only supported for CSV files",
         )
 
+    filter_key = str(status_filter or "all").strip().lower()
+    if filter_key not in {"all", "keep", "ignore"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="status must be one of: all, keep, ignore",
+        )
+
     content = storage_service.download_bytes(doc.storage_path)
     header, data = load_csv_as_text_table(content)
     total = len(data)
@@ -402,14 +410,39 @@ async def list_document_rows(
         # No structure profile yet — treat all as keep.
         usable = [{"start": 0, "end": total}]
 
+    def _is_ignore(idx: int) -> bool:
+        return bool(
+            row_in_ranges(idx, ignored)
+            or (usable and not row_in_ranges(idx, usable))
+        )
+
+    kept = sum(int(r["end"]) - int(r["start"]) for r in usable) if usable else 0
+    ignored_n = sum(int(r["end"]) - int(r["start"]) for r in ignored)
+    if usable and ignored:
+        pass
+    elif not ignored and total:
+        kept = total
+        ignored_n = 0
+
     start = max(0, int(offset))
     page_size = max(1, min(int(limit), 500))
-    end = min(total, start + page_size)
+
+    if filter_key == "all":
+        end = min(total, start + page_size)
+        page_indices = list(range(start, end))
+        page_total = total
+    else:
+        matching = [
+            idx
+            for idx in range(total)
+            if (_is_ignore(idx) if filter_key == "ignore" else not _is_ignore(idx))
+        ]
+        page_total = len(matching)
+        page_indices = matching[start : start + page_size]
+
     rows: list[DocumentRowPublic] = []
-    for idx in range(start, end):
-        is_ignore = row_in_ranges(idx, ignored) or (
-            usable and not row_in_ranges(idx, usable)
-        )
+    for idx in page_indices:
+        is_ignore = _is_ignore(idx)
         values = {
             header[c_i] if c_i < len(header) else f"col_{c_i}": (
                 data[idx][c_i] if c_i < len(data[idx]) else ""
@@ -424,23 +457,17 @@ async def list_document_rows(
             )
         )
 
-    kept = sum(int(r["end"]) - int(r["start"]) for r in usable) if usable else 0
-    ignored_n = sum(int(r["end"]) - int(r["start"]) for r in ignored)
-    if usable and ignored:
-        pass
-    elif not ignored and total:
-        kept = total
-        ignored_n = 0
-
     return DocumentRowsResponse(
         document_id=doc.id,
         filename=doc.filename,
         columns=header,
-        total_rows=total,
+        total_rows=page_total,
         offset=start,
         limit=page_size,
         kept=kept,
         ignored=ignored_n,
+        status_filter=filter_key,  # type: ignore[arg-type]
+        file_row_count=total,
         analysis_status=fp.get("analysis_status"),
         data_handling=fp.get("data_handling"),
         rows=rows,

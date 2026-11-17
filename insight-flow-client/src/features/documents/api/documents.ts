@@ -73,7 +73,11 @@ export async function deleteDocument(documentId: string) {
 
 export async function listDocumentRows(
   documentId: string,
-  opts?: { offset?: number; limit?: number }
+  opts?: {
+    offset?: number
+    limit?: number
+    status?: "all" | "keep" | "ignore"
+  }
 ) {
   const { data } = await apiClient.get<DocumentRowsResponse>(
     `/documents/${documentId}/rows`,
@@ -81,6 +85,7 @@ export async function listDocumentRows(
       params: {
         offset: opts?.offset ?? 0,
         limit: opts?.limit ?? 100,
+        status: opts?.status ?? "all",
       },
     }
   )

@@ -396,7 +396,7 @@ Column-review **LLM full-file gate** (STEP 0) is cached on the document; ask-tim
 `POST /documents/{id}/prepare-columns` (column review sheet) now runs **both**:
 
 1. **STEP 0** `structure_profile.profile_file_structure` — detectors on the full frame (exact duplicates, duplicate blocks, and rows that violate a column’s dominant date/numeric type; no LLM required) + optional LLM on ≤48 sample rows (full cell/column content; over `FILE_PROFILE_MAX_PROMPT_CHARS` drops rows only, then skips LLM) → **rules** → `usable`/`ignored` ranges, cached as `documents.profile.file_profile` (never dumps the whole CSV to an LLM)
-2. **Column drafts** `column_profiler.profile_csv_for_columns` (sample rows + LLM descriptions)
+2. **Column drafts** `column_profiler.profile_csv_for_columns` (sample rows + LLM descriptions; auto-ignores Unnamed / entirely empty / **mostly empty ≥70% blank/N/A/-** columns)
 
 Auto-save via `PUT /columns` persists `file_profile` and **invalidates** the Data-tab rows query so keep/ignore refreshes after Re-run. **Data tab** (`GET /documents/{id}/rows`, TanStack Table + Virtual, bidirectional infinite scroll) highlights ignore rows; `PUT /documents/{id}/file-profile` saves user toggles. Plain decimals (`1.00`) count as numeric, not dates, for type-violation ignores. Ask-time analysis **reuses** the cache.
 

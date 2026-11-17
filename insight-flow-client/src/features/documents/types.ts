@@ -82,6 +82,8 @@ export type DocumentRow = {
   values: Record<string, unknown>
 }
 
+export type DocumentRowStatusFilter = "all" | "keep" | "ignore"
+
 export type DocumentRowsResponse = {
   document_id: string
   filename: string
@@ -91,6 +93,8 @@ export type DocumentRowsResponse = {
   limit: number
   kept: number
   ignored: number
+  status_filter?: DocumentRowStatusFilter
+  file_row_count?: number | null
   analysis_status?: string | null
   data_handling?: string | null
   rows: DocumentRow[]

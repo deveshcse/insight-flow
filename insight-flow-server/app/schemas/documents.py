@@ -126,6 +126,9 @@ class DocumentRowsResponse(BaseModel):
     limit: int
     kept: int
     ignored: int
+    # all | keep | ignore — total_rows is the filtered match count when not all.
+    status_filter: Literal["all", "keep", "ignore"] = "all"
+    file_row_count: int | None = None
     analysis_status: str | None = None
     data_handling: str | None = None
     rows: list[DocumentRowPublic] = Field(default_factory=list)

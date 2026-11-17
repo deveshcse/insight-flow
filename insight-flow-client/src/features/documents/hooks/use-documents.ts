@@ -144,9 +144,11 @@ export function useInfiniteDocumentRows(
   documentId: string | null | undefined,
   limit = DEFAULT_ROW_PAGE,
   enabled = true,
-  startOffset = 0
+  startOffset = 0,
+  status: "all" | "keep" | "ignore" = "all"
 ) {
   const safeStart = Math.max(0, Math.floor(startOffset))
+  const statusFilter = status || "all"
   return useInfiniteQuery<
     DocumentRowsResponse,
     Error,
@@ -157,10 +159,15 @@ export function useInfiniteDocumentRows(
     queryKey: documentKeys.rowsInfinite(
       documentId || "none",
       limit,
-      safeStart
+      safeStart,
+      statusFilter
     ),
     queryFn: ({ pageParam }) =>
-      listDocumentRows(documentId!, { offset: pageParam, limit }),
+      listDocumentRows(documentId!, {
+        offset: pageParam,
+        limit,
+        status: statusFilter,
+      }),
     initialPageParam: safeStart,
     getNextPageParam: (last) => {
       const next = last.offset + last.rows.length
