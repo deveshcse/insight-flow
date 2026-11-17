@@ -398,7 +398,7 @@ Column-review **LLM full-file gate** (STEP 0) is cached on the document; ask-tim
 1. **STEP 0** `structure_profile.profile_file_structure` — detectors on the full frame (exact duplicates, duplicate blocks, and rows that violate a column’s dominant date/numeric type; no LLM required) + optional LLM on ≤48 sample rows (full cell/column content; over `FILE_PROFILE_MAX_PROMPT_CHARS` drops rows only, then skips LLM) → **rules** → `usable`/`ignored` ranges, cached as `documents.profile.file_profile` (never dumps the whole CSV to an LLM)
 2. **Column drafts** `column_profiler.profile_csv_for_columns` (sample rows + LLM descriptions; auto-ignores Unnamed / entirely empty / **mostly empty ≥70% blank/N/A/-** columns)
 
-Auto-save via `PUT /columns` persists `file_profile` and **invalidates** the Data-tab rows query so keep/ignore refreshes after Re-run. **Data tab** (`GET /documents/{id}/rows?status=all|keep|ignore`, TanStack Table + Virtual, bidirectional infinite scroll) filters/highlights ignore rows; `PUT /documents/{id}/file-profile` saves user toggles. Plain decimals (`1.00`) count as numeric, not dates, for type-violation ignores. Ask-time analysis **reuses** the cache.
+Auto-save via `PUT /columns` persists `file_profile` and **invalidates** the Data-tab rows query so keep/ignore refreshes after Re-run. **Data tab** (`GET /documents/{id}/rows?status=all|keep|ignore`, TanStack Table + Virtual, bidirectional infinite scroll) filters/highlights ignore rows; kept/ignored counts use the same membership mask as `?status=` (including usable gaps). The client also filters by effective keep/ignore (clears local overrides on filter change) so Ignored never shows Keep-checked rows. `PUT /documents/{id}/file-profile` saves user toggles. Plain decimals (`1.00`) count as numeric, not dates, for type-violation ignores. Ask-time analysis **reuses** the cache.
 
 Lightweight summary stored on `documents.profile`:
 
@@ -677,7 +677,7 @@ sequenceDiagram
 
 **Timeline order in `AgentTrace` (analysis path):** `data_prep` (apply cached STEP 0 `file_profile`, or live scan if missing) → discovery → (stop if blocked) → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer.
 
-**Column review sheet:** prepare-columns runs structure STEP 0 + column descriptions; **Data** tab (TanStack Table + Virtual) bidirectionally infinite-scrolls rows (`useInfiniteDocumentRows`) with All/Keep/Ignored filter (`?status=`), page jump, keep/ignore highlighting, and save via `/file-profile`.
+**Column review sheet:** prepare-columns runs structure STEP 0 + column descriptions; **Data** tab (TanStack Table + Virtual) bidirectionally infinite-scrolls rows (`useInfiniteDocumentRows`) with All/Keep/Ignored filter (`?status=` + client effective-status filter), page jump, keep/ignore highlighting (Keep checked only when effective=`keep`), and save via `/file-profile`.
 
 **Package layout (`app/services/agui_service/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `suggest_path.py`, `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.services.agui_service import stream_agui_run`.
 

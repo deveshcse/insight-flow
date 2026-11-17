@@ -416,13 +416,11 @@ async def list_document_rows(
             or (usable and not row_in_ranges(idx, usable))
         )
 
-    kept = sum(int(r["end"]) - int(r["start"]) for r in usable) if usable else 0
-    ignored_n = sum(int(r["end"]) - int(r["start"]) for r in ignored)
-    if usable and ignored:
-        pass
-    elif not ignored and total:
-        kept = total
-        ignored_n = 0
+    # Build keep/ignore membership once so counts and ?status= pagination agree
+    # (summing usable/ignored ranges alone can hide gaps when ignored is empty).
+    ignore_flags = [_is_ignore(idx) for idx in range(total)] if total else []
+    ignored_n = sum(1 for flag in ignore_flags if flag)
+    kept = max(0, total - ignored_n)
 
     start = max(0, int(offset))
     page_size = max(1, min(int(limit), 500))
@@ -432,17 +430,16 @@ async def list_document_rows(
         page_indices = list(range(start, end))
         page_total = total
     else:
+        want_ignore = filter_key == "ignore"
         matching = [
-            idx
-            for idx in range(total)
-            if (_is_ignore(idx) if filter_key == "ignore" else not _is_ignore(idx))
+            idx for idx, flag in enumerate(ignore_flags) if flag is want_ignore
         ]
         page_total = len(matching)
         page_indices = matching[start : start + page_size]
 
     rows: list[DocumentRowPublic] = []
     for idx in page_indices:
-        is_ignore = _is_ignore(idx)
+        is_ignore = bool(ignore_flags[idx]) if idx < len(ignore_flags) else _is_ignore(idx)
         values = {
             header[c_i] if c_i < len(header) else f"col_{c_i}": (
                 data[idx][c_i] if c_i < len(data[idx]) else ""

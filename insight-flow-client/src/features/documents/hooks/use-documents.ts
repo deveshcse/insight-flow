@@ -170,6 +170,7 @@ export function useInfiniteDocumentRows(
       }),
     initialPageParam: safeStart,
     getNextPageParam: (last) => {
+      if (!last.rows.length) return undefined
       const next = last.offset + last.rows.length
       return next < last.total_rows ? next : undefined
     },

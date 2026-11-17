@@ -76,14 +76,21 @@ export function DocumentDataReviewTable({
   )
   const totalPages = Math.max(1, Math.ceil((meta?.total_rows ?? 0) / PAGE) || 1)
 
-  const data = useMemo<RowView[]>(
-    () =>
-      flatRows.map((row) => ({
+  const data = useMemo<RowView[]>(() => {
+    const mapped = flatRows.map((row) => {
+      const apiStatus: RowStatus =
+        row.status === "ignore" ? "ignore" : "keep"
+      return {
         ...row,
-        effective: overrides[row.row_index] ?? row.status,
-      })),
-    [flatRows, overrides]
-  )
+        status: apiStatus,
+        effective: overrides[row.row_index] ?? apiStatus,
+      }
+    })
+    // Client-side safety net: honor the active filter even if a page was
+    // cached under the wrong key, and hide rows flipped by local overrides.
+    if (statusFilter === "all") return mapped
+    return mapped.filter((row) => row.effective === statusFilter)
+  }, [flatRows, overrides, statusFilter])
 
   const columns = useMemo(() => {
     const cols = meta?.columns || []
@@ -96,14 +103,19 @@ export function DocumentDataReviewTable({
           const kept = item.effective === "keep"
           return (
             <Checkbox
+              key={`${item.row_index}-${item.effective}`}
               checked={kept}
               onCheckedChange={(checked) => {
                 setOverrides((prev) => ({
                   ...prev,
-                  [item.row_index]: checked ? "keep" : "ignore",
+                  [item.row_index]: checked === true ? "keep" : "ignore",
                 }))
               }}
-              aria-label={`Keep row ${item.row_index}`}
+              aria-label={
+                kept
+                  ? `Keep row ${item.row_index}`
+                  : `Ignored row ${item.row_index} (unchecked = ignore)`
+              }
             />
           )
         },
@@ -132,12 +144,15 @@ export function DocumentDataReviewTable({
         })
       ),
     ])
-  }, [meta?.columns])
+    // Rebuild when row statuses change — Table v9 cell renders can otherwise keep a stale checked state.
+  }, [meta?.columns, data, statusFilter])
 
   const table = useTable({
     features,
     columns,
     data,
+    // Stable ids so virtualized recycled cells don't keep a prior row's checked state.
+    getRowId: (row) => String(row.row_index),
   })
 
   const tableRows = table.getRowModel().rows
@@ -242,7 +257,6 @@ export function DocumentDataReviewTable({
     meta?.file_row_count ??
     profile?.row_count ??
     (meta ? meta.kept + meta.ignored : total)
-  const loaded = flatRows.length
   const colCount = Math.max(2, (meta?.columns.length || 0) + 2)
   const loadingDirection = rowsQuery.isFetchingPreviousPage
     ? "earlier"
@@ -260,6 +274,7 @@ export function DocumentDataReviewTable({
 
   function changeStatusFilter(next: DocumentRowStatusFilter) {
     if (next === statusFilter) return
+    setOverrides({})
     setStatusFilter(next)
     setStartOffset(0)
     setPageInput("1")
@@ -297,7 +312,10 @@ export function DocumentDataReviewTable({
     )
   }
 
-  if (rowsQuery.isLoading) {
+  const filterMismatch =
+    Boolean(meta?.status_filter) && meta?.status_filter !== statusFilter
+
+  if (rowsQuery.isLoading || filterMismatch) {
     return (
       <div className="flex h-64 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
         <LoaderCircleIcon className="size-6 animate-spin" />
@@ -399,7 +417,7 @@ export function DocumentDataReviewTable({
           <span className="tabular-nums">
             {statusFilter === "all"
               ? `from row ${(loadedOffset + 1).toLocaleString()}`
-              : `showing ${loaded.toLocaleString()} of ${total.toLocaleString()} ${
+              : `showing ${data.length.toLocaleString()} of ${total.toLocaleString()} ${
                   statusFilter === "ignore" ? "ignored" : "kept"
                 }`}
             {loadingDirection === "earlier"
@@ -441,83 +459,102 @@ export function DocumentDataReviewTable({
       ) : null}
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
-        <table className="w-max min-w-full border-collapse text-left text-xs">
-          <thead className="sticky top-0 z-10 bg-background">
-            {table.getHeaderGroups().map((group) => (
-              <tr key={group.id} className="border-b">
-                {group.headers.map((header) => (
-                  <th
-                    key={header.id}
-                    className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground"
-                  >
-                    {header.isPlaceholder ? null : (
-                      <table.FlexRender header={header} />
-                    )}
-                  </th>
-                ))}
-              </tr>
-            ))}
-          </thead>
-          <tbody>
-            {paddingTop > 0 ? (
-              <tr aria-hidden>
-                <td
-                  colSpan={colCount}
-                  style={{ height: paddingTop, padding: 0, border: 0 }}
-                />
-              </tr>
+        {data.length === 0 && !rowsQuery.isFetching ? (
+          <div className="flex h-48 flex-col items-center justify-center gap-1 px-4 text-sm text-muted-foreground">
+            <p>
+              {statusFilter === "ignore"
+                ? meta.ignored === 0
+                  ? "No ignored rows in the current structure profile."
+                  : "No ignored rows in this view."
+                : statusFilter === "keep"
+                  ? "No kept rows in this view."
+                  : "No rows to show."}
+            </p>
+            {statusFilter !== "all" ? (
+              <p className="text-xs">
+                Switch to All, or Re-run structure detection to refresh keep/ignore.
+              </p>
             ) : null}
-            {virtualItems.map((virtualRow) => {
-              const row = tableRows[virtualRow.index]
-              if (!row) return null
-              const ignored = row.original.effective === "ignore"
-              return (
-                <tr
-                  key={row.original.row_index}
-                  data-index={virtualRow.index}
-                  data-status={row.original.effective}
-                  ref={virtualizer.measureElement}
-                  className={cn(
-                    "border-b",
-                    ignored
-                      ? "bg-destructive/15 text-muted-foreground"
-                      : "bg-background"
-                  )}
-                >
-                  {row.getAllCells().map((cell) => (
-                    <td
-                      key={cell.id}
-                      className={cn(
-                        "px-2 py-1.5 align-middle",
-                        ignored &&
-                          "line-through decoration-destructive/50 opacity-80"
-                      )}
+          </div>
+        ) : (
+          <table className="w-max min-w-full border-collapse text-left text-xs">
+            <thead className="sticky top-0 z-10 bg-background">
+              {table.getHeaderGroups().map((group) => (
+                <tr key={group.id} className="border-b">
+                  {group.headers.map((header) => (
+                    <th
+                      key={header.id}
+                      className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground"
                     >
-                      <table.FlexRender cell={cell} />
-                    </td>
+                      {header.isPlaceholder ? null : (
+                        <table.FlexRender header={header} />
+                      )}
+                    </th>
                   ))}
                 </tr>
-              )
-            })}
-            {paddingBottom > 0 ? (
-              <tr aria-hidden>
-                <td
-                  colSpan={colCount}
-                  style={{ height: paddingBottom, padding: 0, border: 0 }}
-                />
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
+              ))}
+            </thead>
+            <tbody>
+              {paddingTop > 0 ? (
+                <tr aria-hidden>
+                  <td
+                    colSpan={colCount}
+                    style={{ height: paddingTop, padding: 0, border: 0 }}
+                  />
+                </tr>
+              ) : null}
+              {virtualItems.map((virtualRow) => {
+                const row = tableRows[virtualRow.index]
+                if (!row) return null
+                const ignored = row.original.effective === "ignore"
+                return (
+                  <tr
+                    key={`${row.original.row_index}-${row.original.effective}`}
+                    data-index={virtualRow.index}
+                    data-status={row.original.effective}
+                    ref={virtualizer.measureElement}
+                    className={cn(
+                      "border-b",
+                      ignored
+                        ? "bg-destructive/15 text-muted-foreground"
+                        : "bg-background"
+                    )}
+                  >
+                    {row.getAllCells().map((cell) => (
+                      <td
+                        key={cell.id}
+                        className={cn(
+                          "px-2 py-1.5 align-middle",
+                          ignored &&
+                            "line-through decoration-destructive/50 opacity-80"
+                        )}
+                      >
+                        <table.FlexRender cell={cell} />
+                      </td>
+                    ))}
+                  </tr>
+                )
+              })}
+              {paddingBottom > 0 ? (
+                <tr aria-hidden>
+                  <td
+                    colSpan={colCount}
+                    style={{ height: paddingBottom, padding: 0, border: 0 }}
+                  />
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        )}
         {rowsQuery.isFetchingNextPage ? (
           <div className="flex items-center justify-center gap-2 py-3 text-xs text-muted-foreground">
             <LoaderCircleIcon className="size-4 animate-spin" />
             Loading more rows…
           </div>
         ) : null}
-        {!rowsQuery.hasNextPage && loaded > 0 ? (
+        {!rowsQuery.hasNextPage && data.length > 0 ? (
           <p className="py-3 text-center text-xs text-muted-foreground">
-            End of file
+            {statusFilter === "all" ? "End of file" : "End of filtered rows"}
           </p>
         ) : null}
       </div>
