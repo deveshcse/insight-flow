@@ -28,6 +28,7 @@ export function ChatShell({
     ask,
     approve,
     askSuggestion,
+    abort,
     isRunning,
     isResuming,
     pendingApproval,
@@ -143,6 +144,10 @@ export function ChatShell({
             statusLabel={statusLabel}
             onDocumentsChange={setAttachedDocuments}
             onAsk={ask}
+            onStop={() => {
+              if (pendingApproval) void approve(false)
+              else abort()
+            }}
           />
         </div>
       </div>

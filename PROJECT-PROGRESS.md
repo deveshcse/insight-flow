@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
 **Last updated:** 2026-11-17  
-**Current focus:** DQ stage hardened (report shape, summary-row policy, explorer sandbox `df or` fix); verify on real messy CSV + Phase 6 charts
+**Current focus:** Chat UX — suggest-questions short-circuit, Stop agents, live step progress; verify on real messy CSV
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -174,6 +174,9 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] AG-UI streaming endpoint (`POST /analysis/agui` SSE)
 - [x] `@ag-ui/client` HttpAgent live agent timeline + streamed answer
 - [x] Human-in-the-loop approval for large-scope runs (`approval_gate` + AG-UI interrupt/resume)
+- [x] Intent routing: “suggest questions” etc. skip full STEP 0 / explorer pipeline
+- [x] Live `data_prep` + `step_progress` events so Discovery is not a black box during STEP 0
+- [x] Stop agents control (composer) + server cancel on client disconnect
 - [ ] CopilotKit UI kit (optional later; custom composer kept)
 
 **Done when:** follow-up questions keep context; UI shows live agent steps.

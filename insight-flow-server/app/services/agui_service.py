@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
@@ -28,11 +29,12 @@ from ag_ui.core import (
 )
 from ag_ui.core.types import RunAgentInput
 from ag_ui.encoder import EventEncoder
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.frames import resolve_used_documents
 from app.agents.graph import stream_csv_qa
+from app.agents.intent import classify_question_intent
 from app.agents.nodes import (
     _append_step,
     _follow_up,
@@ -40,6 +42,7 @@ from app.agents.nodes import (
     resolve_charts,
     sanitize_answer_text,
 )
+from app.agents.suggestions import suggest_starter_questions
 from app.models.user import User
 from app.repositories import conversations as conversation_repo
 from app.services.analysis_service import _title_from_question
@@ -48,11 +51,13 @@ from app.services.conversation_docs import (
     docs_to_frame_inputs,
     load_csv_docs_for_user,
 )
+from app.services.document_service import build_analysis_profile
 
 # Order matches the LangGraph CSV Q&A pipeline. StepStarted is emitted for the
 # *upcoming* node so the UI can show which agent is working during LLM calls.
-# Synthesizer runs outside the graph so answer tokens can stream live.
+# data_prep runs before the graph (STEP 0). Synthesizer streams outside the graph.
 PIPELINE_STEPS = (
+    "data_prep",
     "discovery",
     "planner",
     "approval_gate",
@@ -60,6 +65,32 @@ PIPELINE_STEPS = (
     "critic",
     "synthesizer",
 )
+
+
+def _format_suggestions_answer(
+    *, filenames: list[str], suggestions: list[dict[str, str]]
+) -> str:
+    files = ", ".join(filenames) if filenames else "your CSV"
+    if not suggestions:
+        return (
+            f"I looked at {files} but could not propose questions yet. "
+            "Try asking a specific analysis question."
+        )
+    lines = [
+        f"Here are useful questions you can ask about {files}:",
+        "",
+    ]
+    for index, item in enumerate(suggestions, start=1):
+        q = str(item.get("question") or "").strip()
+        if not q:
+            continue
+        lines.append(f"{index}. {q}")
+    lines.append("")
+    lines.append(
+        "Data notes: skipped the full analysis pipeline for this request "
+        "(suggestion-only). Pick one of the questions above to run analysis."
+    )
+    return "\n".join(lines)
 
 
 def _latest_user_text(messages: list[Any]) -> str:
@@ -156,6 +187,7 @@ async def stream_agui_run(
     user: User,
     input_data: RunAgentInput,
     accept: str | None,
+    request: Request | None = None,
 ) -> AsyncIterator[str]:
     encoder = EventEncoder(accept=accept)
     props = _forwarded_props(input_data)
@@ -163,9 +195,18 @@ async def stream_agui_run(
     thread_id = input_data.thread_id or str(uuid4())
     resume_value = _resume_command_value(input_data)
     is_resume = resume_value is not None
+    cancel_event = threading.Event()
 
     def encode(event: Any) -> str:
         return encoder.encode(event)
+
+    async def _client_gone() -> bool:
+        if request is None:
+            return False
+        try:
+            return await request.is_disconnected()
+        except Exception:  # noqa: BLE001
+            return False
 
     try:
         document_ids = _parse_document_ids(props)
@@ -274,7 +315,137 @@ async def stream_agui_run(
                     input=input_data,
                 )
             )
-            yield encode(StepStartedEvent(step_name=PIPELINE_STEPS[0]))
+
+            # Suggestion-only asks: skip STEP 0 + planner/explorer/critic.
+            if classify_question_intent(question) == "suggest_questions":
+                yield encode(StepStartedEvent(step_name="discovery"))
+                yield encode(
+                    CustomEvent(
+                        name="step_progress",
+                        value={
+                            "step": "discovery",
+                            "detail": (
+                                "Suggestion request detected — using saved "
+                                "column profiles (no full prep / pandas run)"
+                            ),
+                        },
+                    )
+                )
+                suggestions: list[dict[str, str]] = []
+                for doc in docs:
+                    try:
+                        suggestions.extend(
+                            suggest_starter_questions(
+                                filename=doc.filename,
+                                profile=build_analysis_profile(doc),
+                            )
+                        )
+                    except Exception:  # noqa: BLE001
+                        continue
+                # De-dupe by question text, keep first 5.
+                seen: set[str] = set()
+                unique: list[dict[str, str]] = []
+                for item in suggestions:
+                    q = str(item.get("question") or "").strip()
+                    if not q or q.lower() in seen:
+                        continue
+                    seen.add(q.lower())
+                    unique.append(item)
+                    if len(unique) >= 5:
+                        break
+                yield encode(
+                    StepFinishedEvent(
+                        step_name="discovery",
+                        metadata={
+                            "detail": (
+                                f"Profile ready · {len(docs)} file(s) · "
+                                "skipped heavy STEP 0"
+                            )
+                        },
+                    )
+                )
+                yield encode(StepStartedEvent(step_name="synthesizer"))
+                answer = _format_suggestions_answer(
+                    filenames=[d.filename for d in docs],
+                    suggestions=unique,
+                )
+                message_id = str(uuid4())
+                yield encode(
+                    TextMessageStartEvent(message_id=message_id, role="assistant")
+                )
+                yield encode(
+                    TextMessageContentEvent(message_id=message_id, delta=answer)
+                )
+                yield encode(TextMessageEndEvent(message_id=message_id))
+                if unique:
+                    yield encode(
+                        CustomEvent(
+                            name="suggestions",
+                            value={"suggestions": unique},
+                        )
+                    )
+                steps = [
+                    {
+                        "agent": "discovery",
+                        "status": "completed",
+                        "detail": "Suggestion-only path · saved profiles",
+                    },
+                    {
+                        "agent": "synthesizer",
+                        "status": "completed",
+                        "detail": f"{len(unique)} suggestion(s)",
+                    },
+                ]
+                yield encode(
+                    StepFinishedEvent(
+                        step_name="synthesizer",
+                        metadata={"detail": f"{len(unique)} suggestion(s)"},
+                    )
+                )
+                await conversation_repo.add_message(
+                    session,
+                    conversation=conversation,
+                    role="assistant",
+                    content=answer,
+                    meta={
+                        "intent": "suggest_questions",
+                        "suggestions": unique,
+                        "steps": steps,
+                        "document_ids": [str(d.id) for d in docs],
+                        "filenames": [d.filename for d in docs],
+                        "lightweight": True,
+                    },
+                )
+                await session.commit()
+                yield encode(
+                    RunFinishedEvent(
+                        thread_id=thread_id,
+                        run_id=run_id,
+                        result={
+                            "conversation_id": str(conversation.id),
+                            "thread_id": thread_id,
+                            "document_id": str(primary.id),
+                            "document_ids": [str(d.id) for d in docs],
+                            "created": created_new,
+                            "intent": "suggest_questions",
+                            "suggestions": unique,
+                            "steps": steps,
+                        },
+                        outcome=RunFinishedSuccessOutcome(),
+                    )
+                )
+                return
+
+            yield encode(StepStartedEvent(step_name="data_prep"))
+            yield encode(
+                CustomEvent(
+                    name="step_progress",
+                    value={
+                        "step": "data_prep",
+                        "detail": "Loading CSVs · STEP 0 prep + data quality…",
+                    },
+                )
+            )
 
         final_state: dict[str, Any] = {}
         interrupt_payload: dict[str, Any] | None = None
@@ -295,7 +466,11 @@ async def stream_agui_run(
                     thread_id=thread_id,
                     auto_approve_hitl=False,
                     resume=resume_value,
+                    cancel_event=cancel_event,
                 ):
+                    if cancel_event.is_set():
+                        _enqueue(("__cancelled__", {"detail": "Stopped by user"}))
+                        break
                     _enqueue(item)
             except Exception as exc:  # noqa: BLE001
                 _enqueue(("__error__", {"error": str(exc)}))
@@ -305,17 +480,96 @@ async def stream_agui_run(
         producer = loop.run_in_executor(None, _produce)
 
         while True:
-            item = await queue.get()
+            if await _client_gone():
+                cancel_event.set()
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=0.4)
+            except TimeoutError:
+                if cancel_event.is_set():
+                    break
+                continue
             if item is None:
                 break
             node_name, node_state = item
             if node_name == "__error__":
                 raise RuntimeError(node_state.get("error") or "Analysis failed")
+            if node_name == "__cancelled__":
+                cancel_event.set()
+                answer = "Stopped. You can ask again anytime."
+                message_id = str(uuid4())
+                yield encode(
+                    TextMessageStartEvent(message_id=message_id, role="assistant")
+                )
+                yield encode(
+                    TextMessageContentEvent(message_id=message_id, delta=answer)
+                )
+                yield encode(TextMessageEndEvent(message_id=message_id))
+                await conversation_repo.add_message(
+                    session,
+                    conversation=conversation,
+                    role="assistant",
+                    content=answer,
+                    meta={
+                        "cancelled": True,
+                        "stopped_by_user": True,
+                        "document_ids": [str(d.id) for d in docs],
+                    },
+                )
+                await session.commit()
+                yield encode(
+                    RunFinishedEvent(
+                        thread_id=thread_id,
+                        run_id=run_id,
+                        result={
+                            "conversation_id": str(conversation.id),
+                            "thread_id": thread_id,
+                            "document_id": str(primary.id),
+                            "document_ids": [str(d.id) for d in docs],
+                            "created": created_new,
+                            "cancelled": True,
+                            "stopped_by_user": True,
+                        },
+                        outcome=RunFinishedSuccessOutcome(),
+                    )
+                )
+                return
             if node_name == "__interrupt__":
                 interrupt_payload = node_state
                 continue
             if node_name == "__end__":
                 final_state = node_state
+                continue
+            if node_name == "__prep__":
+                detail = str(node_state.get("detail") or "Preparing data…")
+                status_value = str(node_state.get("status") or "running")
+                yield encode(
+                    CustomEvent(
+                        name="step_progress",
+                        value={
+                            "step": "data_prep" if not is_resume else "approval_gate",
+                            "detail": detail,
+                        },
+                    )
+                )
+                if status_value == "completed" and not is_resume:
+                    yield encode(
+                        StepFinishedEvent(
+                            step_name="data_prep",
+                            metadata={"detail": detail},
+                        )
+                    )
+                    yield encode(StepStartedEvent(step_name="discovery"))
+                    yield encode(
+                        CustomEvent(
+                            name="step_progress",
+                            value={
+                                "step": "discovery",
+                                "detail": (
+                                    "Publishing schema from STEP 0 profiles…"
+                                ),
+                            },
+                        )
+                    )
                 continue
 
             if node_name == "csv_explorer":
@@ -370,8 +624,27 @@ async def stream_agui_run(
                 idx = PIPELINE_STEPS.index(node_name)
             except ValueError:
                 idx = -1
+            # Advance the live timeline to the next graph stage (skip data_prep;
+            # that step is finished from __prep__ before discovery starts).
             if 0 <= idx < len(PIPELINE_STEPS) - 1:
-                yield encode(StepStartedEvent(step_name=PIPELINE_STEPS[idx + 1]))
+                nxt = PIPELINE_STEPS[idx + 1]
+                yield encode(StepStartedEvent(step_name=nxt))
+                yield encode(
+                    CustomEvent(
+                        name="step_progress",
+                        value={
+                            "step": nxt,
+                            "detail": {
+                                "discovery": "Reading STEP 0 profiles into schema…",
+                                "planner": "Calling the planner model…",
+                                "approval_gate": "Estimating scope for approval…",
+                                "csv_explorer": "Generating and running pandas…",
+                                "critic": "Verifying result vs question…",
+                                "synthesizer": "Writing the answer…",
+                            }.get(nxt, f"Running {nxt}…"),
+                        },
+                    )
+                )
 
         await producer
 

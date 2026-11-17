@@ -241,8 +241,13 @@ def stream_csv_qa(
     thread_id: str,
     auto_approve_hitl: bool = False,
     resume: Any | None = None,
+    cancel_event: Any | None = None,
 ) -> Iterator[tuple[str, CsvQAState]]:
-    """Yield (node_name, state_update) pairs, then ('__end__' | '__interrupt__', …)."""
+    """Yield (node_name, state_update) pairs, then ('__end__' | '__interrupt__', …).
+
+    Also yields ``("__prep__", {detail, status})`` while STEP 0 runs, so the UI
+    can show real progress instead of a stuck Discovery step.
+    """
     inputs = _normalize_frame_inputs(
         frames=frames,
         question=question,
@@ -252,14 +257,60 @@ def stream_csv_qa(
         csv_bytes=csv_bytes,
         column_config=column_config,
     )
-    dfs, frame_metas = _prepare_frames(inputs)
-    app = build_csv_qa_graph(dfs, include_synthesizer=include_synthesizer)
-    config = _thread_config(thread_id)
+
+    def _cancelled() -> bool:
+        return bool(cancel_event is not None and cancel_event.is_set())
 
     if resume is not None:
+        # Re-download/prep so explorer closures match the resumed thread.
+        if _cancelled():
+            yield "__cancelled__", {"detail": "Stopped by user"}  # type: ignore[misc]
+            return
+        yield "__prep__", {  # type: ignore[misc]
+            "detail": "Reloading CSVs to resume analysis…",
+            "status": "running",
+        }
+        dfs, frame_metas = _prepare_frames(inputs)
+        yield "__prep__", {  # type: ignore[misc]
+            "detail": f"Ready · {len(frame_metas)} file(s)",
+            "status": "completed",
+        }
+        app = build_csv_qa_graph(dfs, include_synthesizer=include_synthesizer)
+        config = _thread_config(thread_id)
         stream_input: Any = Command(resume=resume)
         merged: CsvQAState = dict(app.get_state(config).values or {})
     else:
+        if _cancelled():
+            yield "__cancelled__", {"detail": "Stopped by user"}  # type: ignore[misc]
+            return
+        yield "__prep__", {  # type: ignore[misc]
+            "detail": "Loading CSVs · STEP 0 prep + data quality…",
+            "status": "running",
+        }
+        dfs, frame_metas = _prepare_frames(inputs)
+        if _cancelled():
+            yield "__cancelled__", {"detail": "Stopped by user"}  # type: ignore[misc]
+            return
+        rows = 0
+        for meta in frame_metas:
+            profile = meta.get("prep_profile") or {}
+            shape = profile.get("shape") or [profile.get("row_count") or 0, 0]
+            try:
+                rows += int(shape[0] or 0)
+            except (TypeError, ValueError):
+                pass
+        dq_bits = []
+        for meta in frame_metas:
+            dq = (meta.get("prep_profile") or {}).get("data_quality_report") or {}
+            if dq.get("summary"):
+                dq_bits.append(str(dq["summary"])[:80])
+        detail = f"Prepared {len(frame_metas)} file(s) · {rows:,} row(s)"
+        if dq_bits:
+            detail = f"{detail} · {dq_bits[0]}"
+        yield "__prep__", {"detail": detail, "status": "completed"}  # type: ignore[misc]
+
+        app = build_csv_qa_graph(dfs, include_synthesizer=include_synthesizer)
+        config = _thread_config(thread_id)
         initial = _initial_state(
             question=question,
             frame_metas=frame_metas,
@@ -270,6 +321,9 @@ def stream_csv_qa(
         merged = dict(initial)
 
     for update in app.stream(stream_input, config, stream_mode="updates"):
+        if _cancelled():
+            yield "__cancelled__", {"detail": "Stopped by user"}  # type: ignore[misc]
+            return
         if not isinstance(update, dict):
             continue
         if "__interrupt__" in update:

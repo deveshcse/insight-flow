@@ -55,6 +55,7 @@ async def agui_run(
         user=current_user,
         input_data=input_data,
         accept=accept,
+        request=request,
     )
     # Peek content type from encoder defaults (text/event-stream).
     return StreamingResponse(

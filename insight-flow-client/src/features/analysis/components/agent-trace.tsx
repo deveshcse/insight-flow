@@ -45,6 +45,7 @@ type AgentTraceProps = {
 }
 
 const STEP_TITLES: Record<string, string> = {
+  data_prep: "Data prep",
   discovery: "Discovery",
   planner: "Planner",
   approval_gate: "Approval",

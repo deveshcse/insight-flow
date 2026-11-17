@@ -44,6 +44,7 @@ type RunResult = {
 }
 
 const STEP_TITLES: Record<string, string> = {
+  data_prep: "Data prep",
   discovery: "Discovery",
   planner: "Planner",
   approval_gate: "Approval",
@@ -53,7 +54,8 @@ const STEP_TITLES: Record<string, string> = {
 }
 
 const STEP_ACTIONS: Record<string, string> = {
-  discovery: "Inspecting dataset schema and profile",
+  data_prep: "Loading CSVs and running STEP 0 data quality",
+  discovery: "Publishing schema from the STEP 0 profile",
   planner: "Planning how to answer the question",
   approval_gate: "Checking whether human approval is required",
   csv_explorer: "Writing and running pandas analysis",
@@ -668,8 +670,23 @@ export function useAguiRun() {
     agentRef.current?.abortRun()
     setIsRunning(false)
     setIsResuming(false)
+    setPendingApproval(null)
+    pendingApprovalRef.current = null
     setStatusLabel(null)
-  }, [])
+    setLiveSteps((prev) =>
+      prev.map((step) =>
+        step.status === "running" || step.status === "awaiting_approval"
+          ? { ...step, status: "failed", detail: "Stopped by user" }
+          : step
+      )
+    )
+    const stopped: ChatMessage = {
+      id: uuidv4(),
+      role: "assistant",
+      content: "Stopped. You can ask again anytime.",
+    }
+    syncLiveMessages([...liveMessagesRef.current, stopped])
+  }, [syncLiveMessages])
 
   return {
     run,
@@ -846,6 +863,40 @@ function buildAguiSubscriber(deps: SubscriberDeps) {
     }: {
       event: { name: string; value: unknown }
     }) => {
+      if (event.name === "step_progress") {
+        const value = (event.value || {}) as {
+          step?: string
+          detail?: string
+        }
+        const step = String(value.step || "")
+        const detail = String(value.detail || "").trim()
+        if (!step || !detail) return
+        setStatusLabel(`${stepTitle(step)} · ${detail}`)
+        setLiveSteps((prev) => {
+          const exists = prev.some((s) => s.name === step)
+          if (!exists) {
+            return [
+              ...prev.map((s) =>
+                s.status === "running"
+                  ? { ...s, status: "completed" as const }
+                  : s
+              ),
+              {
+                name: step,
+                status: "running" as const,
+                detail,
+              },
+            ]
+          }
+          return prev.map((s) =>
+            s.name === step &&
+            (s.status === "running" || s.status === "awaiting_approval")
+              ? { ...s, detail }
+              : s
+          )
+        })
+        return
+      }
       if (event.name === "hitl_approval") {
         const value = (event.value || {}) as {
           interrupts?: Array<{

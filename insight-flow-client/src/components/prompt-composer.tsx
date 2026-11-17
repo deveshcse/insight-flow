@@ -5,6 +5,7 @@ import {
   ArrowRightIcon,
   Columns3Icon,
   LoaderCircleIcon,
+  SquareIcon,
   XIcon,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -42,6 +43,7 @@ type PromptComposerProps = {
     question: string
     documents: Document[]
   }) => Promise<void> | void
+  onStop?: () => void
 }
 
 export function PromptComposer({
@@ -51,6 +53,7 @@ export function PromptComposer({
   statusLabel = null,
   onDocumentsChange,
   onAsk,
+  onStop,
 }: PromptComposerProps) {
   const [value, setValue] = useState("")
   const [attachedDocuments, setAttachedDocuments] = useState<Document[]>(
@@ -212,18 +215,30 @@ export function PromptComposer({
             aria-label="Prompt"
             disabled={isRunning}
           />
-          <Button
-            type="submit"
-            size="icon"
-            aria-label="Submit"
-            disabled={isRunning || !value.trim()}
-          >
-            {isRunning ? (
-              <LoaderCircleIcon className="animate-spin" />
-            ) : (
-              <ArrowRightIcon />
-            )}
-          </Button>
+          {isRunning && onStop ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="destructive"
+              aria-label="Stop agents"
+              onClick={onStop}
+            >
+              <SquareIcon className="size-3.5 fill-current" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon"
+              aria-label="Submit"
+              disabled={isRunning || !value.trim()}
+            >
+              {isRunning ? (
+                <LoaderCircleIcon className="animate-spin" />
+              ) : (
+                <ArrowRightIcon />
+              )}
+            </Button>
+          )}
         </div>
       </form>
 

@@ -621,7 +621,8 @@ Side modules (not separate graph nodes, but part of the agent system):
 |--------|------|
 | `agents/checkpointer.py` | PostgresSaver / MemorySaver singleton for interrupt resume |
 | `agents/chart_rules.py` | Prefer rule-based chart specs from tabular `query_result` |
-| `agents/suggestions.py` | One follow-up question suggestion after the answer |
+| `agents/suggestions.py` | Starter / follow-up question suggestions from a profile |
+| `agents/intent.py` | Deterministic chat intent (`suggest_questions` vs `analysis`) |
 | `agents/question_similarity.py` | Help suggestions avoid near-duplicate asks |
 | `connectors/pandas_explorer.py` | Load DF + sandboxed exec + boolean-context AST lint |
 | `connectors/quality/` | General DQ detect → diagnose → act for STEP 0 |
@@ -647,17 +648,20 @@ sequenceDiagram
 
   UI->>AG: RunAgentInput + Bearer
   AG-->>UI: RunStarted
-  AG-->>UI: StepStarted(discovery)
-  AG->>G: stream_csv_qa (no synthesizer)
-  G-->>AG: node updates
-  AG-->>UI: StepFinished / StepStarted...
-  Note over AG,UI: approval_gate may interrupt (HITL)
-  Note over AG,UI: csv_explorer also emits ToolCall* events
-  AG-->>UI: TextMessageStart
-  AG->>Syn: iter_synthesizer_answer
-  Syn-->>UI: TextMessageContent deltas
-  AG-->>UI: CustomEvent(charts)
-  AG-->>UI: CustomEvent(suggestions)
+  alt suggest_questions intent
+    AG-->>UI: discovery + synthesizer (lightweight, saved profiles)
+  else analysis intent
+    AG-->>UI: StepStarted(data_prep) + step_progress
+    AG->>G: stream_csv_qa (STEP 0 then nodes)
+    G-->>AG: __prep__ / node updates
+    AG-->>UI: StepFinished / StepStarted + step_progress
+    Note over AG,UI: approval_gate may interrupt (HITL)
+    Note over AG,UI: Stop aborts SSE; server cancel_event stops producer
+    AG-->>UI: TextMessageStart
+    AG->>Syn: iter_synthesizer_answer
+    Syn-->>UI: TextMessageContent deltas
+  end
+  AG-->>UI: CustomEvent(charts/suggestions)
   AG-->>UI: TextMessageEnd
   AG->>AG: persist assistant message
   AG-->>UI: RunFinished(conversation_id, ...)
@@ -666,14 +670,19 @@ sequenceDiagram
 | Event family | UI effect |
 |--------------|-----------|
 | `StepStarted` / `StepFinished` | Agent timeline rows (`AgentTrace`) |
+| `CustomEvent("step_progress")` | Live detail on the running step + composer status line (what is happening now) |
 | `ToolCall*` | Collapsible pandas tool call + code, rendered **under CSV Explorer** (not after Synthesizer) |
 | `CustomEvent("hitl_approval")` + `RunFinished` interrupt outcome | Approve / Cancel card under Approval step; resume via `runAgent({ resume })` |
 | `TextMessageContent` | Streaming assistant text |
 | `CustomEvent("charts")` | Attach charts to the live message |
-| `CustomEvent("suggestions")` | “Ask next” follow-up |
+| `CustomEvent("suggestions")` | “Ask next” / suggestion chips |
 | `RunFinished` | Seed conversation cache, navigate to `/app/c/:id` if new |
 
-**Timeline order in `AgentTrace`:** discovery (includes DQ summary in step detail) → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer. Tool rows are owned by the explorer step. Explorer sandbox retries appear as additional explorer `AgentStep`s (`status=retry`) before a final completed/failed step.
+**Timeline order in `AgentTrace` (analysis path):** `data_prep` (STEP 0 load/quality, with live `step_progress`) → discovery → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer.
+
+**Suggestion-only path:** `classify_question_intent` (`agents/intent.py`) detects asks like “suggest questions” / “what should I ask” and skips STEP 0 + planner/explorer/critic. Uses saved column profiles → short discovery + synthesizer answer listing starter questions.
+
+**Stop agents:** Composer shows a Stop control while a run is live (`useAguiRun.abort` → `HttpAgent.abortRun`). Server watches `request.is_disconnected` and a `cancel_event` to halt `stream_csv_qa` between prep/nodes and persist a short “Stopped” assistant note.
 
 Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE generator so the event loop stays responsive.
 
@@ -920,9 +929,11 @@ flowchart TB
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
 | Chart specs + Recharts | Deploy + production cookie/CORS hardening |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
+| Intent routing (suggestion-only skips full graph) + live `data_prep` / `step_progress` | |
+| Stop agents (composer Stop + server cancel on disconnect) | |
 | LangGraph checkpointer (Postgres / Memory) | |
 | Starter + follow-up suggestions | |
-| Quality unit/property/regression tests (`tests/quality/`, 29 cases) | Broader auth/isolation automated suite |
+| Quality unit/property/regression tests (`tests/quality/`) | Broader auth/isolation automated suite |
 
 ---
 
