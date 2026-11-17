@@ -136,10 +136,10 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] LangGraph shared state (`CsvQAState`)
 - [x] Discovery + Planner + **CSV Explorer (pandas)** + Synthesizer (SQL analyst removed from CSV path)
 - [x] Data Analyst instructions: STEP 0 prep/profile + critical rules in agent prompts
-- [x] General data-quality analyst in STEP 0 (`connectors/quality/`: detect → diagnose → whitelist act; `data_quality_report` with `applied` / `excluded_by_default` / `normalizations`; DQ-aware planner/explorer/critic/synthesizer)
-- [x] Summary-row policy: statistical confirmation required; entity names containing “total” kept
-- [x] Explorer sandbox self-repair (`EXPLORER_MAX_RETRIES`) + AST lint for DataFrame boolean context + host-side `df or` fix
-- [x] Quality unit/property/regression tests (`tests/quality/`, synthetic CSVs, Total Solutions case, explorer retry)
+- [x] STEP 0 LLM full-file profile (`llm_file_profile`: markdown Documents → `ready`/`partial`/`blocked`; graph short-circuit; fail closed; no structural retry loops)
+- [x] Legacy heuristic quality pipeline kept opt-in (`RUN_LEGACY_QUALITY_PIPELINE`) for tests / fallback
+- [x] Explorer sandbox self-repair (`EXPLORER_MAX_RETRIES`, default 1) + AST lint for DataFrame boolean context; critic revisions default off
+- [x] Quality / file-profile unit tests (`tests/quality/`, including markdown full-file helpers)
 - [x] Restricted pandas execution for uploads (`pandas_explorer`; `pd`/`np`/`re`, no plotting)
 - [x] Conversations table (`user_id`, `thread_id`) + `/analysis` APIs
 - [x] Authenticated ownership checks on ask/conversation/AG-UI routes

@@ -182,13 +182,14 @@ def discovery_node(state: CsvQAState) -> dict[str, Any]:
         ]
         warn_n = len(profile.get("warnings") or [])
         dq = profile.get("data_quality_report") or {}
+        status = str(
+            profile.get("analysis_status") or dq.get("analysis_status") or "ready"
+        )
         dq_summary = format_quality_summary(dq)
-        applied_n = len(dq.get("applied_fixes") or [])
-        deferred_n = len(dq.get("deferred") or [])
         details.append(
             f"{frame.get('filename')} ({frame.get('alias')}): "
-            f"{shape[0]}×{shape[1]} · {warn_n} warning(s) · "
-            f"DQ {applied_n} fix(es)/{deferred_n} deferred — {dq_summary}"
+            f"{shape[0]}×{shape[1]} · status={status} · "
+            f"{warn_n} warning(s) — {dq_summary}"
         )
         enriched_frames.append(
             {
@@ -200,9 +201,36 @@ def discovery_node(state: CsvQAState) -> dict[str, Any]:
     detail = " · ".join(details) if details else "No frames"
     if len(details) > 1:
         detail = f"{len(details)} files · " + detail
-    return {
+
+    statuses = [
+        str(
+            (f.get("prep_profile") or f.get("profile") or {}).get("analysis_status")
+            or "ready"
+        )
+        for f in enriched_frames
+    ]
+    # Multi-file: blocked only when every frame is blocked.
+    if statuses and all(s == "blocked" for s in statuses):
+        overall = "blocked"
+    elif any(s == "partial" for s in statuses) or (
+        any(s == "blocked" for s in statuses)
+        and any(s in {"ready", "partial"} for s in statuses)
+    ):
+        overall = "partial"
+    else:
+        overall = "ready"
+
+    handling_bits = []
+    for f in enriched_frames:
+        p = f.get("prep_profile") or f.get("profile") or {}
+        if p.get("data_handling"):
+            handling_bits.append(str(p["data_handling"]))
+
+    out: dict[str, Any] = {
         "frames": enriched_frames,
         "schema_columns": schema_columns,
+        "analysis_status": overall,
+        "data_handling": " ".join(handling_bits)[:2000],
         "steps": _append_step(
             state.get("steps"),
             agent="discovery",
@@ -210,6 +238,30 @@ def discovery_node(state: CsvQAState) -> dict[str, Any]:
             detail=detail[:240],
         ),
     }
+    if overall == "blocked":
+        out["error"] = (
+            "STEP 0 file profile blocked analysis — file shape is not safely usable."
+        )
+        out["query_result"] = {}
+    return out
+
+
+def route_after_discovery(state: CsvQAState) -> str:
+    """Skip planner/explorer when every attached file is blocked."""
+    status = str(state.get("analysis_status") or "")
+    if status == "blocked":
+        return "synthesizer"
+    frames = _frame_metas(state)
+    if frames and all(
+        str(
+            (f.get("prep_profile") or f.get("profile") or {}).get("analysis_status")
+            or "ready"
+        )
+        == "blocked"
+        for f in frames
+    ):
+        return "synthesizer"
+    return "planner"
 
 
 def planner_node(state: CsvQAState) -> dict[str, Any]:
@@ -585,14 +637,30 @@ def _analysis_failed(state: CsvQAState) -> bool:
 
 def _error_answer(state: CsvQAState) -> str:
     profile = _active_profile(state)
-    cols = [c.get("name") for c in (profile.get("columns") or []) if c.get("name")]
-    answer = (
-        "I could not complete the analysis for this question. "
-        f"Error: {state.get('error')}"
+    handling = (
+        state.get("data_handling")
+        or profile.get("data_handling")
+        or (profile.get("data_quality_report") or {}).get("data_handling")
+        or ""
     )
+    cols = [c.get("name") for c in (profile.get("columns") or []) if c.get("name")]
+    parts: list[str] = []
+    if handling:
+        parts.append(str(handling).strip())
+    status = str(state.get("analysis_status") or profile.get("analysis_status") or "")
+    if status == "blocked":
+        parts.append(
+            "I did not run aggregations because STEP 0 marked this file as not "
+            "safely analyzable."
+        )
+    else:
+        parts.append(
+            "I could not complete the analysis for this question. "
+            f"Error: {state.get('error')}"
+        )
     if cols:
-        answer += f" Available columns: {', '.join(str(c) for c in cols)}."
-    return answer
+        parts.append(f"Available columns: {', '.join(str(c) for c in cols)}.")
+    return " ".join(parts)
 
 
 def critic_node(state: CsvQAState) -> dict[str, Any]:
@@ -614,24 +682,18 @@ def critic_node(state: CsvQAState) -> dict[str, Any]:
         }
 
     if _analysis_failed(state):
+        # Fail closed — no structural re-profile / explorer retry loops.
         return {
             "critic_ok": False,
             "critic_issues": [str(state.get("error") or "Analysis failed")],
             "critic_notes": "Explorer did not produce a usable result.",
-            "critic_revision_hint": (
-                "Retry with simpler filters and only columns present in the "
-                "profile; assign a clear scalar or small table to result."
-                if pass_n <= get_settings().critic_max_revisions
-                else None
-            ),
+            "critic_revision_hint": None,
             "critic_pass": pass_n,
             "steps": _append_step(
                 state.get("steps"),
                 agent="critic",
                 status="completed",
-                detail="Failed analysis — revision requested"
-                if pass_n <= get_settings().critic_max_revisions
-                else "Failed analysis — no further revision",
+                detail="Failed analysis — no retry",
             ),
         }
 
@@ -750,6 +812,11 @@ def _synthesizer_messages(state: CsvQAState) -> list[BaseMessage]:
                         "issues": state.get("critic_issues") or [],
                         "notes": state.get("critic_notes") or "",
                     },
+                    "analysis_status": state.get("analysis_status")
+                    or _active_profile(state).get("analysis_status"),
+                    "data_handling": state.get("data_handling")
+                    or _active_profile(state).get("data_handling")
+                    or "",
                     "data_quality_report": (
                         _active_profile(state).get("data_quality_report") or {}
                     ),
@@ -817,6 +884,12 @@ def _iter_without_json_fences(deltas: Iterator[str]) -> Iterator[str]:
 )
 def iter_synthesizer_answer(state: CsvQAState) -> Iterator[str]:
     """Yield plain-text answer tokens from the synthesizer LLM."""
+    status = str(state.get("analysis_status") or "")
+    if status == "blocked" or (
+        _analysis_failed(state) and status == "blocked"
+    ):
+        yield _error_answer(state)
+        return
     if _analysis_failed(state):
         yield _error_answer(state)
         return

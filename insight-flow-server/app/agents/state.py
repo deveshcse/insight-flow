@@ -28,6 +28,9 @@ class CsvQAState(TypedDict, total=False):
     prep_profile: dict[str, Any]
     schema_columns: list[dict[str, str]]
     frames: list[FrameMeta]
+    # STEP 0 LLM file-profile gate (ready | partial | blocked)
+    analysis_status: str
+    data_handling: str
     plan_steps: list[str]
     explorer_code: str
     filters_used: list[str]

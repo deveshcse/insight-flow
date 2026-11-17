@@ -84,7 +84,7 @@ class Settings(BaseSettings):
     openrouter_api_key: str = Field(default="", alias="OPENROUTER_API_KEY")
     default_llm_provider: str = Field(default="google", alias="DEFAULT_LLM_PROVIDER")
     default_llm_model: str = Field(
-        default="gemini-3.1-flash-lite", alias="DEFAULT_LLM_MODEL"
+        default="gemini-3.5-flash-lite", alias="DEFAULT_LLM_MODEL"
     )
     embedding_model: str = Field(
         default="models/gemini-embedding-001", alias="EMBEDDING_MODEL"
@@ -103,16 +103,24 @@ class Settings(BaseSettings):
     # Set to 0 to always require approval on the AG-UI path.
     hitl_enabled: bool = Field(default=True, alias="HITL_ENABLED")
     hitl_row_threshold: int = Field(default=25_000, alias="HITL_ROW_THRESHOLD")
-    # Critic may send the explorer back once when verification fails.
-    critic_max_revisions: int = Field(default=1, alias="CRITIC_MAX_REVISIONS")
+    # Critic may send the explorer back; default 0 = fail instead of retry loops.
+    critic_max_revisions: int = Field(default=0, alias="CRITIC_MAX_REVISIONS")
     # Explorer sandbox self-repair attempts (traceback + previous code).
-    explorer_max_retries: int = Field(default=2, alias="EXPLORER_MAX_RETRIES")
+    explorer_max_retries: int = Field(default=1, alias="EXPLORER_MAX_RETRIES")
     # Auto-apply quality fixes when risk=safe and confidence >= this.
     quality_auto_apply_confidence: float = Field(
         default=0.8, alias="QUALITY_AUTO_APPLY_CONFIDENCE"
     )
-    # When false, STEP 0 uses heuristic diagnosis (no LLM) for quality.
-    quality_use_llm: bool = Field(default=True, alias="QUALITY_USE_LLM")
+    # Legacy detect→diagnose→act path (off by default; LLM file profile is the gate).
+    quality_use_llm: bool = Field(default=False, alias="QUALITY_USE_LLM")
+    run_legacy_quality_pipeline: bool = Field(
+        default=False, alias="RUN_LEGACY_QUALITY_PIPELINE"
+    )
+    # Full-file markdown → LLM usability verdict (ready / partial / blocked).
+    file_profile_use_llm: bool = Field(default=True, alias="FILE_PROFILE_USE_LLM")
+    file_profile_rows_per_chunk: int = Field(
+        default=250, alias="FILE_PROFILE_ROWS_PER_CHUNK"
+    )
 
     # LangSmith observability (SDK also reads these from the process env).
     # Prefer a Tracing Only key (lsv2_tr_…) for the app.

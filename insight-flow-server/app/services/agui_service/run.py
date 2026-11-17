@@ -138,7 +138,7 @@ async def stream_agui_run(
         if "NOT_FOUND" in detail or "no longer available" in detail.lower():
             detail = (
                 "LLM model unavailable. Set DEFAULT_LLM_MODEL to a current "
-                "Gemini model (e.g. gemini-3.1-flash-lite) and restart the API."
+                "Gemini model (e.g. gemini-3.5-flash-lite) and restart the API."
             )
         for chunk in tracker.close_all(detail=detail):
             yield chunk

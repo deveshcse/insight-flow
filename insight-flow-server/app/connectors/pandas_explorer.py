@@ -79,10 +79,17 @@ class PandasExplorerError(Exception):
     """Raised when generated pandas code is unsafe or fails."""
 
 
-def load_dataframe(content: bytes) -> pd.DataFrame:
+def load_dataframe(content: bytes, *, as_text: bool = True) -> pd.DataFrame:
+    """Load CSV. Default keeps cells as text (no silent type coercion)."""
     if not content:
         raise PandasExplorerError("CSV content is empty")
     try:
+        if as_text:
+            return pd.read_csv(
+                io.BytesIO(content),
+                dtype=str,
+                keep_default_na=False,
+            )
         return pd.read_csv(io.BytesIO(content))
     except Exception as exc:  # noqa: BLE001
         raise PandasExplorerError(f"Failed to load CSV: {exc}") from exc

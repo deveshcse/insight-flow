@@ -162,7 +162,7 @@ async def ask(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=(
                     "LLM model unavailable. Set DEFAULT_LLM_MODEL to a current "
-                    "Gemini model (e.g. gemini-3.1-flash-lite) and restart the API."
+                    "Gemini model (e.g. gemini-3.5-flash-lite) and restart the API."
                 ),
             ) from exc
         raise HTTPException(

@@ -1,4 +1,4 @@
-"""Deterministic STEP 0 CSV prep/profile (Data Analyst agent)."""
+"""STEP 0 CSV prep/profile: LLM full-file verdict, then light deterministic prep."""
 
 from __future__ import annotations
 
@@ -8,6 +8,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from app.connectors.llm_file_profile import (
+    load_csv_as_text_table,
+    profile_file_with_llm,
+    slice_rows_by_ranges,
+    text_table_to_dataframe,
+)
 from app.connectors.quality.pipeline import format_quality_summary, run_quality_pipeline
 from app.core.config import get_settings
 
@@ -20,27 +26,63 @@ TOTAL_HINT = re.compile(
 DATE_HINT = re.compile(r"date|time|day|month|period", re.I)
 
 
+def prepare_csv_bytes(
+    csv_bytes: bytes,
+    *,
+    filename: str = "upload.csv",
+    column_config: list[dict[str, Any]] | None = None,
+    file_profile_use_llm: bool | None = None,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """STEP 0 entry: full-file markdown LLM verdict → slice → light prep."""
+    settings = get_settings()
+    verdict = profile_file_with_llm(
+        csv_bytes,
+        filename=filename,
+        use_llm=file_profile_use_llm,
+    )
+    header, data = load_csv_as_text_table(csv_bytes)
+    status = str(verdict.get("analysis_status") or "blocked")
+    usable = list(verdict.get("usable_row_ranges") or [])
+
+    if status == "blocked" or not usable:
+        work = text_table_to_dataframe(header, [])
+    else:
+        sliced = slice_rows_by_ranges(data, usable)
+        work = text_table_to_dataframe(header, sliced)
+
+    run_quality = bool(settings.run_legacy_quality_pipeline)
+    work, profile = prepare_dataframe(
+        work,
+        column_config=column_config,
+        run_quality=run_quality,
+        quality_use_llm=settings.quality_use_llm if run_quality else False,
+        file_profile=verdict,
+    )
+    return work, profile
+
+
 def prepare_dataframe(
     df: pd.DataFrame,
     *,
     column_config: list[dict[str, Any]] | None = None,
-    run_quality: bool = True,
+    run_quality: bool | None = None,
     quality_use_llm: bool | None = None,
+    file_profile: dict[str, Any] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Clean common CSV problems and build an analyst profile.
+    """Light prep + analyst profile. Structural gate lives in ``file_profile``."""
+    settings = get_settings()
+    do_quality = (
+        bool(settings.run_legacy_quality_pipeline)
+        if run_quality is None
+        else bool(run_quality)
+    )
 
-    When ``column_config`` is provided (saved document columns), ignored columns
-    are dropped and display names are applied before cleaning.
-    Without config, legacy behavior drops Unnamed / all-null columns.
-
-    STEP 0 also runs the general data-quality pipeline (detect → diagnose → act)
-    unless ``run_quality`` is False. Results land in ``data_quality_report``.
-    """
     work = df.copy()
     notes: list[str] = []
     warnings: list[str] = []
     descriptions: dict[str, str] = {}
     quality_report: dict[str, Any] | None = None
+    fp = dict(file_profile or {})
 
     work.columns = [str(c).strip() for c in work.columns]
 
@@ -60,48 +102,56 @@ def prepare_dataframe(
     for c in list(work.select_dtypes(exclude="number").columns):
         work[c] = work[c].astype("string").str.strip()
 
-    if run_quality:
-        settings = get_settings()
-        use_llm = (
-            settings.quality_use_llm
-            if quality_use_llm is None
-            else bool(quality_use_llm)
-        )
-        work, quality_report = run_quality_pipeline(work, use_llm=use_llm)
-        q_summary = format_quality_summary(quality_report)
-        notes.append(f"Data quality: {q_summary}")
-        for w in quality_report.get("warnings") or []:
-            warnings.append(str(w))
+    status = str(fp.get("analysis_status") or ("ready" if len(work) else "blocked"))
+    if fp.get("data_handling"):
+        notes.append(str(fp["data_handling"]))
+    for finding in fp.get("findings") or []:
+        warnings.append(str(finding))
+    if fp.get("needs_user_confirm"):
+        warnings.append("File profile is ambiguous — user confirmation recommended.")
 
-    for c in list(work.select_dtypes(exclude="number").columns):
-        cleaned = work[c].astype("string").str.replace(r"[,$%\s]", "", regex=True)
-        num = pd.to_numeric(cleaned, errors="coerce")
-        denom = max(int(work[c].notna().sum()), 1)
-        ok = float(num.notna().sum()) / denom
-        if ok >= 0.8:
-            bad = work.loc[num.isna() & work[c].notna(), c]
-            if len(bad):
-                notes.append(
-                    f"Column '{c}': {len(bad)} non-numeric cells turned into NaN. "
-                    f"Values were: {bad.unique()[:10].tolist()}"
-                )
-            work[c] = num
+    # Do not coerce types when blocked — leave empty / raw for disclosure only.
+    if status != "blocked" and len(work):
+        if do_quality:
+            use_llm = (
+                settings.quality_use_llm
+                if quality_use_llm is None
+                else bool(quality_use_llm)
+            )
+            work, quality_report = run_quality_pipeline(work, use_llm=use_llm)
+            q_summary = format_quality_summary(quality_report)
+            notes.append(f"Legacy data quality: {q_summary}")
+            for w in quality_report.get("warnings") or []:
+                warnings.append(str(w))
 
-    for c in list(work.select_dtypes(exclude="number").columns):
-        # Date coercion is evidence-driven. DATE_HINT only boosts; never required.
-        sample = work[c].dropna().astype("string").head(40)
-        if sample.empty:
-            continue
-        tentative = pd.to_datetime(sample, errors="coerce", format="mixed")
-        sample_rate = float(tentative.notna().mean())
-        name_boost = 0.15 if DATE_HINT.search(str(c)) else 0.0
-        if sample_rate + name_boost <= 0.8 or sample_rate < 0.7:
-            continue
-        parsed = pd.to_datetime(work[c], errors="coerce", format="mixed")
-        parse_rate = float(parsed.notna().mean()) if len(work) else 0.0
-        if parse_rate >= 0.7:
-            work[c] = parsed
-            notes.append(f"Column '{c}' converted to dates.")
+        for c in list(work.select_dtypes(exclude="number").columns):
+            cleaned = work[c].astype("string").str.replace(r"[,$%\s]", "", regex=True)
+            num = pd.to_numeric(cleaned, errors="coerce")
+            denom = max(int(work[c].notna().sum()), 1)
+            ok = float(num.notna().sum()) / denom
+            if ok >= 0.8:
+                bad = work.loc[num.isna() & work[c].notna(), c]
+                if len(bad):
+                    notes.append(
+                        f"Column '{c}': {len(bad)} non-numeric cells turned into NaN. "
+                        f"Values were: {bad.unique()[:10].tolist()}"
+                    )
+                work[c] = num
+
+        for c in list(work.select_dtypes(exclude="number").columns):
+            sample = work[c].dropna().astype("string").head(40)
+            if sample.empty:
+                continue
+            tentative = pd.to_datetime(sample, errors="coerce", format="mixed")
+            sample_rate = float(tentative.notna().mean())
+            name_boost = 0.15 if DATE_HINT.search(str(c)) else 0.0
+            if sample_rate + name_boost <= 0.8 or sample_rate < 0.7:
+                continue
+            parsed = pd.to_datetime(work[c], errors="coerce", format="mixed")
+            parse_rate = float(parsed.notna().mean()) if len(work) else 0.0
+            if parse_rate >= 0.7:
+                work[c] = parsed
+                notes.append(f"Column '{c}' converted to dates.")
 
     columns_profile: list[dict[str, Any]] = []
     for c in work.columns:
@@ -140,12 +190,13 @@ def prepare_dataframe(
                 )
 
     long_format = _detect_long_format(columns_profile)
+    dq = quality_report or _file_profile_as_quality_report(fp, work)
 
     profile: dict[str, Any] = {
         "shape": [int(work.shape[0]), int(work.shape[1])],
         "row_count": int(work.shape[0]),
         "column_count": int(work.shape[1]),
-        "duplicate_row_count": int(work.duplicated().sum()),
+        "duplicate_row_count": int(work.duplicated().sum()) if len(work) else 0,
         "notes": notes,
         "warnings": warnings,
         "long_format": long_format,
@@ -156,30 +207,80 @@ def prepare_dataframe(
             .astype(object)
             .where(pd.notnull(work.head(5)), None)
             .to_dict(orient="records")
-        ],
-        "data_quality_report": quality_report
-        or {
-            "issues_found": 0,
-            "applied": [],
-            "excluded_by_default": [],
-            "normalizations": [],
-            "signals": [],
-            "issues": [],
-            "applied_fixes": [],
-            "deferred": [],
-            "warnings": [],
-            "residual_signals": [],
-            "rows_before": int(work.shape[0]),
-            "rows_after": int(work.shape[0]),
-            "summary": "Quality pipeline skipped.",
-            "implicit_filters": [],
-            "flagged_row_indices": [],
-        },
+        ]
+        if len(work)
+        else [],
+        "analysis_status": status,
+        "data_handling": str(fp.get("data_handling") or ""),
+        "needs_user_confirm": bool(fp.get("needs_user_confirm")),
+        "assumptions": list(fp.get("assumptions") or []),
+        "usable_row_ranges": list(fp.get("usable_row_ranges") or []),
+        "ignored_row_ranges": list(fp.get("ignored_row_ranges") or []),
+        "file_profile_findings": list(fp.get("findings") or []),
+        "data_quality_report": dq,
         "profile_text": _format_profile_text(
-            work, notes, warnings, columns_profile, quality_report
+            work,
+            notes,
+            warnings,
+            columns_profile,
+            dq,
+            file_profile=fp,
         ),
     }
     return work, profile
+
+
+def _file_profile_as_quality_report(
+    fp: dict[str, Any], work: pd.DataFrame
+) -> dict[str, Any]:
+    """Map LLM file verdict into the report shape agents already consume."""
+    status = str(fp.get("analysis_status") or "ready")
+    findings = list(fp.get("findings") or [])
+    usable = list(fp.get("usable_row_ranges") or [])
+    ignored = list(fp.get("ignored_row_ranges") or [])
+    rows_before = int(fp.get("rows_before") or 0)
+    rows_after = int(fp.get("rows_after") if fp.get("rows_after") is not None else len(work))
+    implicit: list[str] = []
+    for r in ignored:
+        implicit.append(
+            f"excluded:file_profile_ignored:{{\"row_range\": [{r.get('start')}, {r.get('end')}]}}"
+        )
+    excluded = [
+        {
+            "kind": "file_profile_ignored",
+            "rows": f"{r.get('start')}-{r.get('end')}",
+            "reason": "Excluded by LLM full-file profile",
+            "overridable": bool(fp.get("needs_user_confirm")),
+        }
+        for r in ignored
+    ]
+    summary = str(fp.get("data_handling") or f"File profile status={status}.")
+    return {
+        "issues_found": len(findings),
+        "applied": [],
+        "excluded_by_default": excluded,
+        "normalizations": [],
+        "signals": [],
+        "issues": [
+            {
+                "kind": "file_profile",
+                "location": {"usable_row_ranges": usable, "ignored_row_ranges": ignored},
+                "evidence": {"findings": findings, "analysis_status": status},
+            }
+        ],
+        "applied_fixes": [],
+        "deferred": [],
+        "warnings": [str(f) for f in findings],
+        "residual_signals": [],
+        "rows_before": rows_before,
+        "rows_after": rows_after,
+        "summary": summary,
+        "implicit_filters": implicit,
+        "flagged_row_indices": [],
+        "analysis_status": status,
+        "data_handling": summary,
+        "needs_user_confirm": bool(fp.get("needs_user_confirm")),
+    }
 
 
 def _apply_column_config(
@@ -213,7 +314,6 @@ def _apply_column_config(
         work = work.drop(columns=[c for c in ignored_names if c in work.columns])
         notes.append(f"Ignored columns per user config: {ignored_names}")
 
-    # Keep only configured active columns (preserve CSV order via keep_originals).
     remaining = [c for c in keep_originals if c in work.columns]
     if remaining:
         work = work[remaining]
@@ -252,10 +352,18 @@ def _format_profile_text(
     warnings: list[str],
     columns: list[dict[str, Any]],
     quality_report: dict[str, Any] | None = None,
+    file_profile: dict[str, Any] | None = None,
 ) -> str:
+    fp = file_profile or {}
+    status = (
+        fp.get("analysis_status")
+        or (quality_report or {}).get("analysis_status")
+        or "ready"
+    )
     lines = [
         f"SHAPE: {df.shape}",
-        f"DUPLICATE ROWS: {int(df.duplicated().sum())}",
+        f"ANALYSIS_STATUS: {status}",
+        f"DUPLICATE ROWS: {int(df.duplicated().sum()) if len(df) else 0}",
         "NOTES:",
     ]
     if notes:
@@ -263,14 +371,13 @@ def _format_profile_text(
     else:
         lines.append("  (none)")
     lines.append("")
-    lines.append("DATA QUALITY:")
-    lines.append(f"  {format_quality_summary(quality_report)}")
+    lines.append("FILE PROFILE / DATA HANDLING:")
+    lines.append(f"  {fp.get('data_handling') or format_quality_summary(quality_report)}")
+    if fp.get("usable_row_ranges") is not None:
+        lines.append(f"  usable_row_ranges: {fp.get('usable_row_ranges')}")
+    if fp.get("ignored_row_ranges") is not None:
+        lines.append(f"  ignored_row_ranges: {fp.get('ignored_row_ranges')}")
     if quality_report:
-        for fix in (quality_report.get("applied_fixes") or [])[:8]:
-            lines.append(
-                f"  fix: {fix.get('op')} reason={fix.get('reason')} "
-                f"rows {fix.get('rows_before')}→{fix.get('rows_after')}"
-            )
         for filt in (quality_report.get("implicit_filters") or [])[:8]:
             lines.append(f"  implicit_filter: {filt}")
     lines.append("")
@@ -289,7 +396,7 @@ def _format_profile_text(
     for w in warnings:
         lines.append(f"WARNING: {w}")
     lines.append("\nFIRST 5 ROWS:")
-    lines.append(df.head().to_string())
+    lines.append(df.head().to_string() if len(df) else "(empty — blocked or no usable rows)")
     return "\n".join(lines)
 
 

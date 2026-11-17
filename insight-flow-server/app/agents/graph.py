@@ -19,11 +19,11 @@ from app.agents.nodes import (
     discovery_node,
     planner_node,
     route_after_critic,
+    route_after_discovery,
     synthesizer_node,
 )
 from app.agents.state import CsvQAState, FrameMeta
-from app.connectors.csv_prep import prepare_dataframe
-from app.connectors.pandas_explorer import load_dataframe
+from app.connectors.csv_prep import prepare_csv_bytes
 from app.observability.tracing import redact_trace_inputs
 
 
@@ -39,13 +39,24 @@ def build_csv_qa_graph(dfs: dict[str, Any], *, include_synthesizer: bool = True)
     graph.add_node("critic", critic_node)
 
     graph.add_edge(START, "discovery")
-    graph.add_edge("discovery", "planner")
-    graph.add_edge("planner", "approval_gate")
-    graph.add_edge("approval_gate", "csv_explorer")
-    graph.add_edge("csv_explorer", "critic")
 
     if include_synthesizer:
         graph.add_node("synthesizer", synthesizer_node)
+
+        def _after_discovery(state: CsvQAState) -> str:
+            return route_after_discovery(state)
+
+        graph.add_conditional_edges(
+            "discovery",
+            _after_discovery,
+            {
+                "planner": "planner",
+                "synthesizer": "synthesizer",
+            },
+        )
+        graph.add_edge("planner", "approval_gate")
+        graph.add_edge("approval_gate", "csv_explorer")
+        graph.add_edge("csv_explorer", "critic")
 
         def _after_critic(state: CsvQAState) -> str:
             decision = route_after_critic(state)
@@ -64,6 +75,24 @@ def build_csv_qa_graph(dfs: dict[str, Any], *, include_synthesizer: bool = True)
         graph.add_edge("synthesizer", END)
     else:
         # AG-UI streams the synthesizer answer outside the graph.
+        def _after_discovery_stream(state: CsvQAState) -> str:
+            decision = route_after_discovery(state)
+            if decision == "synthesizer":
+                return "end"
+            return "planner"
+
+        graph.add_conditional_edges(
+            "discovery",
+            _after_discovery_stream,
+            {
+                "planner": "planner",
+                "end": END,
+            },
+        )
+        graph.add_edge("planner", "approval_gate")
+        graph.add_edge("approval_gate", "csv_explorer")
+        graph.add_edge("csv_explorer", "critic")
+
         def _after_critic_stream(state: CsvQAState) -> str:
             decision = route_after_critic(state)
             if decision == "csv_explorer":
@@ -85,10 +114,12 @@ def build_csv_qa_graph(dfs: dict[str, Any], *, include_synthesizer: bool = True)
 def _load_and_prep(
     csv_bytes: bytes,
     *,
+    filename: str = "upload.csv",
     column_config: list[dict[str, Any]] | None = None,
 ):
-    raw = load_dataframe(csv_bytes)
-    return prepare_dataframe(raw, column_config=column_config)
+    return prepare_csv_bytes(
+        csv_bytes, filename=filename, column_config=column_config
+    )
 
 
 @traceable(
@@ -104,7 +135,9 @@ def _prepare_frames(
     meta: list[FrameMeta] = []
     for alias, frame in zip(aliases, frames, strict=True):
         df, prep_profile = _load_and_prep(
-            frame.csv_bytes, column_config=frame.column_config
+            frame.csv_bytes,
+            filename=frame.filename,
+            column_config=frame.column_config,
         )
         dfs[alias] = df
         meta.append(
@@ -323,7 +356,7 @@ def stream_csv_qa(
             yield "__cancelled__", {"detail": "Stopped by user"}  # type: ignore[misc]
             return
         yield "__prep__", {  # type: ignore[misc]
-            "detail": "Loading CSVs · STEP 0 prep + data quality…",
+            "detail": "Loading CSVs · STEP 0 full-file profile…",
             "status": "running",
         }
         dfs, frame_metas = _prepare_frames(inputs)

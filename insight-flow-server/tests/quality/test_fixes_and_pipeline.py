@@ -87,9 +87,11 @@ def test_pipeline_idempotent(numeric_as_text_df: pd.DataFrame) -> None:
 
 
 def test_prepare_dataframe_embeds_quality_report(clean_df: pd.DataFrame) -> None:
-    _df, profile = prepare_dataframe(clean_df, quality_use_llm=False)
+    _df, profile = prepare_dataframe(
+        clean_df, run_quality=True, quality_use_llm=False
+    )
     assert "data_quality_report" in profile
-    assert "DATA QUALITY:" in profile["profile_text"]
+    assert "FILE PROFILE / DATA HANDLING:" in profile["profile_text"]
     assert profile["data_quality_report"]["summary"]
 
 

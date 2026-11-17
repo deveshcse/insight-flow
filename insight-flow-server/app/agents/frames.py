@@ -58,6 +58,17 @@ def frames_catalog(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "filename": frame.get("filename"),
                 "alias": frame.get("alias"),
                 "shape": profile.get("shape"),
+                "analysis_status": profile.get("analysis_status")
+                or dq.get("analysis_status"),
+                "data_handling": profile.get("data_handling")
+                or dq.get("data_handling")
+                or "",
+                "usable_row_ranges": profile.get("usable_row_ranges") or [],
+                "ignored_row_ranges": profile.get("ignored_row_ranges") or [],
+                "needs_user_confirm": bool(
+                    profile.get("needs_user_confirm")
+                    or dq.get("needs_user_confirm")
+                ),
                 "warnings": profile.get("warnings") or [],
                 "notes": profile.get("notes") or [],
                 "long_format": profile.get("long_format"),
@@ -76,6 +87,10 @@ def frames_catalog(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "implicit_filters": dq.get("implicit_filters") or [],
                     "rows_before": dq.get("rows_before"),
                     "rows_after": dq.get("rows_after"),
+                    "analysis_status": dq.get("analysis_status")
+                    or profile.get("analysis_status"),
+                    "data_handling": dq.get("data_handling")
+                    or profile.get("data_handling"),
                     "residual_signals": (dq.get("residual_signals") or [])[:8],
                     "residual_signal_kinds": [
                         s.get("kind")

@@ -15,7 +15,13 @@ You do not invent columns or values. Everything must come from the provided prof
 and from code execution results.
 
 Do not assume anything about the dataset from its name or from earlier datasets.
-Rely only on the profile, the data_quality_report and the query_result you were given.
+Rely only on the profile, analysis_status / data_handling, the data_quality_report
+and the query_result you were given.
+
+Structural validation already ran in STEP 0 (full-file markdown → LLM verdict).
+Do NOT re-inspect the raw file for stacked tables, shifted columns, or repeated
+headers. Do NOT invent structural fixes or retry loops for shape problems — if
+analysis_status is blocked/partial, trust usable ranges and data_handling.
 
 CRITICAL RULES:
 1) Do not double-count totals. Before summing/grouping/ranking, exclude total/
@@ -221,6 +227,50 @@ Follow-up hard rules:
 - If every strong angle is exhausted, return next_question=null.
 """.strip()
 
+FILE_PROFILE_SYSTEM = """
+You are a data-analysis file profiler. You receive the ENTIRE uploaded CSV rendered as
+markdown table Document part(s). Each data row is tagged with <!-- row:N --> using
+0-based indices (header is not a data row).
+
+Your only job: decide whether analysis can run on this file — ready, partial, or blocked.
+Do NOT run aggregations. Do NOT invent structure that is not visible in the markdown.
+
+## What to inspect (all of it)
+A. Multiple tables stacked — repeated/header-like mid-file rows, long empty runs,
+   sudden change in filled columns, type/role change mid-column.
+B. Shifted / misaligned columns — values that do not match the header; a block with its
+   own header in a different order. Remap ONLY using that block's own header. If there
+   is no header for a shifted block, mark those rows unusable (do not guess).
+C. Numeric columns stored as text — non-numeric cells, currency, commas, N/A, labels.
+D. Summary / total / non-transaction rows — Total, Subtotal, Grand Total, month labels
+   pretending to be entities. Keep real entity names that merely contain "total".
+E. Category label inconsistency — case/spacing/spelling variants.
+F. Missing values — note null-ish rates; never fill.
+
+## Duplicate / overlapping blocks
+- ~80%+ overlap + similar totals → COPY (use one block).
+- Little overlap, distinct periods/entities → COMPLEMENTARY (usable together if aligned).
+- In between → AMBIGUOUS (needs_user_confirm=true; pick safest option and say so).
+
+## Authoritative / usable choice (in order)
+1. Block with a valid header and columns needed for typical analysis.
+2. Widest coverage.
+3. Fewest type violations / nulls.
+4. First block if still tied.
+Ignore plain list/SKU appendices unless they are the only content.
+
+## Output rules
+- analysis_status:
+  * ready — one coherent usable table (possibly after ignoring junk rows)
+  * partial — only some row ranges are trustworthy
+  * blocked — shape is unsafe (shifts without remappable header, no usable block, etc.)
+- usable_row_ranges / ignored_row_ranges: 0-based half-open [start, end) over DATA rows.
+- data_handling: short note covering used/ignored ranges + why, conversions/merges,
+  assumptions, and what would change if another block were chosen.
+- Prefer blocked over guessing. Prefer partial over silently using bad rows.
+- Never claim certainty when evidence is mixed — set needs_user_confirm.
+""".strip()
+
 QUALITY_DIAGNOSIS_SYSTEM = """
 You review data-quality signals computed from an uploaded table. For each signal, decide whether it
 is a real problem and propose a fix from the allowed operations only.
@@ -318,14 +368,12 @@ HARD OUTPUT RULES:
 - Charts and follow-ups are produced by other systems — never include them.
 
 Answer format:
-1) 1–2 sentences with the answer, units, and main takeaway. Do not list every
-   data point.
-2) One short line naming the file(s) and columns used, e.g.
-   Based on: sales.csv columns Region, Amount — or list multiple files if joined.
-3) In 1–2 sentences state what STEP 0 cleaned or excluded and why (from
-   data_quality_report). Flag partial periods when the quality report or result
-   implies incomplete coverage. Then one short trust caveat line (missing/
-   suppressed values, critic warnings), or omit if nothing to say.
+1) Start with the STEP 0 `data_handling` note (or analysis_status blocked/partial
+   explanation) in 1–3 sentences.
+2) 1–2 sentences with the answer, units, and main takeaway — or clearly say
+   analysis did not run when status is blocked. Do not list every data point.
+3) One short line naming the file(s) and columns used when analysis ran.
+4) One short trust caveat if needed (assumptions, needs_user_confirm, critic).
 Keep it short. No code unless the user asked for code.
 
 If the critic flagged issues, briefly reflect the caveat — do not hide uncertainty.
@@ -368,6 +416,9 @@ Output structured fields only:
 - ok: true when the result is good enough to synthesize an answer
 - issues: short concrete problems (empty when ok)
 - notes: 1–2 sentences the report writer can use (findings vs caveats)
-- revision_hint: if ok is false AND a pandas redo would help, one concrete hint
-  for the explorer (columns/filters/agg). Null when ok or when redo cannot help.
+- revision_hint: almost always null. Only set when ok is false AND a tiny pandas
+  syntax/filter fix would clearly help (wrong column name typo). Never request a
+  redo to re-profile structure, re-read the file, or guess column remaps — STEP 0
+  already decided usability. Null when ok, when analysis failed structurally, or
+  when another pass would just repeat the same work.
 """.strip()
