@@ -4,6 +4,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import http_detail_for_exception
 from app.core.security import verify_access_token
 from app.db.session import get_db
 from app.models.user import User
@@ -33,7 +34,14 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
-    user = await user_repo.get_by_id(session, user_id)
+    try:
+        user = await user_repo.get_by_id(session, user_id)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        code, detail = http_detail_for_exception(exc)
+        raise HTTPException(status_code=code, detail=detail) from exc
+
     if not user or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -133,10 +133,8 @@ export function ChatShell({
       } else {
         resetLive()
       }
-    } catch (err) {
-      const detail =
-        err instanceof Error ? err.message : "Could not run analysis."
-      toast.error(detail)
+    } catch {
+      // useAguiRun already sets error state; the effect below toasts it.
     }
   }
 

@@ -50,6 +50,27 @@ function stepTitle(name: string) {
   return STEP_TITLES[name] || name
 }
 
+function formatAguiError(error: unknown): string {
+  if (error instanceof TypeError) {
+    const message = error.message || ""
+    if (/failed to fetch|networkerror|load failed/i.test(message)) {
+      return "Could not reach the API. Check that the server is running and try again."
+    }
+  }
+  if (error instanceof Error) {
+    const message = error.message.trim()
+    if (!message) return "Analysis failed. Please try again."
+    if (/failed to fetch|networkerror|load failed|getaddrinfo/i.test(message)) {
+      return "Could not reach the API. Check that the server is running and try again."
+    }
+    if (/503|unavailable|database/i.test(message)) {
+      return message
+    }
+    return message
+  }
+  return "Analysis failed. Please try again."
+}
+
 function stepAction(name: string) {
   return STEP_ACTIONS[name] || name
 }
@@ -507,6 +528,18 @@ export function useAguiRun() {
         })
 
         return final
+      } catch (err) {
+        const message = formatAguiError(err)
+        setError(message)
+        setStatusLabel(null)
+        setLiveSteps((prev) =>
+          prev.map((step) =>
+            step.status === "running"
+              ? { ...step, status: "failed", detail: message }
+              : step
+          )
+        )
+        throw new Error(message)
       } finally {
         setIsRunning(false)
         setStatusLabel(null)
