@@ -32,6 +32,17 @@ class CsvQAState(TypedDict, total=False):
     explorer_code: str
     filters_used: list[str]
     query_result: dict[str, Any]
+    # Critic / verifier
+    critic_ok: bool
+    critic_issues: list[str]
+    critic_notes: str
+    critic_revision_hint: str | None
+    critic_pass: int
+    # HITL approval gate (before expensive explorer work)
+    auto_approve_hitl: bool
+    hitl_required: bool
+    hitl_approved: bool | None
+    hitl_request: dict[str, Any] | None
     answer: str
     charts: list[dict[str, Any]]
     next_question: dict[str, str] | None

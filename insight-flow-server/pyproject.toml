@@ -24,6 +24,7 @@ dependencies = [
     "supabase>=2.0",
     "pandas>=2.2",
     "langgraph",
+    "langgraph-checkpoint-postgres",
     "langchain-core",
     "langchain-google-genai",
     "langchain-groq",

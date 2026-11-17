@@ -10,6 +10,7 @@ import {
   XIcon,
 } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
 import {
   CodeBlock,
   CodeBlockContent,
@@ -27,18 +28,28 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace"
-import type { LiveStep, LiveToolCall } from "@/features/analysis/types"
+import type {
+  HitlApproval,
+  LiveStep,
+  LiveToolCall,
+} from "@/features/analysis/types"
 
 type AgentTraceProps = {
   steps: LiveStep[]
   tools?: LiveToolCall[]
   statusLabel?: string | null
+  pendingApproval?: HitlApproval | null
+  approvalBusy?: boolean
+  onApprove?: () => void
+  onCancelApproval?: () => void
 }
 
 const STEP_TITLES: Record<string, string> = {
   discovery: "Discovery",
   planner: "Planner",
+  approval_gate: "Approval",
   csv_explorer: "CSV Explorer",
+  critic: "Critic",
   synthesizer: "Synthesizer",
   bootstrap: "Bootstrap",
 }
@@ -46,10 +57,16 @@ const STEP_TITLES: Record<string, string> = {
 function stepStatus(
   status: LiveStep["status"]
 ): "running" | "error" | "pending" | undefined {
-  if (status === "running") return "running"
+  if (status === "running" || status === "awaiting_approval") return "running"
   if (status === "failed") return "error"
   if (status === "pending") return "pending"
   return undefined
+}
+
+function formatRows(value: unknown) {
+  const n = typeof value === "number" ? value : Number(value)
+  if (!Number.isFinite(n)) return null
+  return n.toLocaleString()
 }
 
 function stepDisplayName(name: string) {
@@ -60,6 +77,9 @@ function StepGlyph({ status }: { status: LiveStep["status"] }) {
   if (status === "running") {
     return <LoaderCircleIcon className="animate-spin" />
   }
+  if (status === "awaiting_approval") {
+    return <CircleIcon />
+  }
   if (status === "failed") {
     return <XIcon />
   }
@@ -67,6 +87,63 @@ function StepGlyph({ status }: { status: LiveStep["status"] }) {
     return <CheckIcon />
   }
   return <CircleIcon />
+}
+
+function ApprovalCard({
+  approval,
+  busy,
+  onApprove,
+  onCancel,
+}: {
+  approval: HitlApproval
+  busy?: boolean
+  onApprove?: () => void
+  onCancel?: () => void
+}) {
+  const rows = formatRows(approval.metadata?.estimated_rows)
+  const files = Array.isArray(approval.metadata?.files)
+    ? (approval.metadata?.files as Array<{ filename?: string }>).length
+    : null
+
+  return (
+    <div className="mt-2 space-y-3 rounded-md border border-border bg-muted/40 px-3 py-3">
+      <div className="space-y-1">
+        <p className="text-sm font-medium text-foreground">
+          Approval required before analysis runs
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {approval.message ||
+            "This analysis may take longer on the attached data. Approve to continue, or cancel."}
+        </p>
+        {(rows || files) && (
+          <p className="text-xs text-muted-foreground">
+            {rows ? `~${rows} profiled rows` : null}
+            {rows && files ? " · " : null}
+            {files ? `${files} file(s)` : null}
+          </p>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy}
+          onClick={onApprove}
+        >
+          Approve
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+      </div>
+    </div>
+  )
 }
 
 function ToolRows({ tools }: { tools: LiveToolCall[] }) {
@@ -116,9 +193,13 @@ export function AgentTrace({
   steps,
   tools = [],
   statusLabel,
+  pendingApproval = null,
+  approvalBusy = false,
+  onApprove,
+  onCancelApproval,
 }: AgentTraceProps) {
   const hasSteps = steps.length > 0
-  if (!hasSteps && !tools.length && !statusLabel) return null
+  if (!hasSteps && !tools.length && !statusLabel && !pendingApproval) return null
 
   const hasExplorerStep = steps.some((s) => s.name === "csv_explorer")
   const showTools = tools.length > 0
@@ -145,7 +226,7 @@ export function AgentTrace({
           <TraceLine
             status={stepStatus(step.status)}
             className={
-              step.status === "running"
+              step.status === "running" || step.status === "awaiting_approval"
                 ? "text-foreground **:data-[slot=trace-description]:text-foreground/70"
                 : undefined
             }
@@ -157,14 +238,34 @@ export function AgentTrace({
             <TraceDescription>
               {step.status === "running" && step.detail
                 ? `Running — ${step.detail}`
-                : step.detail}
+                : step.status === "awaiting_approval"
+                  ? step.detail || "Waiting for approval"
+                  : step.detail}
             </TraceDescription>
           </TraceLine>
+          {pendingApproval && step.name === "approval_gate" ? (
+            <ApprovalCard
+              approval={pendingApproval}
+              busy={approvalBusy}
+              onApprove={onApprove}
+              onCancel={onCancelApproval}
+            />
+          ) : null}
           {showTools && step.name === "csv_explorer" ? (
             <ToolRows tools={tools} />
           ) : null}
         </Fragment>
       ))}
+
+      {pendingApproval &&
+      !steps.some((s) => s.name === "approval_gate") ? (
+        <ApprovalCard
+          approval={pendingApproval}
+          busy={approvalBusy}
+          onApprove={onApprove}
+          onCancel={onCancelApproval}
+        />
+      ) : null}
 
       {/* Tools only / tools with steps but neither explorer nor synthesizer yet */}
       {showTools &&

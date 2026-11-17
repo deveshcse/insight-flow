@@ -9,12 +9,14 @@ from typing import Any, Literal
 
 import pandas as pd
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
 from app.agents.chart_rules import charts_from_query_result, should_emit_charts
 from app.agents.frames import frames_catalog, resolve_used_documents
 from app.agents.prompts import (
     CHART_PLANNER_SYSTEM,
+    CRITIC_SYSTEM,
     EXPLORER_SYSTEM,
     PLANNER_SYSTEM,
     SYNTHESIZER_SYSTEM,
@@ -25,6 +27,7 @@ from app.connectors.pandas_explorer import (
     PandasExplorerError,
     execute_pandas_code,
 )
+from app.core.config import get_settings
 from app.llm.provider import get_chat_model
 
 
@@ -84,6 +87,27 @@ class ChartsPayload(BaseModel):
             "Chart specs from the analysis result. REQUIRED when the result has "
             "2+ rows for show/compare/every/each/by/sorted/rank/trend questions. "
             "Empty only for single-number or schema-only answers."
+        ),
+    )
+
+
+class CriticVerdict(BaseModel):
+    ok: bool = Field(
+        description="True when the analysis is good enough to write the answer"
+    )
+    issues: list[str] = Field(
+        default_factory=list,
+        description="Concrete verification problems (empty when ok)",
+    )
+    notes: str = Field(
+        default="",
+        description="Short notes for the report writer (findings vs caveats)",
+    )
+    revision_hint: str | None = Field(
+        default=None,
+        description=(
+            "If ok is false and a pandas redo would help, one concrete explorer "
+            "hint; otherwise null"
         ),
     )
 
@@ -219,9 +243,157 @@ def planner_node(state: CsvQAState) -> dict[str, Any]:
     }
 
 
+def estimate_analysis_scope(state: CsvQAState) -> dict[str, Any]:
+    """Deterministic scope estimate from STEP 0 profiles (never invent rows)."""
+    frames = _frame_metas(state)
+    files: list[dict[str, Any]] = []
+    total_rows = 0
+    for frame in frames:
+        profile = frame.get("prep_profile") or frame.get("profile") or {}
+        shape = profile.get("shape") or [
+            profile.get("row_count"),
+            profile.get("column_count"),
+        ]
+        rows = 0
+        cols = 0
+        if isinstance(shape, (list, tuple)) and shape:
+            try:
+                rows = int(shape[0] or 0)
+            except (TypeError, ValueError):
+                rows = 0
+            if len(shape) > 1:
+                try:
+                    cols = int(shape[1] or 0)
+                except (TypeError, ValueError):
+                    cols = 0
+        if not rows:
+            try:
+                rows = int(profile.get("row_count") or 0)
+            except (TypeError, ValueError):
+                rows = 0
+        total_rows += max(rows, 0)
+        files.append(
+            {
+                "filename": frame.get("filename"),
+                "alias": frame.get("alias"),
+                "estimated_rows": rows,
+                "estimated_columns": cols,
+            }
+        )
+    return {
+        "estimated_rows": total_rows,
+        "file_count": len(files),
+        "files": files,
+        "plan_steps": list(state.get("plan_steps") or []),
+    }
+
+
+def approval_gate_node(state: CsvQAState) -> dict[str, Any]:
+    """HITL gate before csv_explorer when estimated scope exceeds threshold."""
+    settings = get_settings()
+    scope = estimate_analysis_scope(state)
+    estimated_rows = int(scope.get("estimated_rows") or 0)
+    threshold = int(settings.hitl_row_threshold)
+    hitl_on = bool(settings.hitl_enabled)
+    needs_approval = hitl_on and estimated_rows >= threshold
+    request = {
+        "action": "approve_analysis",
+        "reason": "approval_required",
+        "title": "Approve analysis run",
+        "message": (
+            f"Analysis is ready to run on about {estimated_rows:,} profiled "
+            f"row(s) across {scope.get('file_count', 0)} file(s). "
+            "Approve to continue, or cancel."
+        ),
+        "estimated_rows": estimated_rows,
+        "threshold": threshold,
+        "files": scope.get("files") or [],
+        "plan_steps": scope.get("plan_steps") or [],
+    }
+
+    if not needs_approval or state.get("auto_approve_hitl"):
+        detail = (
+            "Auto-approved (blocking ask path)"
+            if state.get("auto_approve_hitl")
+            else (
+                f"Skipped — {estimated_rows:,} rows under threshold "
+                f"({threshold:,})"
+                if hitl_on
+                else "HITL disabled"
+            )
+        )
+        return {
+            "hitl_required": False,
+            "hitl_approved": True,
+            "hitl_request": request,
+            "steps": _append_step(
+                state.get("steps"),
+                agent="approval_gate",
+                status="completed",
+                detail=detail,
+            ),
+        }
+
+    decision = interrupt(request)
+    approved = False
+    if isinstance(decision, dict):
+        if decision.get("cancelled") is True:
+            approved = False
+        elif "approved" in decision:
+            approved = bool(decision.get("approved"))
+        else:
+            approved = str(decision.get("status") or "").lower() == "resolved"
+    elif isinstance(decision, bool):
+        approved = decision
+
+    if not approved:
+        return {
+            "hitl_required": True,
+            "hitl_approved": False,
+            "hitl_request": request,
+            "error": "Analysis cancelled by user before execution.",
+            "query_result": {},
+            "steps": _append_step(
+                state.get("steps"),
+                agent="approval_gate",
+                status="failed",
+                detail="Cancelled by user",
+            ),
+        }
+
+    return {
+        "hitl_required": True,
+        "hitl_approved": True,
+        "hitl_request": request,
+        "error": "",
+        "steps": _append_step(
+            state.get("steps"),
+            agent="approval_gate",
+            status="completed",
+            detail=f"Approved · ~{estimated_rows:,} rows",
+        ),
+    }
+
+
 def csv_explorer_node(
     state: CsvQAState, *, dfs: dict[str, pd.DataFrame]
 ) -> dict[str, Any]:
+    if state.get("hitl_approved") is False:
+        return {
+            "explorer_code": state.get("explorer_code") or "",
+            "filters_used": state.get("filters_used") or [],
+            "query_result": {},
+            "used_documents": state.get("used_documents") or [],
+            "error": state.get("error")
+            or "Analysis cancelled by user before execution.",
+            "steps": _append_step(
+                state.get("steps"),
+                agent="csv_explorer",
+                status="failed",
+                detail="Skipped — approval denied",
+            ),
+        }
+
     llm = get_chat_model(temperature=0)
     frames = _frame_metas(state)
     primary_alias = str(frames[0].get("alias") or "df") if frames else "df"
@@ -234,18 +406,23 @@ def csv_explorer_node(
         }
         for alias, frame in dfs.items()
     }
+    payload = {
+        "question": state.get("question"),
+        "plan": state.get("plan_steps") or [],
+        "frames": frames_catalog(frames),
+        "dataframes": dataframe_info,
+    }
+    hint = (state.get("critic_revision_hint") or "").strip()
+    if hint:
+        payload["critic_feedback"] = hint
+        payload["revision_pass"] = int(state.get("critic_pass") or 0)
     try:
         analysis: PandasAnalysis = structured.invoke(
             [
                 SystemMessage(content=EXPLORER_SYSTEM),
                 HumanMessage(
                     content=json.dumps(
-                        {
-                            "question": state.get("question"),
-                            "plan": state.get("plan_steps") or [],
-                            "frames": frames_catalog(frames),
-                            "dataframes": dataframe_info,
-                        },
+                        payload,
                         default=str,
                     )
                 ),
@@ -352,6 +529,131 @@ def _error_answer(state: CsvQAState) -> str:
     return answer
 
 
+def critic_node(state: CsvQAState) -> dict[str, Any]:
+    """Verify explorer output before synthesis; may request one revision."""
+    pass_n = int(state.get("critic_pass") or 0) + 1
+    if state.get("hitl_approved") is False:
+        return {
+            "critic_ok": False,
+            "critic_issues": ["User cancelled before analysis ran"],
+            "critic_notes": "Analysis was cancelled at the approval gate.",
+            "critic_revision_hint": None,
+            "critic_pass": pass_n,
+            "steps": _append_step(
+                state.get("steps"),
+                agent="critic",
+                status="completed",
+                detail="Skipped — cancelled",
+            ),
+        }
+
+    if _analysis_failed(state):
+        return {
+            "critic_ok": False,
+            "critic_issues": [str(state.get("error") or "Analysis failed")],
+            "critic_notes": "Explorer did not produce a usable result.",
+            "critic_revision_hint": (
+                "Retry with simpler filters and only columns present in the "
+                "profile; assign a clear scalar or small table to result."
+                if pass_n <= get_settings().critic_max_revisions
+                else None
+            ),
+            "critic_pass": pass_n,
+            "steps": _append_step(
+                state.get("steps"),
+                agent="critic",
+                status="completed",
+                detail="Failed analysis — revision requested"
+                if pass_n <= get_settings().critic_max_revisions
+                else "Failed analysis — no further revision",
+            ),
+        }
+
+    llm = get_chat_model(temperature=0)
+    structured = llm.with_structured_output(CriticVerdict)
+    try:
+        verdict: CriticVerdict = structured.invoke(
+            [
+                SystemMessage(content=CRITIC_SYSTEM),
+                HumanMessage(
+                    content=json.dumps(
+                        {
+                            "question": state.get("question"),
+                            "plan": state.get("plan_steps") or [],
+                            "code": state.get("explorer_code"),
+                            "filters_used": state.get("filters_used") or [],
+                            "result": state.get("query_result") or {},
+                            "error": state.get("error") or None,
+                            "frames": frames_catalog(_frame_metas(state)),
+                            "critic_pass": pass_n,
+                        },
+                        default=str,
+                    )
+                ),
+            ]
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "critic_ok": True,
+            "critic_issues": [],
+            "critic_notes": f"Critic unavailable ({exc}); proceeding.",
+            "critic_revision_hint": None,
+            "critic_pass": pass_n,
+            "steps": _append_step(
+                state.get("steps"),
+                agent="critic",
+                status="completed",
+                detail="Bypassed — critic error",
+            ),
+        }
+
+    max_rev = get_settings().critic_max_revisions
+    hint = (verdict.revision_hint or "").strip() or None
+    if verdict.ok:
+        hint = None
+    elif pass_n > max_rev:
+        hint = None
+
+    detail = (
+        "Verified OK"
+        if verdict.ok
+        else (
+            f"Issues · revision requested"
+            if hint
+            else f"Issues · continuing ({len(verdict.issues)} flag(s))"
+        )
+    )
+    return {
+        "critic_ok": bool(verdict.ok),
+        "critic_issues": list(verdict.issues or []),
+        "critic_notes": (verdict.notes or "").strip(),
+        "critic_revision_hint": hint,
+        "critic_pass": pass_n,
+        "steps": _append_step(
+            state.get("steps"),
+            agent="critic",
+            status="completed",
+            detail=detail,
+        ),
+    }
+
+
+def route_after_critic(state: CsvQAState) -> str:
+    """Send explorer back once when critic requests a concrete revision."""
+    if state.get("hitl_approved") is False:
+        return "end"
+    hint = (state.get("critic_revision_hint") or "").strip()
+    pass_n = int(state.get("critic_pass") or 0)
+    max_rev = get_settings().critic_max_revisions
+    if (
+        state.get("critic_ok") is False
+        and hint
+        and pass_n <= max_rev
+    ):
+        return "csv_explorer"
+    return "continue"
+
+
 def _synthesizer_messages(state: CsvQAState) -> list[BaseMessage]:
     frames = _frame_metas(state)
     result = state.get("query_result") or {}
@@ -373,6 +675,11 @@ def _synthesizer_messages(state: CsvQAState) -> list[BaseMessage]:
                     "code": state.get("explorer_code"),
                     "result": result,
                     "error": state.get("error") or None,
+                    "critic": {
+                        "ok": state.get("critic_ok"),
+                        "issues": state.get("critic_issues") or [],
+                        "notes": state.get("critic_notes") or "",
+                    },
                 },
                 default=str,
             )

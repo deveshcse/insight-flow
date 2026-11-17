@@ -80,7 +80,7 @@ export function DocumentAttachmentPicker({
       <PopoverContent
         align="start"
         side="top"
-        className="w-[min(100vw-2rem,28rem)] gap-3 overflow-visible p-3 sm:w-[32rem]"
+        className="w-[min(100vw-2rem,28rem)] gap-3 overflow-visible p-3 sm:w-lg"
       >
         <PopoverHeader className="gap-0.5 px-1">
           <PopoverTitle>Documents</PopoverTitle>

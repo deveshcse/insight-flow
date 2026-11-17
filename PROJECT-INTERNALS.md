@@ -431,7 +431,7 @@ What “agent” means here:
 
 - An **agent** is a LangGraph **node** with one job (discover schema, plan, code, or write the answer).
 - Agents are **not** free-roaming peers that talk to each other. They run **in order**, each reading a shared state bag and writing back only the fields it owns.
-- Coordination is the **graph + `CsvQAState`**, not a debate or a router that picks agents dynamically (today’s CSV path is linear).
+- Coordination is the **graph + `CsvQAState` + checkpointer**, not a debate or a router that picks agents dynamically (CSV path is linear with an optional critic→explorer revision and a HITL interrupt).
 
 Why multiple agents instead of one LLM call:
 
@@ -446,7 +446,8 @@ Lifecycle of one question:
 CSV bytes
   → load DataFrame + STEP 0 prepare_dataframe (prep_profile)
   → initial CsvQAState (question, ids, profiles, asked_questions, steps=[])
-  → LangGraph: discovery → planner → csv_explorer → [synthesizer]
+  → LangGraph: discovery → planner → approval_gate → csv_explorer → critic
+       ↺ (optional one revision) → [synthesizer]
   → answer + charts + next_question (+ steps for UI/meta)
 ```
 
@@ -454,14 +455,15 @@ Entry points in `agents/graph.py`:
 
 | Function | Used by | Behavior |
 |----------|---------|----------|
-| `run_csv_qa` | `analysis_service` (`POST /analysis/ask`) | `invoke` full graph **including** synthesizer; returns final state |
-| `stream_csv_qa` | `agui_service` (`POST /analysis/agui`) | `stream(mode="updates")`; usually `include_synthesizer=False` so AG-UI can **token-stream** the synthesizer itself via `iter_synthesizer_answer` |
+| `run_csv_qa` | `analysis_service` (`POST /analysis/ask`) | `invoke` full graph **including** synthesizer; **auto-approves HITL**; checkpointer + unique `thread_id` |
+| `stream_csv_qa` | `agui_service` (`POST /analysis/agui`) | `stream(mode="updates")` with checkpointer; may yield `__interrupt__` for HITL; usually `include_synthesizer=False` so AG-UI token-streams synthesizer via `iter_synthesizer_answer`; resume via `Command(resume=…)` |
 
 Important implementation details:
 
-- Cleaned DataFrame(s) are **closed over** into the `csv_explorer` node at graph build time (`lambda state: csv_explorer_node(state, dfs=dfs)`). Frames are **not** stuffed into LangGraph state (state stays JSON-friendly for streaming/logging); `frames` meta carries aliases/filenames/profiles only.
+- Cleaned DataFrame(s) are **closed over** into the `csv_explorer` node at graph build time (`lambda state: csv_explorer_node(state, dfs=dfs)`). Frames are **not** stuffed into LangGraph state (state stays JSON-friendly for streaming/logging); `frames` meta carries aliases/filenames/profiles only. On HITL **resume**, CSVs are re-downloaded and the graph is recompiled against the same checkpointer `thread_id`.
 - Each node returns a **partial** dict; LangGraph merges it into `CsvQAState`.
-- Prompts live in `agents/prompts.py`: shared `ANALYST_CORE` (anti double-count, units, long-format, chart discipline) plus role systems for planner / explorer / synthesizer / charts / suggestions.
+- Prompts live in `agents/prompts.py`: shared `ANALYST_CORE` plus role systems for planner / explorer / **critic** / synthesizer / charts / suggestions.
+- Checkpointer: `agents/checkpointer.py` — prefers **PostgresSaver** (`LANGGRAPH_CHECKPOINT=postgres`, same DB as the app) and falls back to **MemorySaver**.
 - LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (default Google Gemini).
 
 ### Shared state (`CsvQAState`)
@@ -474,12 +476,14 @@ Key fields flowing through the graph (`agents/state.py`):
 | `frames` | Per-file meta: `document_id`, `filename`, `alias`, profiles |
 | `profile`, `prep_profile`, `schema_columns` | Primary dataset context (+ combined schema) |
 | `plan_steps` | Planner output |
+| `auto_approve_hitl`, `hitl_required`, `hitl_approved`, `hitl_request` | Approval gate |
 | `explorer_code`, `filters_used`, `query_result` | Explorer output |
+| `critic_ok`, `critic_issues`, `critic_notes`, `critic_revision_hint`, `critic_pass` | Verifier output / revision loop |
 | `used_documents` | Citation: which file(s) + columns the explorer used |
 | `answer`, `charts`, `next_question` | Synthesizer output |
 | `asked_questions` | Prior questions (follow-up / suggestion dedupe) |
 | `steps[]` | Timeline log for UI/meta |
-| `error` | Failure detail (explorer sandbox / LLM failures) |
+| `error` | Failure detail (explorer sandbox / LLM / cancel) |
 
 ### Graph topology
 
@@ -487,8 +491,11 @@ Key fields flowing through the graph (`agents/state.py`):
 flowchart LR
   START --> discovery
   discovery --> planner
-  planner --> csv_explorer
-  csv_explorer --> synthesizer
+  planner --> approval_gate
+  approval_gate --> csv_explorer
+  csv_explorer --> critic
+  critic -->|"revision once"| csv_explorer
+  critic --> synthesizer
   synthesizer --> END
 ```
 
@@ -498,8 +505,12 @@ For **AG-UI streaming**, the graph is built with `include_synthesizer=False`:
 flowchart LR
   START --> discovery
   discovery --> planner
-  planner --> csv_explorer
-  csv_explorer --> END
+  planner --> approval_gate
+  approval_gate -->|"interrupt if large"| HITL[Human approve]
+  HITL --> csv_explorer
+  csv_explorer --> critic
+  critic -->|"revision once"| csv_explorer
+  critic --> END
   END -.->|"outside graph, token-streamed"| synthesizer
 ```
 
@@ -509,32 +520,47 @@ flowchart LR
 |------|------|----------------|
 | **discovery** | No | Copy STEP 0 prep into `schema_columns` + step log (deterministic; no model call) |
 | **planner** | Yes (structured `AnalysisPlan`) | Produce 3–7 analytical steps (+ assumptions) from profile + question |
-| **csv_explorer** | Yes (structured `PandasAnalysis`) | Write pandas code → sandbox exec → `query_result` (or `error`) |
-| **synthesizer** | Yes (prose stream) | Turn results into answer; `resolve_charts`; `suggest_follow_up` |
+| **approval_gate** | No | Estimate rows from profiles; `interrupt()` when `HITL_ENABLED` and rows ≥ `HITL_ROW_THRESHOLD` (blocking `/ask` sets `auto_approve_hitl`) |
+| **csv_explorer** | Yes (structured `PandasAnalysis`) | Write pandas code → sandbox exec → `query_result` (or `error`); may consume `critic_revision_hint` |
+| **critic** | Yes (structured `CriticVerdict`) | Verify result vs question; optional one explorer revision via `CRITIC_MAX_REVISIONS` |
+| **synthesizer** | Yes (prose stream) | Turn results + critic notes into answer; `resolve_charts`; `suggest_follow_up` |
 
 Node-by-node handoff:
 
 1. **discovery** — Reads `prep_profile` / `profile`, publishes a slim `schema_columns` list and a “profiled N×M” step. Exists so the UI and later nodes share one schema snapshot even though cleaning already happened before the graph.
 2. **planner** — LLM + `AnalysisPlan`. Sees question, filename, shape, warnings, columns, sample rows, `profile_text`. Writes `plan_steps` the explorer must follow.
-3. **csv_explorer** — LLM + `PandasAnalysis` (`code`, `rationale`, `filters_used`). Code is validated and run in `pandas_explorer.execute_pandas_code` against the in-memory `df`; success → `explorer_code` + `query_result`; failure → `error` and a failed step (synthesizer still explains the failure).
-4. **synthesizer** — Streams prose from plan + code + result (JSON fences stripped). Charts: deterministic `charts_from_query_result` first, else structured LLM `ChartsPayload` when the question warrants visuals. Follow-up via `suggestions.suggest_follow_up` using `asked_questions`.
+3. **approval_gate** — Deterministic scope from STEP 0 shapes. Under threshold / auto-approve → continue. Otherwise LangGraph `interrupt(hitl_request)`; AG-UI finishes with `RunFinishedInterruptOutcome` + `CustomEvent("hitl_approval")`. Client resumes the same `/analysis/agui` with `resume[]`.
+4. **csv_explorer** — LLM + `PandasAnalysis` (`code`, `rationale`, `filters_used`). Code is validated and run in `pandas_explorer.execute_pandas_code` against the in-memory `df`; success → `explorer_code` + `query_result`; failure → `error` and a failed step (synthesizer still explains the failure).
+5. **critic** — LLM + `CriticVerdict` (`ok`, `issues`, `notes`, `revision_hint`). On fail with a hint and remaining revision budget, routes back to `csv_explorer` once; otherwise continues.
+6. **synthesizer** — Streams prose from plan + code + result + critic notes (JSON fences stripped). Charts: deterministic `charts_from_query_result` first, else structured LLM `ChartsPayload` when the question warrants visuals. Follow-up via `suggestions.suggest_follow_up` using `asked_questions`.
 
 ```mermaid
 sequenceDiagram
   participant D as discovery
   participant P as planner
+  participant A as approval_gate
   participant E as csv_explorer
+  participant C as critic
   participant S as synthesizer
   participant Sandbox as pandas_explorer
 
   D->>D: schema from prep_profile
   D->>P: state
   P->>P: LLM plan_steps
-  P->>E: state
+  P->>A: state
+  alt rows >= threshold
+    A-->>A: interrupt (HITL)
+    Note over A: resume with approved/cancelled
+  end
+  A->>E: state
   E->>E: LLM pandas code
   E->>Sandbox: execute_pandas_code(df, code)
   Sandbox-->>E: query_result
-  E->>S: state
+  E->>C: state
+  alt needs revision
+    C->>E: critic_revision_hint
+  end
+  C->>S: state
   S->>S: prose answer + charts + next_question
 ```
 
@@ -542,12 +568,13 @@ Side modules (not separate graph nodes, but part of the agent system):
 
 | Module | Role |
 |--------|------|
+| `agents/checkpointer.py` | PostgresSaver / MemorySaver singleton for interrupt resume |
 | `agents/chart_rules.py` | Prefer rule-based chart specs from tabular `query_result` |
 | `agents/suggestions.py` | One follow-up question suggestion after the answer |
 | `agents/question_similarity.py` | Help suggestions avoid near-duplicate asks |
 | `connectors/pandas_explorer.py` | Load DF + sandboxed exec for explorer code |
 
-Not on the live path yet: critic/verifier node, LangGraph checkpointer, HITL gates, DuckDB SQL explorer (connector exists, unused by this graph).
+Not on the live path yet: DuckDB SQL explorer (connector exists, unused by this graph), long-term user preference memory.
 
 ---
 
@@ -572,6 +599,7 @@ sequenceDiagram
   AG->>G: stream_csv_qa (no synthesizer)
   G-->>AG: node updates
   AG-->>UI: StepFinished / StepStarted...
+  Note over AG,UI: approval_gate may interrupt (HITL)
   Note over AG,UI: csv_explorer also emits ToolCall* events
   AG-->>UI: TextMessageStart
   AG->>Syn: iter_synthesizer_answer
@@ -587,12 +615,13 @@ sequenceDiagram
 |--------------|-----------|
 | `StepStarted` / `StepFinished` | Agent timeline rows (`AgentTrace`) |
 | `ToolCall*` | Collapsible pandas tool call + code, rendered **under CSV Explorer** (not after Synthesizer) |
+| `CustomEvent("hitl_approval")` + `RunFinished` interrupt outcome | Approve / Cancel card under Approval step; resume via `runAgent({ resume })` |
 | `TextMessageContent` | Streaming assistant text |
 | `CustomEvent("charts")` | Attach charts to the live message |
 | `CustomEvent("suggestions")` | “Ask next” follow-up |
 | `RunFinished` | Seed conversation cache, navigate to `/app/c/:id` if new |
 
-**Timeline order in `AgentTrace`:** discovery → planner → csv_explorer → `pandas_analyze` tool row(s) → synthesizer. Tool rows are owned by the explorer step; appending them after all steps used to make the explorer work look like it ran last.
+**Timeline order in `AgentTrace`:** discovery → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer. Tool rows are owned by the explorer step.
 
 Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE generator so the event loop stays responsive.
 
@@ -620,7 +649,9 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 - Composer holds **multiple** attachment chips (no single-file lock); each ask sends configured `document_ids`  
 - After AG-UI finish: optimistic cache seed so navigation doesn’t wait on refetch  
 
-**Not yet built:** LangGraph Postgres checkpointer, long-term user preference memory, HITL approval gates (see progress doc).
+**Short-term graph memory:** LangGraph checkpointer keyed by `conversation.thread_id` (Postgres preferred; MemorySaver fallback). Powers HITL interrupt/resume across the AG-UI round-trip.
+
+**Not yet built:** long-term user preference memory (`memories` / `user_settings`).
 
 ---
 
@@ -830,11 +861,13 @@ flowchart TB
 | Custom auth + refresh cookies + Resend reset | Full auth acceptance checklist polish |
 | CSV upload, profile, ownership APIs | Excel/PDF deep ingestion |
 | Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
-| LangGraph CSV path (4 nodes, multi-frame) | Verification/critic node |
-| Pandas sandbox explorer (named aliases) | Live DuckDB SQL path / user MySQL/Postgres connectors |
-| Chart specs + Recharts | Dedicated reports CRUD |
-| AG-UI SSE + conversation history | LangGraph checkpointer, long-term memory, HITL |
-| Starter + follow-up suggestions | Deploy + production cookie/CORS hardening |
+| LangGraph CSV path (discovery→planner→approval→explorer→critic→synth, multi-frame) | Live DuckDB SQL path / user MySQL/Postgres connectors |
+| Critic verification + one explorer revision | Dedicated reports CRUD |
+| Pandas sandbox explorer (named aliases) | Long-term user preference memory |
+| Chart specs + Recharts | Deploy + production cookie/CORS hardening |
+| AG-UI SSE + conversation history + HITL interrupt/resume | |
+| LangGraph checkpointer (Postgres / Memory) | |
+| Starter + follow-up suggestions | |
 
 ---
 
@@ -844,7 +877,7 @@ Use this as a spoken outline.
 
 ### Level 0 — Elevator (30 seconds)
 
-> InsightFlow is an agentic AI data analyst. Users upload a CSV and ask questions in plain English. Instead of one LLM call, a LangGraph pipeline discovers the schema, plans analysis, runs sandboxed pandas code, and synthesizes an answer with charts — all streamed live to a Next.js UI over AG-UI.
+> InsightFlow is an agentic AI data analyst. Users upload a CSV and ask questions in plain English. Instead of one LLM call, a LangGraph pipeline discovers the schema, plans analysis, gates large runs for human approval, runs sandboxed pandas, verifies results, and synthesizes an answer with charts — all streamed live to a Next.js UI over AG-UI.
 
 ### Level 1 — Architecture (2 minutes)
 
@@ -860,7 +893,7 @@ Use this as a spoken outline.
 
 ### Level 4 — Agents
 
-> “Agents” here are specialized LangGraph nodes sharing `CsvQAState`, not autonomous peers. Flow is linear: discovery (no LLM — publish schema from STEP 0 for each attached file) → planner (structured analysis steps, naming which aliases/files) → csv_explorer (structured pandas on one or more named frames in a sandbox) → synthesizer (prose answer that cites file + columns, charts, follow-up). Coordination is the graph merging partial state updates; `steps[]` powers the live timeline. Blocking `/analysis/ask` invokes the full graph; AG-UI streams discovery→explorer inside the graph and runs the synthesizer outside so tokens can SSE.
+> “Agents” here are specialized LangGraph nodes sharing `CsvQAState`, not autonomous peers. Flow is mostly linear: discovery (no LLM — publish schema from STEP 0 for each attached file) → planner → approval_gate (HITL interrupt when profiled rows exceed threshold) → csv_explorer (sandboxed pandas) → critic (verify; may bounce explorer once) → synthesizer (prose + charts + follow-up). Coordination is the graph + checkpointer-backed shared state, not agents debating. Blocking `/analysis/ask` auto-approves HITL and invokes the full graph; AG-UI streams through critic inside the graph and runs the synthesizer outside so tokens can SSE; resume uses AG-UI `resume[]` + LangGraph `Command`.
 
 ### Level 5 — Frontend experience
 
@@ -868,7 +901,7 @@ Use this as a spoken outline.
 
 ### Level 6 — Tradeoffs / honesty
 
-> DuckDB SQL connector exists but isn’t on the live path yet — pandas was enough for the CSV demo. DB connectors, critic/verification, checkpointer memory, and HITL are intentional next phases. Auth is SPA-style client gating today, not edge middleware enforcement.
+> DuckDB SQL connector exists but isn’t on the live path yet — pandas was enough for the CSV demo. Long-term preference memory and dedicated reports CRUD are still next. Critic, checkpointer, and HITL gates are on the live AG-UI path. Auth is SPA-style client gating today, not edge middleware enforcement.
 
 ---
 
@@ -896,6 +929,12 @@ Minimum env to actually answer questions:
 - `GOOGLE_API_KEY` or `GROQ_API_KEY`
 - `NEXT_PUBLIC_API_URL=http://localhost:8000` (use `localhost`, not `127.0.0.1`, for cookie same-site with the Next app)
 
+Optional agent controls:
+
+- `LANGGRAPH_CHECKPOINT=postgres` (default) or `memory`
+- `HITL_ENABLED=true` / `HITL_ROW_THRESHOLD=25000` (set `0` to always require AG-UI approval)
+- `CRITIC_MAX_REVISIONS=1`
+
 ---
 
 ## Quick glossary
@@ -910,6 +949,8 @@ Minimum env to actually answer questions:
 | **Sandbox** | Restricted exec environment for LLM-generated pandas |
 | **forwardedProps** | AG-UI payload fields (`document_id`, `document_ids[]`, `conversation_id`) |
 | **conversation_documents** | Junction table: many CSVs attached to one chat |
+| **HITL / interrupt** | LangGraph pauses at `approval_gate`; AG-UI resume continues the thread |
+| **Checkpointer** | Persists graph state by `thread_id` so interrupt/resume works |
 
 ---
 

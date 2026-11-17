@@ -4,15 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command
 
+from app.agents.checkpointer import get_checkpointer
 from app.agents.frames import CsvFrameInput, assign_aliases
 from app.agents.nodes import (
+    approval_gate_node,
+    critic_node,
     csv_explorer_node,
     discovery_node,
     planner_node,
+    route_after_critic,
     synthesizer_node,
 )
 from app.agents.state import CsvQAState, FrameMeta
@@ -24,22 +29,55 @@ def build_csv_qa_graph(dfs: dict[str, Any], *, include_synthesizer: bool = True)
     graph = StateGraph(CsvQAState)
     graph.add_node("discovery", discovery_node)
     graph.add_node("planner", planner_node)
+    graph.add_node("approval_gate", approval_gate_node)
     graph.add_node(
         "csv_explorer",
         lambda state: csv_explorer_node(state, dfs=dfs),
     )
+    graph.add_node("critic", critic_node)
 
     graph.add_edge(START, "discovery")
     graph.add_edge("discovery", "planner")
-    graph.add_edge("planner", "csv_explorer")
+    graph.add_edge("planner", "approval_gate")
+    graph.add_edge("approval_gate", "csv_explorer")
+    graph.add_edge("csv_explorer", "critic")
+
     if include_synthesizer:
         graph.add_node("synthesizer", synthesizer_node)
-        graph.add_edge("csv_explorer", "synthesizer")
+
+        def _after_critic(state: CsvQAState) -> str:
+            decision = route_after_critic(state)
+            if decision == "csv_explorer":
+                return "csv_explorer"
+            return "synthesizer"
+
+        graph.add_conditional_edges(
+            "critic",
+            _after_critic,
+            {
+                "csv_explorer": "csv_explorer",
+                "synthesizer": "synthesizer",
+            },
+        )
         graph.add_edge("synthesizer", END)
     else:
         # AG-UI streams the synthesizer answer outside the graph.
-        graph.add_edge("csv_explorer", END)
-    return graph.compile()
+        def _after_critic_stream(state: CsvQAState) -> str:
+            decision = route_after_critic(state)
+            if decision == "csv_explorer":
+                return "csv_explorer"
+            return "end"
+
+        graph.add_conditional_edges(
+            "critic",
+            _after_critic_stream,
+            {
+                "csv_explorer": "csv_explorer",
+                "end": END,
+            },
+        )
+
+    return graph.compile(checkpointer=get_checkpointer())
 
 
 def _load_and_prep(
@@ -79,6 +117,7 @@ def _initial_state(
     question: str,
     frame_metas: list[FrameMeta],
     asked_questions: list[str] | None = None,
+    auto_approve_hitl: bool = False,
 ) -> CsvQAState:
     asked = [q.strip() for q in (asked_questions or []) if q and str(q).strip()]
     current = question.strip()
@@ -93,6 +132,7 @@ def _initial_state(
         "prep_profile": primary.get("prep_profile") or {},
         "frames": frame_metas,
         "asked_questions": asked,
+        "auto_approve_hitl": auto_approve_hitl,
         "steps": [],
     }
 
@@ -124,6 +164,35 @@ def _normalize_frame_inputs(
     ]
 
 
+def _thread_config(thread_id: str) -> dict[str, Any]:
+    return {"configurable": {"thread_id": thread_id}}
+
+
+def _interrupt_payload(raw: Any) -> dict[str, Any]:
+    """Normalize LangGraph __interrupt__ update into a JSON-friendly dict."""
+    interrupts: list[dict[str, Any]] = []
+    items = raw
+    if not isinstance(items, (list, tuple)):
+        items = (items,)
+    for item in items:
+        value = getattr(item, "value", None)
+        interrupt_id = getattr(item, "id", None) or ""
+        if value is None and isinstance(item, dict):
+            value = item.get("value")
+            interrupt_id = str(item.get("id") or interrupt_id)
+        if not isinstance(value, dict):
+            value = {"raw": value}
+        interrupts.append(
+            {
+                "id": str(interrupt_id),
+                "reason": str(value.get("reason") or "approval_required"),
+                "message": value.get("message"),
+                "metadata": value,
+            }
+        )
+    return {"interrupts": interrupts}
+
+
 def run_csv_qa(
     *,
     question: str,
@@ -134,7 +203,9 @@ def run_csv_qa(
     csv_bytes: bytes | None = None,
     column_config: list[dict[str, Any]] | None = None,
     asked_questions: list[str] | None = None,
+    thread_id: str | None = None,
 ) -> CsvQAState:
+    """Blocking ask path — auto-approves HITL (no interactive gate)."""
     inputs = _normalize_frame_inputs(
         frames=frames,
         question=question,
@@ -149,9 +220,11 @@ def run_csv_qa(
         question=question,
         frame_metas=frame_metas,
         asked_questions=asked_questions,
+        auto_approve_hitl=True,
     )
     app = build_csv_qa_graph(dfs)
-    return app.invoke(initial)
+    tid = thread_id or str(uuid4())
+    return app.invoke(initial, config=_thread_config(tid))
 
 
 def stream_csv_qa(
@@ -165,8 +238,11 @@ def stream_csv_qa(
     column_config: list[dict[str, Any]] | None = None,
     asked_questions: list[str] | None = None,
     include_synthesizer: bool = True,
+    thread_id: str,
+    auto_approve_hitl: bool = False,
+    resume: Any | None = None,
 ) -> Iterator[tuple[str, CsvQAState]]:
-    """Yield (node_name, state_update) pairs, then a final ('__end__', full_state)."""
+    """Yield (node_name, state_update) pairs, then ('__end__' | '__interrupt__', …)."""
     inputs = _normalize_frame_inputs(
         frames=frames,
         question=question,
@@ -177,15 +253,32 @@ def stream_csv_qa(
         column_config=column_config,
     )
     dfs, frame_metas = _prepare_frames(inputs)
-    initial = _initial_state(
-        question=question,
-        frame_metas=frame_metas,
-        asked_questions=asked_questions,
-    )
     app = build_csv_qa_graph(dfs, include_synthesizer=include_synthesizer)
-    merged: CsvQAState = dict(initial)
-    for update in app.stream(initial, stream_mode="updates"):
+    config = _thread_config(thread_id)
+
+    if resume is not None:
+        stream_input: Any = Command(resume=resume)
+        merged: CsvQAState = dict(app.get_state(config).values or {})
+    else:
+        initial = _initial_state(
+            question=question,
+            frame_metas=frame_metas,
+            asked_questions=asked_questions,
+            auto_approve_hitl=auto_approve_hitl,
+        )
+        stream_input = initial
+        merged = dict(initial)
+
+    for update in app.stream(stream_input, config, stream_mode="updates"):
+        if not isinstance(update, dict):
+            continue
+        if "__interrupt__" in update:
+            payload = _interrupt_payload(update["__interrupt__"])
+            yield "__interrupt__", payload  # type: ignore[misc]
+            return
         for node_name, node_state in update.items():
+            if not isinstance(node_state, dict):
+                continue
             merged = {**merged, **node_state}
             yield node_name, dict(node_state)
     yield "__end__", merged

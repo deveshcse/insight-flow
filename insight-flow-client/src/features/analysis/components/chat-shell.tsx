@@ -30,6 +30,7 @@ import {
 } from "@/features/analysis/lib/chart-spec"
 import type {
   ChatMessage,
+  ConversationDetail,
   SuggestedQuestion,
 } from "@/features/analysis/types"
 import { useDocuments } from "@/features/documents/hooks/use-documents"
@@ -40,17 +41,56 @@ type ChatShellProps = {
   title?: string
 }
 
+function documentsFromConversation(
+  conversation: ConversationDetail,
+  allDocuments: Document[] | undefined
+): Document[] {
+  const links = conversation.documents || []
+  if (!links.length && conversation.document_id) {
+    const fallback = (allDocuments || []).find(
+      (d) => d.id === conversation.document_id
+    )
+    return fallback ? [fallback] : []
+  }
+  if (!links.length) return []
+  const byId = new Map((allDocuments || []).map((d) => [d.id, d]))
+  return links.map((link) => {
+    const full = byId.get(link.id)
+    if (full) return full
+    return {
+      id: link.id,
+      filename: link.filename,
+      file_type: link.file_type || "csv",
+      size_bytes: null,
+      profile: null,
+      profiled_at: null,
+      columns_configured_at: link.columns_configured_at || null,
+      columns: [],
+      created_at: conversation.created_at,
+    }
+  })
+}
+
 export function ChatShell({
   conversationId = null,
   title = "New chat",
 }: ChatShellProps) {
   const router = useRouter()
-  const [attachedDocuments, setAttachedDocuments] = useState<Document[]>([])
+  // null = use derived conversation attachments; array = user override (incl. empty).
+  const [userAttachments, setUserAttachments] = useState<Document[] | null>(
+    null
+  )
+  const [attachmentsConversationId, setAttachmentsConversationId] = useState(
+    conversationId
+  )
   const { data: conversation, isLoading } = useConversation(conversationId)
   const { data: allDocuments } = useDocuments(Boolean(conversationId))
   const {
     run,
+    resolveApproval,
     isRunning,
+    isResuming,
+    pendingApproval,
     liveMessages,
     liveSteps,
     liveTools,
@@ -61,6 +101,24 @@ export function ChatShell({
     error,
     resetLive,
   } = useAguiRun()
+
+  // Reset local attachment override when switching chats (render-time adjust).
+  if (conversationId !== attachmentsConversationId) {
+    setAttachmentsConversationId(conversationId)
+    setUserAttachments(null)
+  }
+
+  const derivedAttachments = useMemo(() => {
+    if (!conversationId || !conversation) return []
+    return documentsFromConversation(conversation, allDocuments)
+  }, [conversationId, conversation, allDocuments])
+
+  const attachedDocuments =
+    userAttachments !== null
+      ? userAttachments
+      : conversationId
+        ? derivedAttachments
+        : []
 
   const activeDocument = attachedDocuments[0] || null
   const activeDocumentId =
@@ -80,42 +138,19 @@ export function ChatShell({
   } = useDocumentSuggestions(showStarters ? activeDocumentId : null)
 
   useEffect(() => {
-    resetLive()
-  }, [conversationId, resetLive])
-
-  // Hydrate attachment chips from conversation.documents (+ full document rows).
-  useEffect(() => {
-    if (!conversationId || !conversation) return
-    const links = conversation.documents || []
-    if (!links.length && conversation.document_id) {
-      const fallback = (allDocuments || []).find(
-        (d) => d.id === conversation.document_id
-      )
-      if (fallback) setAttachedDocuments([fallback])
+    // Keep HITL state on /app and when navigating into the interrupted chat.
+    if (
+      pendingApproval &&
+      (!conversationId ||
+        pendingApproval.conversationId === conversationId)
+    ) {
       return
     }
-    if (!links.length) return
-    const byId = new Map((allDocuments || []).map((d) => [d.id, d]))
-    const next: Document[] = links.map((link) => {
-      const full = byId.get(link.id)
-      if (full) return full
-      return {
-        id: link.id,
-        filename: link.filename,
-        file_type: link.file_type || "csv",
-        size_bytes: null,
-        profile: null,
-        profiled_at: null,
-        columns_configured_at: link.columns_configured_at || null,
-        columns: [],
-        created_at: conversation.created_at,
-      }
-    })
-    setAttachedDocuments(next)
-  }, [conversationId, conversation, allDocuments])
+    resetLive()
+  }, [conversationId, pendingApproval, resetLive])
 
   const handleDocumentsChange = useCallback((documents: Document[]) => {
-    setAttachedDocuments(documents)
+    setUserAttachments(documents)
   }, [])
 
   const conversationMessages = conversation?.messages
@@ -161,8 +196,31 @@ export function ChatShell({
         documentId: documentIds[0],
         conversationId,
       })
+      if (!result.conversationId) return
+      if (result.interrupted) {
+        if (!conversationId || result.created) {
+          router.push(`/app/c/${result.conversationId}`)
+        }
+        return
+      }
       if (!conversationId || result.created) {
         router.push(`/app/c/${result.conversationId}`)
+      } else {
+        resetLive()
+      }
+    } catch {
+      // useAguiRun already sets error state; the effect below toasts it.
+    }
+  }
+
+  async function handleApproval(approved: boolean) {
+    try {
+      const result = await resolveApproval(approved)
+      if (!result?.conversationId) return
+      if (!conversationId) {
+        router.push(`/app/c/${result.conversationId}`)
+      } else if (!approved) {
+        resetLive()
       } else {
         resetLive()
       }
@@ -186,11 +244,16 @@ export function ChatShell({
   const hasAssistantReply = liveMessages.some((m) => m.role === "assistant")
   const showLiveTrace =
     isRunning ||
+    Boolean(pendingApproval) ||
     (!hasAssistantReply &&
       (liveSteps.length > 0 || liveTools.length > 0 || Boolean(statusLabel)))
   const showStreaming = Boolean(streamingText) && !hasAssistantReply
   const isEmpty =
-    messages.length === 0 && !showStreaming && !showLiveTrace && !isLoading
+    messages.length === 0 &&
+    !showStreaming &&
+    !showLiveTrace &&
+    !isLoading &&
+    !pendingApproval
 
   const followUp =
     (!isRunning && liveNextQuestion) ||
@@ -210,7 +273,7 @@ export function ChatShell({
         <h1 className="truncate text-sm font-medium">{headerTitle}</h1>
       </header>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden pb-[7.5rem]">
+      <div className="relative min-h-0 flex-1 overflow-hidden pb-30">
         {isEmpty ? (
           <div className="flex h-full flex-col items-center justify-center gap-6 px-4">
             <div className="max-w-md text-center">
@@ -267,6 +330,10 @@ export function ChatShell({
                           steps={liveSteps}
                           tools={liveTools}
                           statusLabel={statusLabel}
+                          pendingApproval={pendingApproval}
+                          approvalBusy={isResuming}
+                          onApprove={() => void handleApproval(true)}
+                          onCancelApproval={() => void handleApproval(false)}
                         />
                       </div>
                     </MessageScrollerItem>
@@ -315,7 +382,7 @@ export function ChatShell({
           <PromptComposer
             conversationId={conversationId}
             attachedDocuments={attachedDocuments}
-            isRunning={isRunning}
+            isRunning={isRunning || Boolean(pendingApproval)}
             statusLabel={statusLabel}
             onDocumentsChange={handleDocumentsChange}
             onAsk={handleAsk}

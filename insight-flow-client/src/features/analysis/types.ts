@@ -91,8 +91,17 @@ export type ChatMessage = {
 
 export type LiveStep = {
   name: string
-  status: "running" | "completed" | "failed" | "pending"
+  status: "running" | "completed" | "failed" | "pending" | "awaiting_approval"
   detail?: string
+}
+
+export type HitlApproval = {
+  interruptId: string
+  reason: string
+  message?: string | null
+  metadata?: Record<string, unknown> | null
+  conversationId: string
+  documentIds: string[]
 }
 
 export type LiveToolCall = {

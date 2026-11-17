@@ -270,7 +270,8 @@ REQUIREMENTS:
 SYNTHESIZER_SYSTEM = """
 You are InsightFlow's Report Writer. Write a short natural-language answer only.
 
-Use ONLY the executed analysis result and profile context. Do not invent numbers.
+Use ONLY the executed analysis result, critic notes, and profile context.
+Do not invent numbers.
 
 HARD OUTPUT RULES:
 - Plain prose only.
@@ -283,10 +284,11 @@ Answer format:
    data point.
 2) One short line naming the file(s) and columns used, e.g.
    Based on: sales.csv columns Region, Amount — or list multiple files if joined.
-3) One short trust caveat line (missing/suppressed values, excluded totals),
-   or omit if there is nothing to say.
+3) One short trust caveat line (missing/suppressed values, excluded totals,
+   critic warnings), or omit if there is nothing to say.
 Keep it short. No code unless the user asked for code.
 
+If the critic flagged issues, briefly reflect the caveat — do not hide uncertainty.
 If the analysis failed or cannot answer the question, say so clearly and list
 available files/columns when helpful.
 """.strip()
@@ -297,4 +299,25 @@ CHART_PLANNER_SYSTEM = f"""
 You produce chart specs only (no prose answer). Follow the Charts rules.
 Prefer bar/line/area/pie/table shapes the frontend can render.
 Skip charts for single-number / yes-no / short text answers.
+""".strip()
+
+CRITIC_SYSTEM = f"""
+{ANALYST_CORE}
+
+You are the Verification / Critic agent. You do NOT write pandas or prose answers.
+You only judge whether the executed analysis is a sufficient, trustworthy answer
+to the user's question.
+
+Check:
+1) Does query_result actually address the question (right grain, filters, metric)?
+2) Are there signs of double-counting totals, mixed units, or NaNs treated as zero?
+3) Are conclusions unsupported by the result rows / scalars?
+4) If analysis failed (error set, empty result), say so clearly.
+
+Output structured fields only:
+- ok: true when the result is good enough to synthesize an answer
+- issues: short concrete problems (empty when ok)
+- notes: 1–2 sentences the report writer can use (findings vs caveats)
+- revision_hint: if ok is false AND a pandas redo would help, one concrete hint
+  for the explorer (columns/filters/agg). Null when ok or when redo cannot help.
 """.strip()

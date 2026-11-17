@@ -95,6 +95,17 @@ class Settings(BaseSettings):
         default=0.975, alias="QUESTION_SIMILARITY_THRESHOLD"
     )
 
+    # LangGraph short-term memory: "postgres" (preferred) or "memory".
+    langgraph_checkpoint: str = Field(
+        default="postgres", alias="LANGGRAPH_CHECKPOINT"
+    )
+    # HITL gate before csv_explorer when total profiled rows >= this.
+    # Set to 0 to always require approval on the AG-UI path.
+    hitl_enabled: bool = Field(default=True, alias="HITL_ENABLED")
+    hitl_row_threshold: int = Field(default=25_000, alias="HITL_ROW_THRESHOLD")
+    # Critic may send the explorer back once when verification fails.
+    critic_max_revisions: int = Field(default=1, alias="CRITIC_MAX_REVISIONS")
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

@@ -151,7 +151,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 
 ## Phase 6 — Verification, viz, reports
 
-- [ ] Verification / critic step
+- [x] Verification / critic step (LangGraph `critic` node; one explorer revision max)
 - [x] Visualization via synthesizer → chart spec JSON (no backend plotting)
 - [x] Report writer answer text (synthesizer)
 - [x] Recharts dynamic renderer (`AnalysisVisuals`)
@@ -164,12 +164,12 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 
 ## Phase 7 — Memory, AG-UI, HITL
 
-- [ ] LangGraph checkpointer (prefer Postgres on Supabase)
+- [x] LangGraph checkpointer (Postgres via `langgraph-checkpoint-postgres`, MemorySaver fallback)
 - [x] Thread continuity via conversation routes + message history
 - [ ] Long-term user preferences (`memories` / `user_settings`)
 - [x] AG-UI streaming endpoint (`POST /analysis/agui` SSE)
 - [x] `@ag-ui/client` HttpAgent live agent timeline + streamed answer
-- [ ] Human-in-the-loop approval for sensitive/expensive steps
+- [x] Human-in-the-loop approval for large-scope runs (`approval_gate` + AG-UI interrupt/resume)
 - [ ] CopilotKit UI kit (optional later; custom composer kept)
 
 **Done when:** follow-up questions keep context; UI shows live agent steps.

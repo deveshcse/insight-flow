@@ -151,6 +151,7 @@ async def ask(
             question=question,
             frames=docs_to_frame_inputs(docs),
             asked_questions=asked_questions,
+            thread_id=conversation.thread_id,
         )
     except HTTPException:
         raise

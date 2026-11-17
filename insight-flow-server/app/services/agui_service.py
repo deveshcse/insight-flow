@@ -10,8 +10,10 @@ from uuid import UUID, uuid4
 
 from ag_ui.core import (
     CustomEvent,
+    Interrupt,
     RunErrorEvent,
     RunFinishedEvent,
+    RunFinishedInterruptOutcome,
     RunFinishedSuccessOutcome,
     RunStartedEvent,
     StepFinishedEvent,
@@ -50,7 +52,14 @@ from app.services.conversation_docs import (
 # Order matches the LangGraph CSV Q&A pipeline. StepStarted is emitted for the
 # *upcoming* node so the UI can show which agent is working during LLM calls.
 # Synthesizer runs outside the graph so answer tokens can stream live.
-PIPELINE_STEPS = ("discovery", "planner", "csv_explorer", "synthesizer")
+PIPELINE_STEPS = (
+    "discovery",
+    "planner",
+    "approval_gate",
+    "csv_explorer",
+    "critic",
+    "synthesizer",
+)
 
 
 def _latest_user_text(messages: list[Any]) -> str:
@@ -84,6 +93,63 @@ def _forwarded_props(input_data: RunAgentInput) -> dict[str, Any]:
     return {}
 
 
+def _resume_command_value(input_data: RunAgentInput) -> Any | None:
+    """Map AG-UI ResumeEntry list → LangGraph Command(resume=…)."""
+    entries = getattr(input_data, "resume", None) or []
+    if not entries:
+        return None
+    if len(entries) == 1:
+        entry = entries[0]
+        status_value = getattr(entry, "status", None)
+        if isinstance(entry, dict):
+            status_value = entry.get("status")
+            payload = entry.get("payload")
+        else:
+            payload = getattr(entry, "payload", None)
+        if str(status_value).lower() == "cancelled":
+            return {"approved": False, "cancelled": True}
+        if isinstance(payload, dict):
+            return payload
+        if payload is None:
+            return {"approved": True, "status": "resolved"}
+        return payload
+
+    # Multi-interrupt map keyed by interrupt id (LangGraph multi-resume form).
+    mapped: dict[str, Any] = {}
+    for entry in entries:
+        if isinstance(entry, dict):
+            interrupt_id = str(entry.get("interruptId") or entry.get("interrupt_id") or "")
+            status_value = entry.get("status")
+            payload = entry.get("payload")
+        else:
+            interrupt_id = str(
+                getattr(entry, "interrupt_id", None)
+                or getattr(entry, "interruptId", None)
+                or ""
+            )
+            status_value = getattr(entry, "status", None)
+            payload = getattr(entry, "payload", None)
+        if str(status_value).lower() == "cancelled":
+            mapped[interrupt_id] = {"approved": False, "cancelled": True}
+        elif isinstance(payload, dict):
+            mapped[interrupt_id] = payload
+        else:
+            mapped[interrupt_id] = {"approved": True, "status": "resolved"}
+    return mapped
+
+
+def _parse_document_ids(props: dict[str, Any]) -> list[UUID]:
+    raw_ids = props.get("document_ids") or []
+    document_ids: list[UUID] = []
+    if isinstance(raw_ids, list):
+        document_ids = [UUID(str(item)) for item in raw_ids if item]
+    if props.get("document_id"):
+        primary_id = UUID(str(props["document_id"]))
+        if primary_id not in document_ids:
+            document_ids.insert(0, primary_id)
+    return document_ids
+
+
 async def stream_agui_run(
     session: AsyncSession,
     *,
@@ -93,37 +159,22 @@ async def stream_agui_run(
 ) -> AsyncIterator[str]:
     encoder = EventEncoder(accept=accept)
     props = _forwarded_props(input_data)
-    question = _latest_user_text(input_data.messages)
     run_id = input_data.run_id or str(uuid4())
     thread_id = input_data.thread_id or str(uuid4())
+    resume_value = _resume_command_value(input_data)
+    is_resume = resume_value is not None
 
     def encode(event: Any) -> str:
         return encoder.encode(event)
 
     try:
-        if not question:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="A user message is required",
-            )
-
-        raw_ids = props.get("document_ids") or []
-        document_ids: list[UUID] = []
-        if isinstance(raw_ids, list):
-            document_ids = [UUID(str(item)) for item in raw_ids if item]
-        if props.get("document_id"):
-            primary_id = UUID(str(props["document_id"]))
-            if primary_id not in document_ids:
-                document_ids.insert(0, primary_id)
+        document_ids = _parse_document_ids(props)
         if not document_ids:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="document_ids or document_id is required in forwardedProps",
             )
 
-        # Only an explicit conversation_id means "continue existing".
-        # Do not treat a fresh AG-UI thread_id as an existing conversation —
-        # that 404s before we can create one.
         conversation_id = None
         if props.get("conversation_id"):
             conversation_id = UUID(str(props["conversation_id"]))
@@ -132,9 +183,14 @@ async def stream_agui_run(
             session, user=user, document_ids=document_ids
         )
         primary = docs[0]
+        frame_inputs = docs_to_frame_inputs(docs)
 
-        conversation = None
-        if conversation_id:
+        if is_resume:
+            if not conversation_id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="conversation_id is required to resume an interrupted run",
+                )
             conversation = await conversation_repo.get_for_user(
                 session, conversation_id=conversation_id, user_id=user.id
             )
@@ -143,60 +199,88 @@ async def stream_agui_run(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail="Conversation not found",
                 )
-
-        created_new = False
-        if conversation is None:
-            created_new = True
-            new_id = uuid4()
-            conversation = await conversation_repo.create_conversation(
-                session,
-                conversation_id=new_id,
-                user_id=user.id,
-                document_id=primary.id,
-                title=_title_from_question(question),
-                thread_id=str(new_id),
+            thread_id = conversation.thread_id
+            question = _latest_user_text(input_data.messages) or ""
+            asked_questions = await conversation_repo.list_asked_questions(
+                session, conversation_id=conversation.id
             )
-            # Conversation must exist in DB before the user message FK insert.
+            created_new = False
+            yield encode(
+                RunStartedEvent(
+                    thread_id=thread_id,
+                    run_id=run_id,
+                    input=input_data,
+                )
+            )
+            yield encode(StepStartedEvent(step_name="approval_gate"))
+        else:
+            question = _latest_user_text(input_data.messages)
+            if not question:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="A user message is required",
+                )
+
+            conversation = None
+            if conversation_id:
+                conversation = await conversation_repo.get_for_user(
+                    session, conversation_id=conversation_id, user_id=user.id
+                )
+                if not conversation:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Conversation not found",
+                    )
+
+            created_new = False
+            if conversation is None:
+                created_new = True
+                new_id = uuid4()
+                conversation = await conversation_repo.create_conversation(
+                    session,
+                    conversation_id=new_id,
+                    user_id=user.id,
+                    document_id=primary.id,
+                    title=_title_from_question(question),
+                    thread_id=str(new_id),
+                )
+                await session.commit()
+
+            await attach_and_set_active(
+                session, conversation=conversation, docs=docs
+            )
             await session.commit()
 
-        await attach_and_set_active(session, conversation=conversation, docs=docs)
-        await session.commit()
-
-        # Persist the question next so its created_at precedes the answer.
-        await conversation_repo.add_message(
-            session,
-            conversation=conversation,
-            role="user",
-            content=question,
-            meta={
-                "document_ids": [str(d.id) for d in docs],
-                "filenames": [d.filename for d in docs],
-            },
-        )
-        await session.commit()
-
-        asked_questions = await conversation_repo.list_asked_questions(
-            session, conversation_id=conversation.id
-        )
-
-        thread_id = conversation.thread_id
-        yield encode(
-            RunStartedEvent(
-                thread_id=thread_id,
-                run_id=run_id,
-                input=input_data,
+            await conversation_repo.add_message(
+                session,
+                conversation=conversation,
+                role="user",
+                content=question,
+                meta={
+                    "document_ids": [str(d.id) for d in docs],
+                    "filenames": [d.filename for d in docs],
+                },
             )
-        )
-        # Announce the first agent before download/prep/LLM work so the UI is
-        # not stuck on "Connecting to agents" during long node execution.
-        yield encode(StepStartedEvent(step_name=PIPELINE_STEPS[0]))
+            await session.commit()
+
+            asked_questions = await conversation_repo.list_asked_questions(
+                session, conversation_id=conversation.id
+            )
+            thread_id = conversation.thread_id
+            yield encode(
+                RunStartedEvent(
+                    thread_id=thread_id,
+                    run_id=run_id,
+                    input=input_data,
+                )
+            )
+            yield encode(StepStartedEvent(step_name=PIPELINE_STEPS[0]))
 
         final_state: dict[str, Any] = {}
+        interrupt_payload: dict[str, Any] | None = None
 
-        # Run blocking download + LangGraph stream off the event loop.
         queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
         loop = asyncio.get_running_loop()
-        frame_inputs = docs_to_frame_inputs(docs)
 
         def _enqueue(item: tuple[str, dict[str, Any]] | None) -> None:
             loop.call_soon_threadsafe(queue.put_nowait, item)
@@ -204,10 +288,13 @@ async def stream_agui_run(
         def _produce() -> None:
             try:
                 for item in stream_csv_qa(
-                    question=question,
+                    question=question or " ",
                     frames=frame_inputs,
                     asked_questions=asked_questions,
                     include_synthesizer=False,
+                    thread_id=thread_id,
+                    auto_approve_hitl=False,
+                    resume=resume_value,
                 ):
                     _enqueue(item)
             except Exception as exc:  # noqa: BLE001
@@ -224,12 +311,13 @@ async def stream_agui_run(
             node_name, node_state = item
             if node_name == "__error__":
                 raise RuntimeError(node_state.get("error") or "Analysis failed")
+            if node_name == "__interrupt__":
+                interrupt_payload = node_state
+                continue
             if node_name == "__end__":
                 final_state = node_state
                 continue
 
-            # Node updates arrive only after the agent finishes. Finish the
-            # current step, then start the next so the client shows live work.
             if node_name == "csv_explorer":
                 tool_id = str(uuid4())
                 code = node_state.get("explorer_code") or ""
@@ -287,15 +375,124 @@ async def stream_agui_run(
 
         await producer
 
+        if interrupt_payload is not None:
+            raw_interrupts = interrupt_payload.get("interrupts") or []
+            ag_interrupts: list[Interrupt] = []
+            for item in raw_interrupts:
+                meta = item.get("metadata") if isinstance(item, dict) else None
+                ag_interrupts.append(
+                    Interrupt(
+                        id=str(item.get("id") or uuid4()),
+                        reason=str(item.get("reason") or "approval_required"),
+                        message=item.get("message"),
+                        metadata=meta if isinstance(meta, dict) else item,
+                    )
+                )
+            if not ag_interrupts:
+                ag_interrupts.append(
+                    Interrupt(
+                        id=str(uuid4()),
+                        reason="approval_required",
+                        message="Approval required before analysis continues.",
+                    )
+                )
+
+            # Surface HITL payload as a custom event for non-protocol UIs too.
+            yield encode(
+                CustomEvent(
+                    name="hitl_approval",
+                    value={
+                        "interrupts": [
+                            {
+                                "id": i.id,
+                                "reason": i.reason,
+                                "message": i.message,
+                                "metadata": i.metadata,
+                            }
+                            for i in ag_interrupts
+                        ],
+                        "conversation_id": str(conversation.id),
+                        "thread_id": thread_id,
+                        "document_ids": [str(d.id) for d in docs],
+                    },
+                )
+            )
+            yield encode(
+                StepFinishedEvent(
+                    step_name="approval_gate",
+                    metadata={
+                        "detail": "Waiting for approval",
+                        "status": "pending",
+                    },
+                )
+            )
+            yield encode(
+                RunFinishedEvent(
+                    thread_id=thread_id,
+                    run_id=run_id,
+                    result={
+                        "conversation_id": str(conversation.id),
+                        "thread_id": thread_id,
+                        "document_id": str(primary.id),
+                        "document_ids": [str(d.id) for d in docs],
+                        "created": created_new,
+                        "interrupted": True,
+                    },
+                    outcome=RunFinishedInterruptOutcome(interrupts=ag_interrupts),
+                )
+            )
+            return
+
+        # Cancelled at gate — persist a short assistant note and finish.
+        if final_state.get("hitl_approved") is False:
+            answer = (
+                sanitize_answer_text(str(final_state.get("error") or ""))
+                or "Analysis cancelled before execution."
+            )
+            message_id = str(uuid4())
+            yield encode(
+                TextMessageStartEvent(message_id=message_id, role="assistant")
+            )
+            yield encode(
+                TextMessageContentEvent(message_id=message_id, delta=answer)
+            )
+            yield encode(TextMessageEndEvent(message_id=message_id))
+            await conversation_repo.add_message(
+                session,
+                conversation=conversation,
+                role="assistant",
+                content=answer,
+                meta={
+                    "cancelled": True,
+                    "steps": final_state.get("steps") or [],
+                    "document_ids": [str(d.id) for d in docs],
+                },
+            )
+            await session.commit()
+            yield encode(
+                RunFinishedEvent(
+                    thread_id=thread_id,
+                    run_id=run_id,
+                    result={
+                        "conversation_id": str(conversation.id),
+                        "thread_id": thread_id,
+                        "document_id": str(primary.id),
+                        "document_ids": [str(d.id) for d in docs],
+                        "created": created_new,
+                        "cancelled": True,
+                    },
+                    outcome=RunFinishedSuccessOutcome(),
+                )
+            )
+            return
+
         # Stream synthesizer prose tokens live; charts stay one-shot after text.
         message_id = str(uuid4())
         yield encode(
             TextMessageStartEvent(message_id=message_id, role="assistant")
         )
 
-        synth_queue: asyncio.Queue[
-            tuple[str, Any] | None
-        ] = asyncio.Queue()
+        synth_queue: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue()
 
         def _enqueue_synth(item: tuple[str, Any] | None) -> None:
             loop.call_soon_threadsafe(synth_queue.put_nowait, item)
@@ -381,8 +578,6 @@ async def stream_agui_run(
 
         await synth_producer
 
-        # Charts/suggestions before TextMessageEnd so the client can attach them
-        # to the streaming assistant message as it finalizes.
         if charts:
             yield encode(
                 CustomEvent(name="charts", value={"charts": charts})
@@ -417,6 +612,9 @@ async def stream_agui_run(
             "charts": charts,
             "steps": final_state.get("steps") or [],
             "error": final_state.get("error") or None,
+            "critic_ok": final_state.get("critic_ok"),
+            "critic_issues": final_state.get("critic_issues") or [],
+            "critic_notes": final_state.get("critic_notes") or None,
             "document_id": str(primary.id),
             "document_ids": [str(d.id) for d in docs],
             "filename": primary.filename,
@@ -450,6 +648,8 @@ async def stream_agui_run(
                     "error": meta["error"],
                     "used_documents": used_documents,
                     "next_question": next_question,
+                    "critic_ok": meta["critic_ok"],
+                    "critic_issues": meta["critic_issues"],
                 },
                 outcome=RunFinishedSuccessOutcome(),
             )
