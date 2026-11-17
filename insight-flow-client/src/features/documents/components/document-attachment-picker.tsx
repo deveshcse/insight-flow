@@ -26,6 +26,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Progress } from "@/components/ui/progress"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   useDeleteDocument,
   useDocuments,
@@ -110,7 +111,7 @@ export function DocumentAttachmentPicker({
         ) : null}
 
         {!(upload.isPending && documents.length === 0 && !isLoading && !isError) ? (
-          <div className="max-h-56 overflow-y-auto overflow-x-hidden">
+          <ScrollArea className="h-56">
             {isLoading ? (
               <div className="flex h-40 items-center justify-center text-muted-foreground">
                 <LoaderCircleIcon className="size-5 animate-spin" />
@@ -124,7 +125,7 @@ export function DocumentAttachmentPicker({
                 No documents uploaded yet.
               </p>
             ) : (
-              <ul className="flex flex-col gap-1">
+              <ul className="flex flex-col gap-1 pe-3">
                 {documents.map((document) => {
                   const sizeLabel = formatBytes(document.size_bytes)
                   const deleting =
@@ -180,8 +181,8 @@ export function DocumentAttachmentPicker({
                       <Button
                         type="button"
                         variant="outline"
-                        size="sm"
-                        className="h-8 shrink-0 gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        size="icon-sm"
+                        className="shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
                         aria-label={`Delete ${document.filename}`}
                         title={`Delete ${document.filename}`}
                         disabled={deleting}
@@ -192,14 +193,13 @@ export function DocumentAttachmentPicker({
                         ) : (
                           <Trash2Icon className="size-3.5" />
                         )}
-                        Delete
                       </Button>
                     </li>
                   )
                 })}
               </ul>
             )}
-          </div>
+          </ScrollArea>
         ) : null}
 
         <input
