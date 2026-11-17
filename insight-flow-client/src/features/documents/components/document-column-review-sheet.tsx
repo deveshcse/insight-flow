@@ -215,7 +215,7 @@ function ColumnReviewPanel({
                 }
               >
                 <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="min-w-0 break-words font-medium text-foreground">
+                  <span className="min-w-0 wrap-break-words font-medium text-foreground">
                     {column.original_name}
                   </span>
                   {column.dtype ? (
