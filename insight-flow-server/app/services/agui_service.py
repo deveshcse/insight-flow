@@ -467,6 +467,21 @@ async def stream_agui_run(
                     auto_approve_hitl=False,
                     resume=resume_value,
                     cancel_event=cancel_event,
+                    trace_metadata={
+                        "conversation_id": str(conversation.id),
+                        "run_id": run_id,
+                        "document_ids": [str(d.id) for d in docs],
+                        "path": "agui",
+                    },
+                    langsmith_extra={
+                        "metadata": {
+                            "conversation_id": str(conversation.id),
+                            "run_id": run_id,
+                            "thread_id": thread_id,
+                            "document_ids": [str(d.id) for d in docs],
+                        },
+                        "tags": ["agui", "csv_qa"],
+                    },
                 ):
                     if cancel_event.is_set():
                         _enqueue(("__cancelled__", {"detail": "Stopped by user"}))

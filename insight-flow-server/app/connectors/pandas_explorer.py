@@ -10,6 +10,9 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from langsmith import traceable
+
+from app.observability.tracing import redact_trace_inputs
 
 FORBIDDEN_NODES = (
     ast.Import,
@@ -221,6 +224,11 @@ def chart_spec(
     return payload
 
 
+@traceable(
+    name="pandas_sandbox",
+    run_type="tool",
+    process_inputs=redact_trace_inputs,
+)
 def execute_pandas_code(
     df: pd.DataFrame | dict[str, pd.DataFrame],
     code: str,

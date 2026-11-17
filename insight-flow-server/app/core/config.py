@@ -114,6 +114,18 @@ class Settings(BaseSettings):
     # When false, STEP 0 uses heuristic diagnosis (no LLM) for quality.
     quality_use_llm: bool = Field(default=True, alias="QUALITY_USE_LLM")
 
+    # LangSmith observability (SDK also reads these from the process env).
+    # Prefer a Tracing Only key (lsv2_tr_…) for the app.
+    langsmith_tracing: bool = Field(default=False, alias="LANGSMITH_TRACING")
+    langsmith_api_key: str = Field(default="", alias="LANGSMITH_API_KEY")
+    langsmith_project: str = Field(
+        default="insight-flow-local", alias="LANGSMITH_PROJECT"
+    )
+    langsmith_workspace_id: str = Field(
+        default="", alias="LANGSMITH_WORKSPACE_ID"
+    )
+    langsmith_endpoint: str = Field(default="", alias="LANGSMITH_ENDPOINT")
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

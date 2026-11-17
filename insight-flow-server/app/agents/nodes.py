@@ -10,6 +10,7 @@ from typing import Any, Literal
 import pandas as pd
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langgraph.types import interrupt
+from langsmith import traceable
 from pydantic import BaseModel, Field
 
 from app.agents.chart_rules import charts_from_query_result, should_emit_charts
@@ -28,6 +29,7 @@ from app.connectors.pandas_explorer import (
     execute_pandas_code,
     lint_boolean_dataframe_context,
 )
+from app.observability.tracing import redact_trace_inputs
 from app.connectors.quality.pipeline import format_quality_summary
 from app.core.config import get_settings
 from app.llm.provider import get_chat_model
@@ -808,6 +810,11 @@ def _iter_without_json_fences(deltas: Iterator[str]) -> Iterator[str]:
         yield sanitize_answer_text(buf) if buf.strip().startswith("{") else buf
 
 
+@traceable(
+    name="synthesizer_stream",
+    run_type="chain",
+    process_inputs=redact_trace_inputs,
+)
 def iter_synthesizer_answer(state: CsvQAState) -> Iterator[str]:
     """Yield plain-text answer tokens from the synthesizer LLM."""
     if _analysis_failed(state):

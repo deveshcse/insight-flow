@@ -121,6 +121,7 @@ flowchart TB
     Storage[(Supabase Storage)]
     LLM[Gemini / Groq]
     Resend[Resend email]
+    LangSmith[LangSmith traces]
   end
 
   UI --> RQ
@@ -134,6 +135,7 @@ flowchart TB
   Repos --> PG
   Services --> Storage
   Agents --> LLM
+  Agents --> LangSmith
   Services --> Resend
 ```
 
@@ -144,6 +146,7 @@ flowchart TB
 | **Supabase Postgres** | Users, tokens, documents metadata, conversations (app DB) |
 | **Supabase Storage** | Private file blobs (`{user_id}/{document_id}/{filename}`) |
 | **LLM providers** | Planner / explorer / synthesizer / suggestions |
+| **LangSmith** | Optional latency waterfall for LangGraph nodes + LLM calls (`LANGSMITH_*`) |
 | **Resend** | Password-reset emails |
 
 **Important design choice:** Supabase is used for **Postgres + Storage only**. Auth is **custom FastAPI** (JWT access + DB-backed refresh). Supabase Auth is not used.
@@ -516,6 +519,7 @@ Important implementation details:
 - Prompts live in `agents/prompts.py`: shared `ANALYST_CORE` (includes “rely only on profile / `data_quality_report` / `query_result` — never dataset name assumptions”) plus `QUALITY_DIAGNOSIS_SYSTEM` and role systems for planner / explorer / **critic** / synthesizer / charts / suggestions.
 - Checkpointer: `agents/checkpointer.py` — prefers **PostgresSaver** (`LANGGRAPH_CHECKPOINT=postgres`, same DB as the app) and falls back to **MemorySaver**.
 - LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (default Google Gemini).
+- **LangSmith (optional):** with `LANGSMITH_TRACING=true` + `LANGSMITH_API_KEY` (prefer Tracing Only `lsv2_tr_…`), LangGraph/LangChain auto-trace node + LLM spans. Extra `@traceable` spans: `csv_qa_pipeline` / `csv_qa_invoke` (`agents/graph.py`), `data_prep_load_frames`, `pandas_sandbox` (`connectors/pandas_explorer.py`), `synthesizer_stream` (`agents/nodes.py`). Boot calls `apply_langsmith_env()` so Settings `.env` values reach `os.environ` for the SDK. Inputs redact CSV bytes / DataFrames via `observability/tracing.py`.
 
 ### Shared state (`CsvQAState`)
 
@@ -932,6 +936,7 @@ flowchart TB
 | Intent routing (suggestion-only skips full graph) + live `data_prep` / `step_progress` | |
 | Stop agents (composer Stop + server cancel on disconnect) | |
 | LangGraph checkpointer (Postgres / Memory) | |
+| LangSmith tracing hooks (`LANGSMITH_*`, `@traceable` on prep/sandbox/synth) | AgentTrace UI step durations; OpenTelemetry collector export |
 | Starter + follow-up suggestions | |
 | Quality unit/property/regression tests (`tests/quality/`) | Broader auth/isolation automated suite |
 
@@ -1003,6 +1008,14 @@ Optional agent controls:
 - `EXPLORER_MAX_RETRIES=2` (sandbox self-repair attempts)
 - `QUALITY_AUTO_APPLY_CONFIDENCE=0.8` / `QUALITY_USE_LLM=true`
 
+Optional LangSmith latency tracing:
+
+- `LANGSMITH_TRACING=true`
+- `LANGSMITH_API_KEY` — prefer Tracing Only (`lsv2_tr_…`)
+- `LANGSMITH_PROJECT=insight-flow-local`
+- `LANGSMITH_WORKSPACE_ID` — if the key spans multiple workspaces
+- `LANGSMITH_ENDPOINT` — non-US region only
+
 ---
 
 ## Quick glossary
@@ -1022,6 +1035,7 @@ Optional agent controls:
 | **conversation_documents** | Junction table: many CSVs attached to one chat |
 | **HITL / interrupt** | LangGraph pauses at `approval_gate`; AG-UI resume continues the thread |
 | **Checkpointer** | Persists graph state by `thread_id` so interrupt/resume works |
+| **LangSmith** | Optional cloud traces for LangGraph/LLM latency (`LANGSMITH_TRACING`) |
 
 ---
 

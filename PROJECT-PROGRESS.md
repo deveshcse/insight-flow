@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
 **Last updated:** 2026-11-17  
-**Current focus:** Chat UX — suggest-questions short-circuit, Stop agents, live step progress; verify on real messy CSV
+**Current focus:** LangSmith latency tracing enabled — run an ask and inspect waterfall; then optimize hotspots
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -147,6 +147,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Multi-CSV attachments per conversation (`conversation_documents`) + `document_ids` on ask/AG-UI
 - [x] Column review auto-save after prepare; sequential attach → profile → ask-or-attach-next
 - [x] Multi-frame pandas explorer (named aliases) + `used_documents` citation in answer meta
+- [x] LangSmith observability (`LANGSMITH_*` env, `apply_langsmith_env`, `@traceable` on pipeline/prep/sandbox/synthesizer)
 
 **Done when:** ask “total rows?” on an uploaded CSV and get a correct answer.  
 *(Needs a configured LLM key — `GOOGLE_API_KEY` or `GROQ_API_KEY`.)*

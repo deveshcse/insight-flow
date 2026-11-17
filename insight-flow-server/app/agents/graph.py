@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
+from langsmith import traceable
 
 from app.agents.checkpointer import get_checkpointer
 from app.agents.frames import CsvFrameInput, assign_aliases
@@ -23,6 +24,7 @@ from app.agents.nodes import (
 from app.agents.state import CsvQAState, FrameMeta
 from app.connectors.csv_prep import prepare_dataframe
 from app.connectors.pandas_explorer import load_dataframe
+from app.observability.tracing import redact_trace_inputs
 
 
 def build_csv_qa_graph(dfs: dict[str, Any], *, include_synthesizer: bool = True):
@@ -89,6 +91,11 @@ def _load_and_prep(
     return prepare_dataframe(raw, column_config=column_config)
 
 
+@traceable(
+    name="data_prep_load_frames",
+    run_type="chain",
+    process_inputs=redact_trace_inputs,
+)
 def _prepare_frames(
     frames: list[CsvFrameInput],
 ) -> tuple[dict[str, Any], list[FrameMeta]]:
@@ -164,8 +171,18 @@ def _normalize_frame_inputs(
     ]
 
 
-def _thread_config(thread_id: str) -> dict[str, Any]:
-    return {"configurable": {"thread_id": thread_id}}
+def _thread_config(
+    thread_id: str,
+    *,
+    metadata: dict[str, Any] | None = None,
+    tags: list[str] | None = None,
+) -> dict[str, Any]:
+    config: dict[str, Any] = {"configurable": {"thread_id": thread_id}}
+    if metadata:
+        config["metadata"] = metadata
+    if tags:
+        config["tags"] = tags
+    return config
 
 
 def _interrupt_payload(raw: Any) -> dict[str, Any]:
@@ -193,6 +210,11 @@ def _interrupt_payload(raw: Any) -> dict[str, Any]:
     return {"interrupts": interrupts}
 
 
+@traceable(
+    name="csv_qa_invoke",
+    run_type="chain",
+    process_inputs=redact_trace_inputs,
+)
 def run_csv_qa(
     *,
     question: str,
@@ -204,6 +226,7 @@ def run_csv_qa(
     column_config: list[dict[str, Any]] | None = None,
     asked_questions: list[str] | None = None,
     thread_id: str | None = None,
+    trace_metadata: dict[str, Any] | None = None,
 ) -> CsvQAState:
     """Blocking ask path — auto-approves HITL (no interactive gate)."""
     inputs = _normalize_frame_inputs(
@@ -224,9 +247,18 @@ def run_csv_qa(
     )
     app = build_csv_qa_graph(dfs)
     tid = thread_id or str(uuid4())
-    return app.invoke(initial, config=_thread_config(tid))
+    meta = {"thread_id": tid, **(trace_metadata or {})}
+    return app.invoke(
+        initial,
+        config=_thread_config(tid, metadata=meta, tags=["csv_qa", "ask"]),
+    )
 
 
+@traceable(
+    name="csv_qa_pipeline",
+    run_type="chain",
+    process_inputs=redact_trace_inputs,
+)
 def stream_csv_qa(
     *,
     question: str,
@@ -242,6 +274,7 @@ def stream_csv_qa(
     auto_approve_hitl: bool = False,
     resume: Any | None = None,
     cancel_event: Any | None = None,
+    trace_metadata: dict[str, Any] | None = None,
 ) -> Iterator[tuple[str, CsvQAState]]:
     """Yield (node_name, state_update) pairs, then ('__end__' | '__interrupt__', …).
 
@@ -257,6 +290,12 @@ def stream_csv_qa(
         csv_bytes=csv_bytes,
         column_config=column_config,
     )
+    meta = {
+        "thread_id": thread_id,
+        "resume": bool(resume is not None),
+        **(trace_metadata or {}),
+    }
+    graph_tags = ["csv_qa", "agui" if not include_synthesizer else "stream"]
 
     def _cancelled() -> bool:
         return bool(cancel_event is not None and cancel_event.is_set())
@@ -276,7 +315,7 @@ def stream_csv_qa(
             "status": "completed",
         }
         app = build_csv_qa_graph(dfs, include_synthesizer=include_synthesizer)
-        config = _thread_config(thread_id)
+        config = _thread_config(thread_id, metadata=meta, tags=graph_tags)
         stream_input: Any = Command(resume=resume)
         merged: CsvQAState = dict(app.get_state(config).values or {})
     else:
@@ -292,16 +331,16 @@ def stream_csv_qa(
             yield "__cancelled__", {"detail": "Stopped by user"}  # type: ignore[misc]
             return
         rows = 0
-        for meta in frame_metas:
-            profile = meta.get("prep_profile") or {}
+        for meta_row in frame_metas:
+            profile = meta_row.get("prep_profile") or {}
             shape = profile.get("shape") or [profile.get("row_count") or 0, 0]
             try:
                 rows += int(shape[0] or 0)
             except (TypeError, ValueError):
                 pass
         dq_bits = []
-        for meta in frame_metas:
-            dq = (meta.get("prep_profile") or {}).get("data_quality_report") or {}
+        for meta_row in frame_metas:
+            dq = (meta_row.get("prep_profile") or {}).get("data_quality_report") or {}
             if dq.get("summary"):
                 dq_bits.append(str(dq["summary"])[:80])
         detail = f"Prepared {len(frame_metas)} file(s) · {rows:,} row(s)"
@@ -310,7 +349,7 @@ def stream_csv_qa(
         yield "__prep__", {"detail": detail, "status": "completed"}  # type: ignore[misc]
 
         app = build_csv_qa_graph(dfs, include_synthesizer=include_synthesizer)
-        config = _thread_config(thread_id)
+        config = _thread_config(thread_id, metadata=meta, tags=graph_tags)
         initial = _initial_state(
             question=question,
             frame_metas=frame_metas,
