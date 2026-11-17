@@ -677,7 +677,7 @@ sequenceDiagram
 
 **Timeline order in `AgentTrace` (analysis path):** `data_prep` (apply cached STEP 0 `file_profile`, or live scan if missing) → discovery → (stop if blocked) → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer.
 
-**Column review sheet:** prepare-columns runs structure STEP 0 + column descriptions; **Data** tab (TanStack Table + Virtual) bidirectionally infinite-scrolls rows (`useInfiniteDocumentRows`) with All/Keep/Ignored filter (`?status=` + client effective-status filter), page jump, keep/ignore highlighting (Keep checked only when effective=`keep`), and save via `/file-profile`.
+**Column review sheet:** prepare-columns runs structure STEP 0 + column descriptions; **Data** tab is split under `document-data-review-*` + `useDocumentDataReview` (≤200 lines/file): TanStack Table + Virtual infinite scroll, All/Keep/Ignored (`?status=` + client effective-status filter), page jump, keep/ignore highlighting, save via `/file-profile`.
 
 **Package layout (`app/services/agui_service/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `suggest_path.py`, `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.services.agui_service import stream_agui_run`.
 
