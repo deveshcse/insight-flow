@@ -1,0 +1,15 @@
+---
+description: Keep PROJECT-INTERNALS.md in sync whenever features or architecture change
+alwaysApply: true
+---
+
+# Update PROJECT-INTERNALS.md on every feature change
+
+Whenever you add, change, remove, or defer a project feature, subsystem, API, model, agent node, UI flow, or integration in this repo:
+
+1. Update `PROJECT-INTERNALS.md` **in the same turn / same change** — do not defer docs.
+2. Edit the **appropriate section(s)** listed under **Maintenance rule (mandatory)** at the top of that file (diagrams, tables, journeys, and §18/§19 when status or explanation changes).
+3. Keep names accurate (routes, files, hooks, LangGraph nodes, env vars).
+4. If progress tracking is affected, also update `PROJECT-PROGRESS.md`.
+
+Do not ship behavior changes that leave `PROJECT-INTERNALS.md` stale.

@@ -10,8 +10,46 @@ Related docs:
 
 ---
 
+## Maintenance rule (mandatory)
+
+**Every time a project feature, subsystem, API, data model, agent node, UI flow, or integration is added, changed, removed, or deferred, update this file in the same change** — do not leave internals docs for a later pass.
+
+| If you change… | Update these sections (and any diagrams / tables that mention them) |
+|----------------|----------------------------------------------------------------------|
+| Product purpose / scope | §1, §18, §19 |
+| Architecture / infra / providers | §2, §4, §17, §20 |
+| Folder / package layout | §3 |
+| Backend layering / boot / deps | §5 |
+| Frontend routes / hooks / chat shell | §6, §11, §16 |
+| Auth / tokens / cookies / reset | §7, §14, §15, §16 |
+| Documents / storage / upload | §8, §14, §15 |
+| CSV profile / prep / connectors | §9, §18 |
+| LangGraph nodes / state / prompts | §10, §17, §19 |
+| AG-UI / streaming events | §11, §16 |
+| Conversations / message `meta` / memory | §12, §14 |
+| Charts / suggestions | §13 |
+| DB models / migrations | §14 |
+| HTTP routes / request shapes | §15 |
+| User journeys / E2E flow | §16, §17 |
+| Built vs planned status | §18 (+ keep `PROJECT-PROGRESS.md` in sync) |
+| How you explain the project | §19 |
+| Env vars / run commands | §20 + glossary if new terms appear |
+
+**Rules of thumb:**
+
+1. Edit the **matching section(s)** above — do not only append a changelog at the bottom.
+2. Keep Mermaid diagrams, sequence flows, tables, and the interview script **accurate** with the code that shipped.
+3. If a piece moves from planned → built (or is removed), update **§18** and the related deep-dive section.
+4. Prefer precise names (routes, files, hooks, nodes) so this stays interview-ready.
+5. Agents and humans both follow this rule on every feature PR / coding session that touches behavior.
+
+Also enforced for Cursor agents via `.cursor/rules/update-project-internals.mdc`.
+
+---
+
 ## Table of contents
 
+0. [Maintenance rule (mandatory)](#maintenance-rule-mandatory)
 1. [What is InsightFlow?](#1-what-is-insightflow)
 2. [Big picture architecture](#2-big-picture-architecture)
 3. [Monorepo layout](#3-monorepo-layout)
@@ -789,4 +827,4 @@ Minimum env to actually answer questions:
 
 ---
 
-*Generated for explaining InsightFlow internals from first principles through the live CSV Q&A path. Update this file when major architecture changes land.*
+*Source of truth for explaining InsightFlow internals from first principles through the live product path. Follow the **Maintenance rule** at the top of this file — update matching sections whenever features or architecture change.*
