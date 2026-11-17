@@ -85,6 +85,17 @@ def test_exact_duplicate_rows() -> None:
     assert signals[0]["evidence"]["row_indices"] == [2, 4]
 
 
+def test_value_bucket_prefers_numeric_over_false_dates() -> None:
+    from app.connectors.quality.detectors import _value_bucket
+
+    assert _value_bucket("1.00") == "numeric"
+    assert _value_bucket("616.56") == "numeric"
+    assert _value_bucket("06-05-21") == "date"
+    assert _value_bucket("Jun-21") == "date"
+    assert _value_bucket("N/A") == "empty"
+    assert _value_bucket("-") == "empty"
+
+
 def test_type_violating_rows_flags_non_dates() -> None:
     import pandas as pd
 

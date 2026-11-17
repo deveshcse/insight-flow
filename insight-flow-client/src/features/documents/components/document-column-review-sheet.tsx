@@ -247,8 +247,18 @@ function ColumnReviewPanel({
           <span className="min-w-0 truncate">
             {isPreparing
               ? "Profiling structure + columns…"
-              : `${usedCount} cols · ${ignoredCount} ignored`}
+              : `${usedCount} cols${
+                  ignoredCount ? ` · ${ignoredCount} cols ignored` : ""
+                }`}
             {profile ? ` · ${profile.row_count.toLocaleString()} rows` : null}
+            {!isPreparing && profile?.file_profile
+              ? ` · ${(
+                  profile.file_profile.ignored_row_ranges || []
+                ).reduce(
+                  (n, r) => n + Math.max(0, (r.end || 0) - (r.start || 0)),
+                  0
+                ).toLocaleString()} rows ignored`
+              : null}
             {!isPreparing && profile?.file_profile?.analysis_status
               ? ` · ${profile.file_profile.analysis_status}`
               : null}

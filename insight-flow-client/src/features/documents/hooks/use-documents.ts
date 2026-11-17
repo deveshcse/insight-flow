@@ -106,6 +106,10 @@ export function useSaveColumns() {
       void queryClient.invalidateQueries({
         queryKey: analysisKeys.suggestions(document.id),
       })
+      // Row keep/ignore comes from profile.file_profile — refresh Data tab.
+      void queryClient.invalidateQueries({
+        queryKey: [...documentKeys.all, "rows", document.id],
+      })
       queryClient.setQueryData(documentKeys.detail(document.id), document)
       if (variables.silent) return
       const used = document.columns.filter((c) => !c.is_ignored).length

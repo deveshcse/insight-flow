@@ -417,18 +417,26 @@ export function DocumentDataReviewTable({
               const ignored = row.original.effective === "ignore"
               return (
                 <tr
-                  key={row.id}
+                  key={row.original.row_index}
                   data-index={virtualRow.index}
+                  data-status={row.original.effective}
                   ref={virtualizer.measureElement}
                   className={cn(
                     "border-b",
                     ignored
-                      ? "bg-destructive/10 text-muted-foreground line-through decoration-destructive/40"
+                      ? "bg-destructive/15 text-muted-foreground"
                       : "bg-background"
                   )}
                 >
                   {row.getAllCells().map((cell) => (
-                    <td key={cell.id} className="px-2 py-1.5 align-middle">
+                    <td
+                      key={cell.id}
+                      className={cn(
+                        "px-2 py-1.5 align-middle",
+                        ignored &&
+                          "line-through decoration-destructive/50 opacity-80"
+                      )}
+                    >
                       <table.FlexRender cell={cell} />
                     </td>
                   ))}

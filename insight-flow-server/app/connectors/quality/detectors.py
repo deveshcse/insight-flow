@@ -834,6 +834,9 @@ def _type_bucket(series: pd.Series) -> str:
     return buckets.most_common(1)[0][0]
 
 
+_PLAIN_DECIMAL = re.compile(r"^-?\d+(\.\d+)?$")
+
+
 def _value_bucket(value: Any) -> str:
     if value is None or (isinstance(value, float) and np.isnan(value)):
         return "empty"
@@ -844,16 +847,23 @@ def _value_bucket(value: Any) -> str:
     ):
         return "numeric"
     text = str(value).strip()
-    if not text:
+    if not text or _is_nullish(text):
         return "empty"
-    if _DATEISH.match(text):
-        return "date"
     cleaned = _CURRENCY_OR_SEP.sub("", text)
+    is_plain_number = False
     try:
         float(cleaned)
-        return "numeric"
+        is_plain_number = True
     except ValueError:
-        return "text"
+        is_plain_number = False
+    # "1.00" / "616.56" match a loose date regex — prefer numeric for plain decimals.
+    if _DATEISH.match(text):
+        if is_plain_number and _PLAIN_DECIMAL.match(cleaned):
+            return "numeric"
+        return "date"
+    if is_plain_number:
+        return "numeric"
+    return "text"
 
 
 def _infer_key_columns(df: pd.DataFrame) -> list[str]:
