@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, UploadFile, status
@@ -9,9 +10,18 @@ from app.core.config import get_settings
 from app.models.document import Document
 from app.models.user import User
 from app.repositories import documents as document_repo
-from app.schemas.documents import DocumentDownloadResponse, DocumentPublic
+from app.schemas.documents import (
+    DocumentColumnDraft,
+    DocumentColumnPublic,
+    DocumentColumnSaveItem,
+    DocumentDownloadResponse,
+    DocumentProfile,
+    DocumentPublic,
+    PrepareColumnsResponse,
+    SaveColumnsRequest,
+)
 from app.services import storage_service
-from app.services.csv_profiler import profile_csv_bytes
+from app.services.column_profiler import profile_csv_for_columns
 
 ALLOWED_EXTENSIONS = {".csv", ".xlsx", ".xls", ".pdf"}
 CONTENT_TYPES = {
@@ -20,7 +30,7 @@ CONTENT_TYPES = {
     ".xls": "application/vnd.ms-excel",
     ".pdf": "application/pdf",
 }
-PROFILEABLE_TYPES = {"csv"}
+COLUMN_REVIEW_TYPES = {"csv"}
 
 
 def _validate_filename(filename: str | None) -> tuple[str, str]:
@@ -36,6 +46,77 @@ def _validate_filename(filename: str | None) -> tuple[str, str]:
             detail=f"Unsupported file type. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}",
         )
     return name, ext
+
+
+def _to_public(doc: Document) -> DocumentPublic:
+    profile: DocumentProfile | None = None
+    if isinstance(doc.profile, dict):
+        try:
+            profile = DocumentProfile.model_validate(doc.profile)
+        except Exception:  # noqa: BLE001
+            profile = None
+    return DocumentPublic(
+        id=doc.id,
+        filename=doc.filename,
+        file_type=doc.file_type,
+        size_bytes=doc.size_bytes,
+        profile=profile,
+        profiled_at=doc.profiled_at,
+        columns_configured_at=doc.columns_configured_at,
+        columns=[
+            DocumentColumnPublic.model_validate(col) for col in (doc.columns or [])
+        ],
+        created_at=doc.created_at,
+    )
+
+
+def _column_dicts_for_analysis(doc: Document) -> list[dict[str, Any]]:
+    return [
+        {
+            "position": col.position,
+            "original_name": col.original_name,
+            "display_name": col.display_name,
+            "description": col.description,
+            "dtype": col.dtype,
+            "role": col.role,
+            "null_count": col.null_count,
+            "unique_count": col.unique_count,
+            "sample_values": col.sample_values or [],
+            "is_ignored": col.is_ignored,
+            "ignore_reason": col.ignore_reason,
+        }
+        for col in (doc.columns or [])
+    ]
+
+
+def build_analysis_profile(doc: Document) -> dict[str, Any]:
+    """Document-level profile merged with saved active column metadata for LLMs."""
+    base: dict[str, Any] = dict(doc.profile) if isinstance(doc.profile, dict) else {}
+    active = [c for c in (doc.columns or []) if not c.is_ignored]
+    base["columns"] = [
+        {
+            "name": c.display_name,
+            "original_name": c.original_name,
+            "dtype": c.dtype or "unknown",
+            "role": c.role,
+            "missing": c.null_count,
+            "unique": c.unique_count,
+            "description": c.description,
+            "values": list(c.sample_values or [])[:25],
+        }
+        for c in active
+    ]
+    base["column_count"] = len(active)
+    base["ignored_columns"] = [
+        {
+            "name": c.original_name,
+            "display_name": c.display_name,
+            "reason": c.ignore_reason,
+        }
+        for c in (doc.columns or [])
+        if c.is_ignored
+    ]
+    return base
 
 
 async def upload_document(
@@ -56,12 +137,6 @@ async def upload_document(
         )
 
     file_type = ext.lstrip(".")
-    profile = None
-    profiled_at = None
-    if file_type in PROFILEABLE_TYPES:
-        profile = profile_csv_bytes(content)
-        profiled_at = datetime.now(UTC)
-
     document_id = uuid4()
     storage_path = storage_service.build_storage_path(user.id, document_id, filename)
     content_type = file.content_type or CONTENT_TYPES[ext]
@@ -81,8 +156,8 @@ async def upload_document(
             storage_path=storage_path,
             file_type=file_type,
             size_bytes=len(content),
-            profile=profile,
-            profiled_at=profiled_at,
+            profile=None,
+            profiled_at=None,
         )
         await session.commit()
         await session.refresh(doc)
@@ -90,42 +165,128 @@ async def upload_document(
         storage_service.delete_object(storage_path)
         raise
 
-    return DocumentPublic.model_validate(doc)
+    return _to_public(doc)
 
 
 async def list_documents(session: AsyncSession, *, user: User) -> list[DocumentPublic]:
     docs = await document_repo.list_for_user(session, user.id)
-    return [DocumentPublic.model_validate(doc) for doc in docs]
+    return [_to_public(doc) for doc in docs]
 
 
 async def get_document(
     session: AsyncSession, *, user: User, document_id: UUID
 ) -> DocumentPublic:
     doc = await _owned_document(session, user_id=user.id, document_id=document_id)
-    return DocumentPublic.model_validate(doc)
+    return _to_public(doc)
 
 
-async def profile_document(
+async def prepare_columns(
     session: AsyncSession, *, user: User, document_id: UUID
-) -> DocumentPublic:
+) -> PrepareColumnsResponse:
     doc = await _owned_document(session, user_id=user.id, document_id=document_id)
-    if (doc.file_type or "").lower() not in PROFILEABLE_TYPES:
+    if (doc.file_type or "").lower() not in COLUMN_REVIEW_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Profiling is currently only supported for CSV files",
+            detail="Column review is currently only supported for CSV files",
         )
 
     content = storage_service.download_bytes(doc.storage_path)
-    profile = profile_csv_bytes(content)
-    doc = await document_repo.update_profile(
+    try:
+        columns, profile = profile_csv_for_columns(content, filename=doc.filename)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        detail = str(exc) or exc.__class__.__name__
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not prepare columns: {detail}",
+        ) from exc
+
+    drafts = [
+        DocumentColumnDraft(
+            position=int(c["position"]),
+            original_name=str(c["original_name"]),
+            display_name=str(c.get("display_name") or c["original_name"]),
+            description=c.get("description"),
+            dtype=c.get("dtype"),
+            role=c.get("role"),
+            null_count=int(c.get("null_count") or 0),
+            unique_count=int(c.get("unique_count") or 0),
+            sample_values=list(c.get("sample_values") or []),
+            is_ignored=bool(c.get("is_ignored")),
+            ignore_reason=c.get("ignore_reason"),
+        )
+        for c in columns
+    ]
+    return PrepareColumnsResponse(
+        document_id=doc.id,
+        filename=doc.filename,
+        profile=DocumentProfile.model_validate(profile),
+        columns=drafts,
+    )
+
+
+async def save_columns(
+    session: AsyncSession,
+    *,
+    user: User,
+    document_id: UUID,
+    payload: SaveColumnsRequest,
+) -> DocumentPublic:
+    doc = await _owned_document(session, user_id=user.id, document_id=document_id)
+    if (doc.file_type or "").lower() not in COLUMN_REVIEW_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Column review is currently only supported for CSV files",
+        )
+    if not payload.columns:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one column is required",
+        )
+
+    now = datetime.now(UTC)
+    column_rows = [_save_item_to_dict(item) for item in payload.columns]
+    profile_dict: dict[str, Any] | None = None
+    if payload.profile is not None:
+        profile_dict = payload.profile.model_dump()
+        # Align profile column list with saved active metadata for suggestions.
+        profile_dict["columns"] = [
+            {
+                "name": row["display_name"],
+                "dtype": row.get("dtype") or "unknown",
+                "null_count": row["null_count"],
+                "null_pct": 0.0,
+                "unique_count": row["unique_count"],
+                "sample_values": row.get("sample_values") or [],
+            }
+            for row in column_rows
+            if not row["is_ignored"]
+        ]
+        profile_dict["column_count"] = sum(
+            1 for row in column_rows if not row["is_ignored"]
+        )
+
+    doc = await document_repo.replace_columns(
         session,
         doc,
-        profile=profile,
-        profiled_at=datetime.now(UTC),
+        columns=column_rows,
+        profile=profile_dict,
+        configured_at=now,
     )
     await session.commit()
-    await session.refresh(doc)
-    return DocumentPublic.model_validate(doc)
+    doc = await document_repo.get_for_user(
+        session, document_id=doc.id, user_id=user.id
+    )
+    assert doc is not None
+    return _to_public(doc)
+
+
+async def list_columns(
+    session: AsyncSession, *, user: User, document_id: UUID
+) -> list[DocumentColumnPublic]:
+    doc = await _owned_document(session, user_id=user.id, document_id=document_id)
+    return [DocumentColumnPublic.model_validate(col) for col in (doc.columns or [])]
 
 
 async def get_download(
@@ -149,6 +310,25 @@ async def delete_document(
     await document_repo.delete_document(session, doc)
     await session.commit()
     storage_service.delete_object(storage_path)
+
+
+def _save_item_to_dict(item: DocumentColumnSaveItem) -> dict[str, Any]:
+    display = item.display_name.strip() or item.original_name
+    return {
+        "position": item.position,
+        "original_name": item.original_name,
+        "display_name": display,
+        "description": item.description,
+        "dtype": item.dtype,
+        "role": item.role,
+        "null_count": item.null_count,
+        "unique_count": item.unique_count,
+        "sample_values": item.sample_values,
+        "is_ignored": item.is_ignored,
+        "ignore_reason": item.ignore_reason
+        if item.is_ignored
+        else None,
+    }
 
 
 async def _owned_document(

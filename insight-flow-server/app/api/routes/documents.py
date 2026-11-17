@@ -6,7 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.documents import DocumentDownloadResponse, DocumentPublic
+from app.schemas.documents import (
+    DocumentColumnPublic,
+    DocumentDownloadResponse,
+    DocumentPublic,
+    PrepareColumnsResponse,
+    SaveColumnsRequest,
+)
 from app.services import document_service
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -53,13 +59,40 @@ async def download_document(
     )
 
 
-@router.post("/{document_id}/profile", response_model=DocumentPublic)
-async def profile_document(
+@router.post(
+    "/{document_id}/prepare-columns", response_model=PrepareColumnsResponse
+)
+async def prepare_columns(
     document_id: UUID,
     session: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+) -> PrepareColumnsResponse:
+    return await document_service.prepare_columns(
+        session, user=current_user, document_id=document_id
+    )
+
+
+@router.put("/{document_id}/columns", response_model=DocumentPublic)
+async def save_columns(
+    document_id: UUID,
+    payload: SaveColumnsRequest,
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> DocumentPublic:
-    return await document_service.profile_document(
+    return await document_service.save_columns(
+        session, user=current_user, document_id=document_id, payload=payload
+    )
+
+
+@router.get(
+    "/{document_id}/columns", response_model=list[DocumentColumnPublic]
+)
+async def list_columns(
+    document_id: UUID,
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[DocumentColumnPublic]:
+    return await document_service.list_columns(
         session, user=current_user, document_id=document_id
     )
 

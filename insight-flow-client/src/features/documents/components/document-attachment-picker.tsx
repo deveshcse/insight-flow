@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react"
 import {
-  ChartColumnIcon,
   FileIcon,
   GrabIcon,
   LoaderCircleIcon,
@@ -29,11 +28,9 @@ import {
 } from "@/components/ui/popover"
 import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { DocumentProfileSummary } from "@/features/documents/components/document-profile-summary"
 import {
   useDeleteDocument,
   useDocuments,
-  useProfileDocument,
   useUploadDocument,
 } from "@/features/documents/hooks/use-documents"
 import type { Document } from "@/features/documents/types"
@@ -54,11 +51,9 @@ export function DocumentAttachmentPicker({
   onSelect,
 }: DocumentAttachmentPickerProps) {
   const [open, setOpen] = useState(false)
-  const [expandedId, setExpandedId] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const { data: documents = [], isLoading, isError } = useDocuments(open)
   const upload = useUploadDocument()
-  const profile = useProfileDocument()
   const remove = useDeleteDocument()
 
   function handleSelect(document: Document) {
@@ -70,9 +65,8 @@ export function DocumentAttachmentPicker({
     const file = files?.[0]
     if (!file) return
     upload.mutate(file, {
-      onSuccess: (document) => {
+      onSuccess: () => {
         if (fileInputRef.current) fileInputRef.current.value = ""
-        if (document.profile) setExpandedId(document.id)
       },
     })
   }
@@ -88,8 +82,7 @@ export function DocumentAttachmentPicker({
         <PopoverHeader className="gap-0.5 px-1">
           <PopoverTitle>Documents</PopoverTitle>
           <PopoverDescription>
-            Select a file to mention it in your prompt. CSV uploads are profiled
-            automatically.
+            Select a CSV to review its columns, then ask questions.
           </PopoverDescription>
         </PopoverHeader>
 
@@ -102,7 +95,7 @@ export function DocumentAttachmentPicker({
               <AttachmentTitle>{upload.variables.name}</AttachmentTitle>
               <AttachmentDescription>
                 {upload.progress >= 100
-                  ? "Processing…"
+                  ? "Finishing…"
                   : `Uploading · ${formatBytes(upload.variables.size) ?? "file"} · ${upload.progress}%`}
               </AttachmentDescription>
               <Progress
@@ -134,10 +127,14 @@ export function DocumentAttachmentPicker({
                   const sizeLabel = formatBytes(document.size_bytes)
                   const deleting =
                     remove.isPending && remove.variables === document.id
-                  const profiling =
-                    profile.isPending && profile.variables === document.id
                   const isCsv = document.file_type?.toLowerCase() === "csv"
-                  const expanded = expandedId === document.id
+                  const configured = Boolean(document.columns_configured_at)
+                  const usedCount = document.columns?.filter(
+                    (column) => !column.is_ignored
+                  ).length
+                  const ignoredCount = document.columns?.filter(
+                    (column) => column.is_ignored
+                  ).length
 
                   return (
                     <li key={document.id}>
@@ -169,44 +166,20 @@ export function DocumentAttachmentPicker({
                             {[
                               document.file_type?.toUpperCase(),
                               sizeLabel,
-                              document.profile
-                                ? `${document.profile.row_count}×${document.profile.column_count}`
+                              isCsv
+                                ? configured
+                                  ? `${usedCount ?? 0} cols${
+                                      ignoredCount
+                                        ? ` · ${ignoredCount} ignored`
+                                        : ""
+                                    }`
+                                  : "Needs column review"
                                 : null,
                             ]
                               .filter(Boolean)
                               .join(" · ") || "Document"}
                           </p>
                         </div>
-                        {isCsv ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="shrink-0 text-muted-foreground"
-                            aria-label={
-                              document.profile
-                                ? `Toggle profile for ${document.filename}`
-                                : `Profile ${document.filename}`
-                            }
-                            disabled={profiling}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              if (document.profile) {
-                                setExpandedId(expanded ? null : document.id)
-                                return
-                              }
-                              profile.mutate(document.id, {
-                                onSuccess: () => setExpandedId(document.id),
-                              })
-                            }}
-                          >
-                            {profiling ? (
-                              <LoaderCircleIcon className="animate-spin" />
-                            ) : (
-                              <ChartColumnIcon />
-                            )}
-                          </Button>
-                        ) : null}
                         <Button
                           type="button"
                           variant="ghost"
@@ -226,11 +199,6 @@ export function DocumentAttachmentPicker({
                           )}
                         </Button>
                       </div>
-                      {expanded && document.profile ? (
-                        <div className="px-2 pb-2">
-                          <DocumentProfileSummary profile={document.profile} />
-                        </div>
-                      ) : null}
                     </li>
                   )
                 })}
@@ -261,7 +229,7 @@ export function DocumentAttachmentPicker({
           )}
           {upload.isPending
             ? upload.progress >= 100
-              ? "Processing…"
+              ? "Finishing…"
               : `Uploading ${upload.progress}%`
             : "Upload document"}
         </Button>

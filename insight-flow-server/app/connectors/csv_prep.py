@@ -14,18 +14,36 @@ TOTAL_HINT = re.compile(
 DATE_HINT = re.compile(r"date|time|day|month|period", re.I)
 
 
-def prepare_dataframe(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Clean common CSV problems and build an analyst profile."""
+def prepare_dataframe(
+    df: pd.DataFrame,
+    *,
+    column_config: list[dict[str, Any]] | None = None,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Clean common CSV problems and build an analyst profile.
+
+    When ``column_config`` is provided (saved document columns), ignored columns
+    are dropped and display names are applied before cleaning.
+    Without config, legacy behavior drops Unnamed / all-null columns.
+    """
     work = df.copy()
     notes: list[str] = []
     warnings: list[str] = []
+    descriptions: dict[str, str] = {}
 
     work.columns = [str(c).strip() for c in work.columns]
-    unnamed = [c for c in work.columns if str(c).startswith("Unnamed")]
-    if unnamed:
-        work = work.drop(columns=unnamed)
-        notes.append(f"Dropped junk columns: {unnamed}")
-    work = work.dropna(axis=1, how="all")
+
+    if column_config:
+        work, notes, descriptions = _apply_column_config(work, column_config, notes)
+    else:
+        unnamed = [c for c in work.columns if str(c).startswith("Unnamed")]
+        if unnamed:
+            work = work.drop(columns=unnamed)
+            notes.append(f"Dropped junk columns: {unnamed}")
+        before = list(work.columns)
+        work = work.dropna(axis=1, how="all")
+        dropped_empty = [c for c in before if c not in work.columns]
+        if dropped_empty:
+            notes.append(f"Dropped empty columns: {dropped_empty}")
 
     for c in list(work.select_dtypes(exclude="number").columns):
         work[c] = work[c].astype("string").str.strip()
@@ -61,6 +79,9 @@ def prepare_dataframe(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
             "unique": int(s.nunique(dropna=True)),
             "role": _infer_role(s),
         }
+        desc = descriptions.get(str(c))
+        if desc:
+            entry["description"] = desc
         if (
             s.dtype == "object"
             or str(s.dtype).startswith("string")
@@ -109,6 +130,49 @@ def prepare_dataframe(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
     return work, profile
 
 
+def _apply_column_config(
+    work: pd.DataFrame,
+    column_config: list[dict[str, Any]],
+    notes: list[str],
+) -> tuple[pd.DataFrame, list[str], dict[str, str]]:
+    """Drop ignored columns and rename to display names."""
+    descriptions: dict[str, str] = {}
+    rename_map: dict[str, str] = {}
+    keep_originals: list[str] = []
+    ignored_names: list[str] = []
+
+    original_set = {str(c) for c in work.columns}
+    for item in sorted(column_config, key=lambda x: int(x.get("position", 0))):
+        original = str(item.get("original_name") or "").strip()
+        if not original or original not in original_set:
+            continue
+        if bool(item.get("is_ignored")):
+            ignored_names.append(original)
+            continue
+        display = str(item.get("display_name") or original).strip() or original
+        keep_originals.append(original)
+        if display != original:
+            rename_map[original] = display
+        desc = item.get("description")
+        if isinstance(desc, str) and desc.strip():
+            descriptions[display] = desc.strip()
+
+    if ignored_names:
+        work = work.drop(columns=[c for c in ignored_names if c in work.columns])
+        notes.append(f"Ignored columns per user config: {ignored_names}")
+
+    # Keep only configured active columns (preserve CSV order via keep_originals).
+    remaining = [c for c in keep_originals if c in work.columns]
+    if remaining:
+        work = work[remaining]
+
+    if rename_map:
+        work = work.rename(columns=rename_map)
+        notes.append(f"Renamed columns: {rename_map}")
+
+    return work, notes, descriptions
+
+
 def _infer_role(series: pd.Series) -> str:
     if pd.api.types.is_datetime64_any_dtype(series):
         return "date"
@@ -151,6 +215,8 @@ def _format_profile_text(
             f"{c['name']} | {c['dtype']} | missing={c['missing']} "
             f"| unique={c['unique']} | role={c['role']}"
         )
+        if c.get("description"):
+            line += f" | desc={c['description']}"
         if c.get("values") is not None:
             line += f" | values={c['values']}"
         if "min" in c:

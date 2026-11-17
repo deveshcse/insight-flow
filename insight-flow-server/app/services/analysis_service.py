@@ -24,6 +24,10 @@ from app.schemas.analysis import (
     SuggestionsResponse,
 )
 from app.services import storage_service
+from app.services.document_service import (
+    _column_dicts_for_analysis,
+    build_analysis_profile,
+)
 
 
 def _title_from_question(question: str) -> str:
@@ -46,16 +50,16 @@ async def suggest_questions(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Suggestions currently support CSV documents only",
         )
-    if not doc.profile:
+    if not doc.columns_configured_at:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Document has no profile yet. Profile it before suggesting questions.",
+            detail="Review and save columns for this CSV before suggesting questions.",
         )
 
     try:
         raw = suggest_starter_questions(
             filename=doc.filename,
-            profile=doc.profile if isinstance(doc.profile, dict) else {},
+            profile=build_analysis_profile(doc),
         )
     except HTTPException:
         raise
@@ -91,6 +95,11 @@ async def ask(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="CSV Q&A currently supports CSV documents only",
+        )
+    if not doc.columns_configured_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Review and save columns for this CSV before asking questions.",
         )
 
     conversation = None
@@ -139,8 +148,9 @@ async def ask(
             question=question,
             document_id=doc.id,
             filename=doc.filename,
-            profile=doc.profile,
+            profile=build_analysis_profile(doc),
             csv_bytes=csv_bytes,
+            column_config=_column_dicts_for_analysis(doc),
         )
     except HTTPException:
         raise

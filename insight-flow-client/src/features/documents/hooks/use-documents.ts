@@ -8,11 +8,17 @@ import {
   deleteDocument,
   getDocument,
   listDocuments,
-  profileDocument,
+  prepareColumns,
+  saveColumns,
   uploadDocument,
 } from "@/features/documents/api/documents"
+import { analysisKeys } from "@/features/analysis/api/query-keys"
 import { documentKeys } from "@/features/documents/api/query-keys"
-import type { Document } from "@/features/documents/types"
+import type {
+  Document,
+  PrepareColumnsResponse,
+  SaveColumnsRequest,
+} from "@/features/documents/types"
 import { useAppMutation } from "@/hooks/use-app-mutation"
 import { useAppQuery } from "@/hooks/use-app-query"
 
@@ -53,16 +59,10 @@ export function useUploadDocument() {
     onMutate: () => {
       setProgress(0)
     },
-    onSuccess: (document) => {
+    onSuccess: () => {
       setProgress(100)
       void queryClient.invalidateQueries({ queryKey: documentKeys.list() })
-      if (document.profile) {
-        toast.success(
-          `Uploaded · ${document.profile.row_count} rows · ${document.profile.column_count} columns`
-        )
-      } else {
-        toast.success("Document uploaded")
-      }
+      toast.success("Document uploaded — select it to review columns")
     },
     onError: (error) => {
       toast.error(apiErrorMessage(error, "Could not upload document"))
@@ -75,19 +75,38 @@ export function useUploadDocument() {
   return { ...mutation, progress }
 }
 
-export function useProfileDocument() {
-  return useAppMutation<Document, Error, string>(({ queryClient }) => ({
-    mutationKey: [...documentKeys.all, "profile"],
-    mutationFn: profileDocument,
+export function usePrepareColumns() {
+  return useAppMutation<PrepareColumnsResponse, Error, string>(() => ({
+    mutationKey: [...documentKeys.all, "prepare-columns"],
+    mutationFn: prepareColumns,
+    onError: (error) => {
+      toast.error(apiErrorMessage(error, "Could not prepare columns"))
+    },
+  }))
+}
+
+export function useSaveColumns() {
+  return useAppMutation<
+    Document,
+    Error,
+    { documentId: string; payload: SaveColumnsRequest }
+  >(({ queryClient }) => ({
+    mutationKey: [...documentKeys.all, "save-columns"],
+    mutationFn: ({ documentId, payload }) => saveColumns(documentId, payload),
     onSuccess: (document) => {
       void queryClient.invalidateQueries({ queryKey: documentKeys.list() })
+      void queryClient.invalidateQueries({
+        queryKey: analysisKeys.suggestions(document.id),
+      })
       queryClient.setQueryData(documentKeys.detail(document.id), document)
+      const used = document.columns.filter((c) => !c.is_ignored).length
+      const ignored = document.columns.filter((c) => c.is_ignored).length
       toast.success(
-        `Profile ready · ${document.profile?.row_count ?? 0} rows · ${document.profile?.column_count ?? 0} columns`
+        `Columns saved · ${used} used${ignored ? ` · ${ignored} ignored` : ""}`
       )
     },
     onError: (error) => {
-      toast.error(apiErrorMessage(error, "Could not profile document"))
+      toast.error(apiErrorMessage(error, "Could not save columns"))
     },
   }))
 }

@@ -1,11 +1,12 @@
 from datetime import datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from app.models.document import Document
+from app.models.document import Document, DocumentColumn
 
 
 async def create_document(
@@ -51,20 +52,62 @@ async def update_profile(
     return document
 
 
+async def replace_columns(
+    session: AsyncSession,
+    document: Document,
+    *,
+    columns: list[dict[str, Any]],
+    profile: dict[str, Any] | None,
+    configured_at: datetime,
+) -> Document:
+    await session.execute(
+        delete(DocumentColumn).where(DocumentColumn.document_id == document.id)
+    )
+    for item in columns:
+        session.add(
+            DocumentColumn(
+                id=uuid4(),
+                document_id=document.id,
+                position=int(item["position"]),
+                original_name=str(item["original_name"]),
+                display_name=str(item["display_name"]),
+                description=item.get("description"),
+                dtype=item.get("dtype"),
+                role=item.get("role"),
+                null_count=int(item.get("null_count") or 0),
+                unique_count=int(item.get("unique_count") or 0),
+                sample_values=list(item.get("sample_values") or []),
+                is_ignored=bool(item.get("is_ignored")),
+                ignore_reason=item.get("ignore_reason"),
+            )
+        )
+    if profile is not None:
+        document.profile = profile
+        document.profiled_at = configured_at
+    document.columns_configured_at = configured_at
+    session.add(document)
+    await session.flush()
+    await session.refresh(document, attribute_names=["columns"])
+    return document
+
+
 async def list_for_user(session: AsyncSession, user_id: UUID) -> list[Document]:
     result = await session.execute(
         select(Document)
+        .options(selectinload(Document.columns))
         .where(Document.user_id == user_id)
         .order_by(Document.created_at.desc())
     )
-    return list(result.scalars().all())
+    return list(result.scalars().unique().all())
 
 
 async def get_for_user(
     session: AsyncSession, *, document_id: UUID, user_id: UUID
 ) -> Document | None:
     result = await session.execute(
-        select(Document).where(
+        select(Document)
+        .options(selectinload(Document.columns))
+        .where(
             Document.id == document_id,
             Document.user_id == user_id,
         )

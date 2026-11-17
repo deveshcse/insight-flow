@@ -110,6 +110,7 @@ def discovery_node(state: CsvQAState) -> dict[str, Any]:
             "role": str(c.get("role", "")),
             "missing": c.get("missing"),
             "unique": c.get("unique"),
+            "description": c.get("description"),
         }
         for c in columns
         if c.get("name")
@@ -319,6 +320,7 @@ def _synthesizer_messages(state: CsvQAState) -> list[BaseMessage]:
                             "name": c.get("name"),
                             "dtype": c.get("dtype"),
                             "role": c.get("role"),
+                            "description": c.get("description"),
                         }
                         for c in (profile.get("columns") or [])
                     ],

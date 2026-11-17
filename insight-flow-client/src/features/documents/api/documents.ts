@@ -1,5 +1,10 @@
 import { apiClient } from "@/lib/api-client"
-import type { Document } from "@/features/documents/types"
+import type {
+  Document,
+  DocumentColumn,
+  PrepareColumnsResponse,
+  SaveColumnsRequest,
+} from "@/features/documents/types"
 
 export async function listDocuments() {
   const { data } = await apiClient.get<Document[]>("/documents")
@@ -35,9 +40,27 @@ export async function uploadDocument(
   return data
 }
 
-export async function profileDocument(documentId: string) {
-  const { data } = await apiClient.post<Document>(
-    `/documents/${documentId}/profile`
+export async function prepareColumns(documentId: string) {
+  const { data } = await apiClient.post<PrepareColumnsResponse>(
+    `/documents/${documentId}/prepare-columns`
+  )
+  return data
+}
+
+export async function saveColumns(
+  documentId: string,
+  payload: SaveColumnsRequest
+) {
+  const { data } = await apiClient.put<Document>(
+    `/documents/${documentId}/columns`,
+    payload
+  )
+  return data
+}
+
+export async function listColumns(documentId: string) {
+  const { data } = await apiClient.get<DocumentColumn[]>(
+    `/documents/${documentId}/columns`
   )
   return data
 }

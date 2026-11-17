@@ -1,0 +1,792 @@
+# InsightFlow AI — Project Internals (0 → 1)
+
+Use this document to understand and explain the project end-to-end: what it is, how every piece works alone, and how they work together.
+
+Related docs:
+
+- `project-plan.md` — original product/architecture vision
+- `project-auth-plan.md` — auth design details
+- `PROJECT-PROGRESS.md` — what’s done vs deferred
+
+---
+
+## Table of contents
+
+1. [What is InsightFlow?](#1-what-is-insightflow)
+2. [Big picture architecture](#2-big-picture-architecture)
+3. [Monorepo layout](#3-monorepo-layout)
+4. [Tech stack](#4-tech-stack)
+5. [How the backend is layered](#5-how-the-backend-is-layered)
+6. [How the frontend is layered](#6-how-the-frontend-is-layered)
+7. [Authentication (custom JWT)](#7-authentication-custom-jwt)
+8. [Documents & storage](#8-documents--storage)
+9. [CSV profiling & prep](#9-csv-profiling--prep)
+10. [LangGraph agent pipeline](#10-langgraph-agent-pipeline)
+11. [AG-UI streaming](#11-ag-ui-streaming)
+12. [Conversations & memory](#12-conversations--memory)
+13. [Charts & suggestions](#13-charts--suggestions)
+14. [Database models](#14-database-models)
+15. [API map](#15-api-map)
+16. [End-to-end user journeys](#16-end-to-end-user-journeys)
+17. [How pieces work together](#17-how-pieces-work-together)
+18. [What is built vs planned](#18-what-is-built-vs-planned)
+19. [Interview / explanation script (0 → 1)](#19-interview--explanation-script-0--1)
+20. [Local run cheatsheet](#20-local-run-cheatsheet)
+
+---
+
+## 1. What is InsightFlow?
+
+**InsightFlow AI** is an agentic data analyst. A user uploads a CSV, asks a natural-language question, and a multi-agent LangGraph workflow:
+
+1. Discovers the dataset shape  
+2. Plans analysis steps  
+3. Writes and runs sandboxed pandas code  
+4. Synthesizes a prose answer + chart specs  
+5. Streams all of that live to the UI via AG-UI (SSE)
+
+It is **not** a thin “chat with your file” wrapper. The demo goal is to show **planning, tool execution, multi-agent coordination, and real-time agent visibility**.
+
+```mermaid
+flowchart LR
+  User -->|"Upload CSV + ask"| App
+  App --> Agents
+  Agents -->|"pandas sandbox"| CSV
+  Agents -->|"answer + charts"| App
+  App -->|"live steps + stream"| User
+```
+
+**Current live path:** CSV Q&A only. Excel/PDF upload shells exist; MySQL/Postgres user DB connectors are deferred.
+
+---
+
+## 2. Big picture architecture
+
+```mermaid
+flowchart TB
+  subgraph Client["insight-flow-client (Next.js)"]
+    UI[Chat UI / Auth / Sidebar]
+    Store[Zustand access token]
+    RQ[TanStack Query]
+    AGUIClient["@ag-ui/client HttpAgent"]
+  end
+
+  subgraph Server["insight-flow-server (FastAPI)"]
+    Routes[API routes]
+    Services[Services]
+    Agents[LangGraph agents]
+    Repos[Repositories]
+  end
+
+  subgraph Infra["External services"]
+    PG[(Supabase Postgres)]
+    Storage[(Supabase Storage)]
+    LLM[Gemini / Groq]
+    Resend[Resend email]
+  end
+
+  UI --> RQ
+  UI --> Store
+  UI --> AGUIClient
+  RQ -->|"REST + Bearer"| Routes
+  AGUIClient -->|"SSE /analysis/agui"| Routes
+  Routes --> Services
+  Services --> Repos
+  Services --> Agents
+  Repos --> PG
+  Services --> Storage
+  Agents --> LLM
+  Services --> Resend
+```
+
+| Layer | Role |
+|--------|------|
+| **Next.js client** | Auth UI, dashboard chat, document picker, live agent timeline, Recharts |
+| **FastAPI server** | Auth, documents, analysis APIs, LangGraph, AG-UI SSE |
+| **Supabase Postgres** | Users, tokens, documents metadata, conversations (app DB) |
+| **Supabase Storage** | Private file blobs (`{user_id}/{document_id}/{filename}`) |
+| **LLM providers** | Planner / explorer / synthesizer / suggestions |
+| **Resend** | Password-reset emails |
+
+**Important design choice:** Supabase is used for **Postgres + Storage only**. Auth is **custom FastAPI** (JWT access + DB-backed refresh). Supabase Auth is not used.
+
+---
+
+## 3. Monorepo layout
+
+```
+insight-flow/
+├── .env / .env.example          # shared secrets (server loads these)
+├── project-plan.md
+├── project-auth-plan.md
+├── PROJECT-PROGRESS.md
+├── PROJECT-INTERNALS.md         # this file
+├── insight-flow-client/         # Next.js 16 App Router
+└── insight-flow-server/         # FastAPI + LangGraph (uv, Python ≥3.13)
+```
+
+### Server packages (`insight-flow-server/app/`)
+
+| Package | Responsibility |
+|---------|----------------|
+| `api/routes/` | Thin HTTP routers (`auth`, `documents`, `analysis`, `health`) |
+| `services/` | Business logic (auth, documents, analysis, AG-UI, storage, email, CSV profile) |
+| `repositories/` | DB access helpers |
+| `models/` | SQLAlchemy ORM |
+| `schemas/` | Pydantic request/response DTOs |
+| `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions |
+| `connectors/` | CSV prep, pandas sandbox, (unused live) DuckDB SQL connector |
+| `llm/` | Chat model factory (Google / Groq / OpenRouter stub) |
+| `core/` | Settings, JWT/password, cookies, deps, Supabase client |
+| `db/` | Async engine + session |
+
+### Client features (`insight-flow-client/src/`)
+
+| Area | Path | Responsibility |
+|------|------|----------------|
+| Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
+| Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
+| Analysis | `features/analysis/` | Chat shell, AG-UI hook, charts, suggestions, conversations |
+| App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages |
+| Shared UI | `components/` | Sidebar, prompt composer, shadcn primitives |
+
+Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
+
+---
+
+## 4. Tech stack
+
+### Backend
+
+| Tech | Why |
+|------|-----|
+| FastAPI + Uvicorn | Async API, OpenAPI docs |
+| SQLAlchemy 2 async + asyncpg | App DB access |
+| Alembic + psycopg | Migrations (sync) |
+| PyJWT + Argon2 | Access JWT + password hashing |
+| pandas | Profiling + analysis |
+| LangGraph + langchain-* | Multi-agent orchestration |
+| ag-ui-protocol | SSE event encoding for the agent UI |
+| DuckDB + sqlglot | Ready alternate SQL path (not on live CSV Q&A graph) |
+
+### Frontend
+
+| Tech | Why |
+|------|-----|
+| Next.js 16 + React 19 | App Router UI |
+| TanStack Query | Server-state cache |
+| Axios (`withCredentials`) | REST + cookie refresh |
+| Zustand | In-memory access token |
+| `@ag-ui/client` | Live agent streaming |
+| Recharts | Chart rendering from JSON specs |
+| shadcn / Radix / Tailwind 4 | UI system |
+
+---
+
+## 5. How the backend is layered
+
+```mermaid
+flowchart LR
+  HTTP[HTTP request] --> Route
+  Route --> Deps["Depends(get_current_user, get_db)"]
+  Deps --> Service
+  Service --> Repo
+  Service --> AgentOrStorage["Agents / Storage / LLM / Email"]
+  Repo --> DB[(Postgres)]
+```
+
+**Example — ask a question (REST):**
+
+1. `POST /analysis/ask` in `api/routes/analysis.py`
+2. Auth via `get_current_user`
+3. `analysis_service` creates/loads conversation, downloads CSV
+4. `run_csv_qa` in `agents/graph.py` runs the full graph
+5. Assistant message persisted with rich `meta`
+6. `AskResponse` returned
+
+**Example — ask via UI (streaming):**
+
+Same ownership/conversation logic, but `agui_service` streams AG-UI events and runs the synthesizer outside the graph so tokens can stream.
+
+Boot (`main.py`):
+
+- Load settings  
+- Create FastAPI app  
+- CORS (credentials allowed)  
+- Mount routers: `/health`, `/auth`, `/documents`, `/analysis`  
+- No global auth middleware — each protected route uses `Depends`
+
+---
+
+## 6. How the frontend is layered
+
+```mermaid
+flowchart TB
+  Page["app/(dashboard)/app/..."] --> ChatShell
+  ChatShell --> Composer[PromptComposer]
+  ChatShell --> Trace[AgentTrace]
+  ChatShell --> Messages[User/AssistantMessage]
+  ChatShell --> useAguiRun
+  ChatShell --> useConversation
+  ChatShell --> useDocuments
+  useAguiRun --> HttpAgent["HttpAgent → /analysis/agui"]
+  useConversation --> apiClient["Axios → REST"]
+  useDocuments --> apiClient
+  apiClient --> AuthInterceptor["401 → /auth/refresh"]
+```
+
+| Concern | Mechanism |
+|---------|-----------|
+| Access token | Zustand only (memory) — never localStorage |
+| Refresh token | HTTP-only cookie from API |
+| Session restore | `AuthBootstrap` + dashboard `RestoreSession` → `POST /auth/refresh` |
+| Route protection | Client-side gate (not edge middleware). `proxy.ts` is currently a passthrough |
+| Chat path | **AG-UI streaming** via `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
+
+---
+
+## 7. Authentication (custom JWT)
+
+### Token model
+
+| Token | Form | Where stored | Lifetime (defaults) |
+|-------|------|--------------|---------------------|
+| Access | JWT (`sub`, `email`, `type=access`) | Client memory (Zustand) | ~15 minutes |
+| Refresh | Opaque random string | HTTP-only cookie; **hash** in DB | ~14 days |
+| Password reset | Opaque token | Email link; **hash** in DB | ~1 hour |
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant C as Next.js
+  participant A as FastAPI
+  participant DB as Postgres
+
+  U->>C: email + password
+  C->>A: POST /auth/login
+  A->>DB: verify Argon2 hash
+  A->>DB: store refresh token hash
+  A-->>C: access_token + Set-Cookie(refresh)
+  C->>C: Zustand.setAuth(access, user)
+
+  Note over C,A: Later API calls
+  C->>A: Authorization: Bearer access
+  A->>A: verify JWT + load user
+
+  Note over C,A: Access expired
+  C->>A: POST /auth/refresh (cookie)
+  A->>DB: rotate refresh (revoke old, issue new)
+  A-->>C: new access_token + new cookie
+```
+
+### Key building blocks
+
+| Piece | File / symbol | Job |
+|-------|---------------|-----|
+| Password hash | `core/security.py` | Argon2 hash/verify |
+| JWT | `core/security.py` | Create/verify access tokens |
+| Opaque tokens | `core/token_utils.py` | Generate + SHA-256 hash for refresh/reset |
+| Cookies | `core/cookies.py` | Set/clear httponly refresh cookie |
+| Deps | `core/dependencies.py` | `get_current_user` from Bearer |
+| Service | `services/auth_service.py` | register/login/refresh/logout/forgot/reset |
+| Routes | `api/routes/auth.py` | `/auth/*` |
+
+### Password reset
+
+1. `POST /auth/forgot-password` → invalidate old reset tokens → create new → Resend email with `{PASSWORD_RESET_URL_BASE}?token=...`  
+2. User opens `/reset-password?token=`  
+3. `POST /auth/reset-password` → update password, mark token used, **revoke all refresh tokens**
+
+### Frontend auth UX
+
+- Forms call `useLogin` / `useRegister` → store token → redirect `/app`
+- Axios interceptor: on 401, single-flight refresh, retry original request; else clear auth
+- Logout clears cookie server-side + clears Zustand + redirects `/login`
+
+---
+
+## 8. Documents & storage
+
+```mermaid
+flowchart LR
+  Upload["POST /documents multipart"] --> Validate[ext + size]
+  Validate --> Profile["profile_csv_bytes (if CSV)"]
+  Profile --> Storage["Supabase Storage path"]
+  Storage --> Row["documents row + profile JSONB"]
+```
+
+**Storage path:** `{user_id}/{document_id}/{filename}` in a private bucket.
+
+| Operation | Behavior |
+|-----------|----------|
+| Upload | Validate → optional CSV profile → storage → DB row (rollback storage if DB fails) |
+| List / get | Owner-scoped only |
+| Download | Short-lived signed URL (~60s) |
+| Re-profile | `POST /documents/{id}/profile` reloads CSV from storage |
+| Delete | DB delete + storage remove |
+
+**Frontend:** `DocumentAttachmentPicker` in the composer (paperclip) — upload, list, expand CSV profile, select. Chat submit currently expects a **CSV**.
+
+Ownership is enforced on every document and analysis route: User B cannot read User A’s docs/conversations by ID (isolation tests still listed as a progress checklist item).
+
+---
+
+## 9. CSV profiling & prep
+
+Two related but different steps:
+
+### A) Upload-time profile (`csv_profiler`)
+
+Lightweight summary stored on `documents.profile`:
+
+- row/column counts  
+- dtypes, nulls, uniques  
+- sample values / sample rows  
+
+Used for UI summary and starter suggestions.
+
+### B) Analysis-time STEP 0 prep (`csv_prep.prepare_dataframe`)
+
+Runs when a question is asked:
+
+- Clean column names  
+- Coerce numbers/dates  
+- Infer column roles  
+- Detect long-format pitfalls  
+- Build `prep_profile` / `profile_text` for agents  
+- Emit warnings (e.g. total/summary rows)
+
+```mermaid
+flowchart TB
+  Bytes[CSV bytes from Storage] --> Load[load_dataframe]
+  Load --> Prep[prepare_dataframe STEP 0]
+  Prep --> DF[Clean pandas DataFrame]
+  Prep --> PrepProfile[prep_profile for agents]
+```
+
+**Pandas sandbox (`pandas_explorer`):** LLM-written code is executed with restricted builtins (`pd`, `np`, `re`, helpers like `chart_spec`). No imports, no plotting libraries. Results become `query_result` for the synthesizer.
+
+**DuckDB `CsvConnector`:** Implemented with sqlglot validation for read-only SQL, but **not wired into the live LangGraph CSV path**. Live analysis uses the pandas explorer.
+
+---
+
+## 10. LangGraph agent pipeline
+
+### Shared state (`CsvQAState`)
+
+Key fields flowing through the graph:
+
+| Field | Meaning |
+|-------|---------|
+| `question`, `document_id`, `filename` | Input |
+| `profile`, `prep_profile`, `schema_columns` | Dataset context |
+| `plan_steps` | Planner output |
+| `explorer_code`, `query_result` | Explorer output |
+| `answer`, `charts`, `next_question` | Synthesizer output |
+| `steps[]` | Timeline log for UI/meta |
+| `error` | Failure detail |
+
+### Graph topology
+
+```mermaid
+flowchart LR
+  START --> discovery
+  discovery --> planner
+  planner --> csv_explorer
+  csv_explorer --> synthesizer
+  synthesizer --> END
+```
+
+For **AG-UI streaming**, the graph is built with `include_synthesizer=False`:
+
+```mermaid
+flowchart LR
+  START --> discovery
+  discovery --> planner
+  planner --> csv_explorer
+  csv_explorer --> END
+  END -.->|"outside graph, token-streamed"| synthesizer
+```
+
+### What each node does
+
+| Node | LLM? | Individual job |
+|------|------|----------------|
+| **discovery** | No | Copy STEP 0 prep into `schema_columns` + step log |
+| **planner** | Yes (structured `AnalysisPlan`) | Produce 3–7 analytical steps from profile + question |
+| **csv_explorer** | Yes (structured `PandasAnalysis`) | Write pandas code → sandbox exec → `query_result` |
+| **synthesizer** | Yes (prose) | Turn results into answer; resolve charts; suggest follow-up |
+
+```mermaid
+sequenceDiagram
+  participant D as discovery
+  participant P as planner
+  participant E as csv_explorer
+  participant S as synthesizer
+  participant Sandbox as pandas_explorer
+
+  D->>D: schema from prep_profile
+  D->>P: state
+  P->>P: LLM plan_steps
+  P->>E: state
+  E->>E: LLM pandas code
+  E->>Sandbox: execute_pandas_code(df, code)
+  Sandbox-->>E: query_result
+  E->>S: state
+  S->>S: prose answer + charts + next_question
+```
+
+Prompts live in `agents/prompts.py` with a shared `ANALYST_CORE` (anti double-count, units, long-format, chart rules) plus role-specific systems for planner/explorer/synthesizer/suggestions/charts.
+
+LLM selection: `llm/provider.py` → `get_chat_model()` using `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (default Google Gemini).
+
+---
+
+## 11. AG-UI streaming
+
+**AG-UI** is the protocol that turns agent execution into a stream of typed events the frontend can render as a live timeline + tokenized answer.
+
+**Endpoint:** `POST /analysis/agui` → `text/event-stream`
+
+**Client:** `useAguiRun` builds `HttpAgent` pointed at that URL with Bearer auth and `forwardedProps: { document_id, conversation_id? }`.
+
+```mermaid
+sequenceDiagram
+  participant UI as ChatShell / useAguiRun
+  participant AG as agui_service
+  participant G as LangGraph
+  participant Syn as synthesizer stream
+
+  UI->>AG: RunAgentInput + Bearer
+  AG-->>UI: RunStarted
+  AG-->>UI: StepStarted(discovery)
+  AG->>G: stream_csv_qa (no synthesizer)
+  G-->>AG: node updates
+  AG-->>UI: StepFinished / StepStarted...
+  Note over AG,UI: csv_explorer also emits ToolCall* events
+  AG-->>UI: TextMessageStart
+  AG->>Syn: iter_synthesizer_answer
+  Syn-->>UI: TextMessageContent deltas
+  AG-->>UI: CustomEvent(charts)
+  AG-->>UI: CustomEvent(suggestions)
+  AG-->>UI: TextMessageEnd
+  AG->>AG: persist assistant message
+  AG-->>UI: RunFinished(conversation_id, ...)
+```
+
+| Event family | UI effect |
+|--------------|-----------|
+| `StepStarted` / `StepFinished` | Agent timeline rows (`AgentTrace`) |
+| `ToolCall*` | Collapsible pandas tool call + code |
+| `TextMessageContent` | Streaming assistant text |
+| `CustomEvent("charts")` | Attach charts to the live message |
+| `CustomEvent("suggestions")` | “Ask next” follow-up |
+| `RunFinished` | Seed conversation cache, navigate to `/app/c/:id` if new |
+
+Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE generator so the event loop stays responsive.
+
+---
+
+## 12. Conversations & memory
+
+### Models
+
+- **Conversation:** `user_id`, optional `document_id`, `title`, unique `thread_id`, timestamps  
+- **ConversationMessage:** `role` (`user` | `assistant`), `content`, JSONB `meta`
+
+### Persistence on ask / AG-UI
+
+1. Resolve or create conversation (tied to document)  
+2. Commit + insert user message  
+3. Run analysis  
+4. Insert assistant message with `meta` containing plan, code, query result, charts, steps, next question, etc.
+
+### Frontend continuity
+
+- Sidebar: `GET /analysis/conversations`  
+- Open chat: `GET /analysis/conversations/{id}` → hydrate messages + charts from `meta`  
+- New chat locks to selected CSV; existing chat locks to conversation’s `document_id`  
+- After AG-UI finish: optimistic cache seed so navigation doesn’t wait on refetch  
+
+**Not yet built:** LangGraph Postgres checkpointer, long-term user preference memory, HITL approval gates (see progress doc).
+
+---
+
+## 13. Charts & suggestions
+
+### Charts
+
+Backend never draws matplotlib images. It emits **chart specs** (JSON):
+
+```ts
+{
+  type: "bar" | "line" | "area" | "pie" | "table",
+  title?, x_key?, y_keys?, name_key?, value_key?,
+  data: Record<string, unknown>[]
+}
+```
+
+Resolution order (`chart_rules` / synthesizer path):
+
+1. Prefer deterministic extraction from explorer `query_result` / `chart_spec(...)`  
+2. Else, if the question/result warrants viz → LLM structured `ChartsPayload` fallback  
+
+Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table).
+
+### Suggestions
+
+| Kind | When | API / path |
+|------|------|------------|
+| Starter questions | Empty chat + document selected | `POST /analysis/suggestions` |
+| Follow-up “Ask next” | After an answer | synthesizer / AG-UI custom event |
+
+---
+
+## 14. Database models
+
+```mermaid
+erDiagram
+  users ||--o{ refresh_tokens : has
+  users ||--o{ password_reset_tokens : has
+  users ||--o{ documents : owns
+  users ||--o{ conversations : owns
+  documents ||--o{ conversations : "optional link"
+  conversations ||--o{ conversation_messages : contains
+
+  users {
+    uuid id PK
+    string email UK
+    string name
+    string password_hash
+    bool is_active
+  }
+
+  documents {
+    uuid id PK
+    uuid user_id FK
+    string filename
+    string file_type
+    int size_bytes
+    jsonb profile
+    datetime profiled_at
+  }
+
+  conversations {
+    uuid id PK
+    uuid user_id FK
+    uuid document_id FK
+    string title
+    string thread_id UK
+  }
+
+  conversation_messages {
+    uuid id PK
+    uuid conversation_id FK
+    string role
+    text content
+    jsonb meta
+  }
+```
+
+Alembic migration chain (high level):
+
+1. users + refresh + password reset  
+2. documents  
+3. documents.profile / profiled_at  
+4. conversations + conversation_messages  
+
+---
+
+## 15. API map
+
+| Area | Method | Path | Auth |
+|------|--------|------|------|
+| Health | GET | `/health` | No |
+| Auth | POST | `/auth/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password` | Mixed |
+| Auth | GET | `/auth/me` | Bearer |
+| Docs | POST/GET/DELETE | `/documents`, `/documents/{id}`, `.../download`, `.../profile` | Bearer |
+| Analysis | POST | `/analysis/ask` | Bearer |
+| Analysis | POST | `/analysis/agui` (SSE) | Bearer |
+| Analysis | POST | `/analysis/suggestions` | Bearer |
+| Analysis | GET | `/analysis/conversations`, `/analysis/conversations/{id}` | Bearer |
+
+Interactive docs: `http://127.0.0.1:8000/docs`
+
+---
+
+## 16. End-to-end user journeys
+
+### Journey A — Sign up → first answer
+
+```mermaid
+flowchart TB
+  A["/ register"] --> B["JWT + refresh cookie"]
+  B --> C["/app ChatShell"]
+  C --> D["Upload CSV via picker"]
+  D --> E["Storage + profile + documents row"]
+  E --> F["Optional starter suggestions"]
+  F --> G["Ask question"]
+  G --> H["AG-UI SSE stream"]
+  H --> I["discovery → planner → explorer → synthesizer"]
+  I --> J["Streamed answer + charts + follow-up"]
+  J --> K["Navigate /app/c/:conversationId"]
+```
+
+### Journey B — Refresh page mid-session
+
+1. Access token gone (memory wiped)  
+2. `AuthBootstrap` / `RestoreSession` → `POST /auth/refresh` with cookie  
+3. New access token in Zustand  
+4. Dashboard loads; conversation list refetchable  
+
+### Journey C — Forgot password
+
+1. `/forgot-password` → API emails link  
+2. `/reset-password?token=` → new password  
+3. All refresh sessions revoked → must login again  
+
+---
+
+## 17. How pieces work together
+
+Think of InsightFlow as **four collaborating subsystems**:
+
+```mermaid
+flowchart TB
+  subgraph Identity
+    Auth[Custom auth]
+  end
+  subgraph DataPlane
+    Docs[Documents + Storage]
+    Prep[CSV prep + profile]
+  end
+  subgraph Brain
+    Graph[LangGraph nodes]
+    LLM[Model provider]
+    Sandbox[Pandas sandbox]
+  end
+  subgraph Experience
+    Chat[ChatShell]
+    Stream[AG-UI SSE]
+    Viz[Recharts]
+  end
+
+  Auth --> Docs
+  Auth --> Chat
+  Docs --> Prep
+  Prep --> Graph
+  Graph --> LLM
+  Graph --> Sandbox
+  Graph --> Stream
+  Stream --> Chat
+  Stream --> Viz
+  Chat --> Auth
+```
+
+**Individual vs together:**
+
+| Piece alone | Together |
+|-------------|----------|
+| Auth issues tokens | Gates every document/analysis call with ownership |
+| Documents store files + profiles | Provide the CSV bytes + schema context for agents |
+| CSV prep cleans data | Makes planner/explorer answers reliable |
+| Planner invents steps | Guides explorer code generation |
+| Explorer runs pandas | Produces evidence (`query_result`) for the answer |
+| Synthesizer writes prose | Turns evidence into user-facing insight + chart specs |
+| AG-UI streams events | Makes the multi-agent work visible and feel live |
+| Conversations persist meta | Lets users reopen charts/code/steps later |
+
+**One-sentence system summary:**  
+*An authenticated user uploads a CSV into private storage; a LangGraph team analyzes it with sandboxed pandas; AG-UI streams the teamwork and answer into a Next.js chat that also renders chart JSON.*
+
+---
+
+## 18. What is built vs planned
+
+| Built now | Planned / deferred |
+|-----------|--------------------|
+| Custom auth + refresh cookies + Resend reset | Full auth acceptance checklist polish |
+| CSV upload, profile, ownership APIs | Excel/PDF deep ingestion |
+| LangGraph CSV path (4 nodes) | Verification/critic node |
+| Pandas sandbox explorer | Live DuckDB SQL path / user MySQL/Postgres connectors |
+| Chart specs + Recharts | Dedicated reports CRUD |
+| AG-UI SSE + conversation history | LangGraph checkpointer, long-term memory, HITL |
+| Starter + follow-up suggestions | Deploy + production cookie/CORS hardening |
+
+---
+
+## 19. Interview / explanation script (0 → 1)
+
+Use this as a spoken outline.
+
+### Level 0 — Elevator (30 seconds)
+
+> InsightFlow is an agentic AI data analyst. Users upload a CSV and ask questions in plain English. Instead of one LLM call, a LangGraph pipeline discovers the schema, plans analysis, runs sandboxed pandas code, and synthesizes an answer with charts — all streamed live to a Next.js UI over AG-UI.
+
+### Level 1 — Architecture (2 minutes)
+
+> It’s a monorepo: Next.js frontend and FastAPI backend. Supabase gives us Postgres and private object storage, but auth is custom — short-lived JWT access tokens in memory and rotating refresh tokens in HTTP-only cookies. The analysis brain is LangGraph. The product chat path uses AG-UI server-sent events so the user sees each agent step and streamed tokens.
+
+### Level 2 — Auth deep dive
+
+> Register/login create a user with Argon2 password hashing, return a JWT, and set a refresh cookie whose raw value is never stored — only a hash. Axios retries on 401 by refreshing once. Password reset uses Resend and revokes all sessions after a successful reset.
+
+### Level 3 — Data plane
+
+> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row that includes a JSON profile for CSVs. On ask, we download the bytes, run STEP 0 cleaning, then hand a DataFrame to the graph.
+
+### Level 4 — Agents
+
+> Four nodes: discovery (no LLM), planner, csv_explorer, synthesizer. The explorer is the tool-using step — the model writes pandas, we execute it in a restricted sandbox, and results feed the synthesizer. For streaming we run synthesizer outside the graph so we can emit token deltas.
+
+### Level 5 — Frontend experience
+
+> ChatShell wires the composer, document picker, conversation history, AgentTrace, and Recharts. `useAguiRun` is the heart of the live path. Conversations lock to a document so follow-ups stay on the same dataset.
+
+### Level 6 — Tradeoffs / honesty
+
+> DuckDB SQL connector exists but isn’t on the live path yet — pandas was enough for the CSV demo. DB connectors, critic/verification, checkpointer memory, and HITL are intentional next phases. Auth is SPA-style client gating today, not edge middleware enforcement.
+
+---
+
+## 20. Local run cheatsheet
+
+```bash
+# API — http://127.0.0.1:8000  (docs at /docs)
+cd insight-flow-server
+uv sync
+uv run alembic upgrade head
+uv run dev
+
+# Web — http://localhost:3000
+cd insight-flow-client
+npm install
+# ensure .env.local has NEXT_PUBLIC_API_URL=http://localhost:8000
+npm run dev
+```
+
+Minimum env to actually answer questions:
+
+- `JWT_SECRET`
+- DB vars / `DATABASE_URL`
+- `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET`
+- `GOOGLE_API_KEY` or `GROQ_API_KEY`
+- `NEXT_PUBLIC_API_URL=http://localhost:8000` (use `localhost`, not `127.0.0.1`, for cookie same-site with the Next app)
+
+---
+
+## Quick glossary
+
+| Term | Meaning here |
+|------|----------------|
+| **Agent** | A LangGraph node with a specialized job |
+| **AG-UI** | Protocol + SSE events for live agent UIs |
+| **STEP 0** | Deterministic CSV cleaning before LLM analysis |
+| **Chart spec** | JSON description of a chart; frontend renders it |
+| **Opaque token** | Random string; DB stores only its hash |
+| **Sandbox** | Restricted exec environment for LLM-generated pandas |
+| **forwardedProps** | AG-UI payload fields (`document_id`, `conversation_id`) |
+
+---
+
+*Generated for explaining InsightFlow internals from first principles through the live CSV Q&A path. Update this file when major architecture changes land.*

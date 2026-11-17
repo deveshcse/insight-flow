@@ -67,8 +67,12 @@ export function ChatShell({
 
   const activeDocument = selectedDocument || lockedDocument || null
   const activeDocumentId = activeDocument?.id || lockedDocumentId
+  const columnsReady = Boolean(activeDocument?.columns_configured_at)
   const showStarters =
-    !conversationId && Boolean(activeDocumentId) && !isRunning
+    !conversationId &&
+    Boolean(activeDocumentId) &&
+    columnsReady &&
+    !isRunning
   const {
     data: starterData,
     isLoading: startersLoading,

@@ -42,6 +42,10 @@ from app.repositories import conversations as conversation_repo
 from app.repositories import documents as document_repo
 from app.services import storage_service
 from app.services.analysis_service import _title_from_question
+from app.services.document_service import (
+    _column_dicts_for_analysis,
+    build_analysis_profile,
+)
 
 # Order matches the LangGraph CSV Q&A pipeline. StepStarted is emitted for the
 # *upcoming* node so the UI can show which agent is working during LLM calls.
@@ -128,6 +132,11 @@ async def stream_agui_run(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="CSV Q&A currently supports CSV documents only",
             )
+        if not doc.columns_configured_at:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Review and save columns for this CSV before asking questions.",
+            )
 
         conversation = None
         if conversation_id:
@@ -200,8 +209,9 @@ async def stream_agui_run(
                     question=question,
                     document_id=doc.id,
                     filename=doc.filename,
-                    profile=doc.profile,
+                    profile=build_analysis_profile(doc),
                     csv_bytes=csv_bytes,
+                    column_config=_column_dicts_for_analysis(doc),
                     include_synthesizer=False,
                 ):
                     _enqueue(item)

@@ -59,9 +59,13 @@ def _initial_state(
     }
 
 
-def _load_and_prep(csv_bytes: bytes):
+def _load_and_prep(
+    csv_bytes: bytes,
+    *,
+    column_config: list[dict[str, Any]] | None = None,
+):
     raw = load_dataframe(csv_bytes)
-    return prepare_dataframe(raw)
+    return prepare_dataframe(raw, column_config=column_config)
 
 
 def run_csv_qa(
@@ -71,8 +75,9 @@ def run_csv_qa(
     filename: str,
     profile: dict[str, Any] | None,
     csv_bytes: bytes,
+    column_config: list[dict[str, Any]] | None = None,
 ) -> CsvQAState:
-    df, prep_profile = _load_and_prep(csv_bytes)
+    df, prep_profile = _load_and_prep(csv_bytes, column_config=column_config)
     initial = _initial_state(
         question=question,
         document_id=document_id,
@@ -91,10 +96,11 @@ def stream_csv_qa(
     filename: str,
     profile: dict[str, Any] | None,
     csv_bytes: bytes,
+    column_config: list[dict[str, Any]] | None = None,
     include_synthesizer: bool = True,
 ) -> Iterator[tuple[str, CsvQAState]]:
     """Yield (node_name, state_update) pairs, then a final ('__end__', full_state)."""
-    df, prep_profile = _load_and_prep(csv_bytes)
+    df, prep_profile = _load_and_prep(csv_bytes, column_config=column_config)
     initial = _initial_state(
         question=question,
         document_id=document_id,
