@@ -1,6 +1,10 @@
 "use client"
 
 import { useState } from "react"
+import {
+  useInfiniteQuery,
+  type InfiniteData,
+} from "@tanstack/react-query"
 import { isAxiosError } from "axios"
 import { toast } from "sonner"
 
@@ -18,6 +22,7 @@ import { analysisKeys } from "@/features/analysis/api/query-keys"
 import { documentKeys } from "@/features/documents/api/query-keys"
 import type {
   Document,
+  DocumentRowsResponse,
   PrepareColumnsResponse,
   SaveColumnsRequest,
   SaveFileProfileRequest,
@@ -129,10 +134,43 @@ export function useDeleteDocument() {
   }))
 }
 
+const DEFAULT_ROW_PAGE = 100
+
+export function useInfiniteDocumentRows(
+  documentId: string | null | undefined,
+  limit = DEFAULT_ROW_PAGE,
+  enabled = true,
+  startOffset = 0
+) {
+  const safeStart = Math.max(0, Math.floor(startOffset))
+  return useInfiniteQuery<
+    DocumentRowsResponse,
+    Error,
+    InfiniteData<DocumentRowsResponse>,
+    ReturnType<typeof documentKeys.rowsInfinite>,
+    number
+  >({
+    queryKey: documentKeys.rowsInfinite(
+      documentId || "none",
+      limit,
+      safeStart
+    ),
+    queryFn: ({ pageParam }) =>
+      listDocumentRows(documentId!, { offset: pageParam, limit }),
+    initialPageParam: safeStart,
+    getNextPageParam: (last) => {
+      const next = last.offset + last.rows.length
+      return next < last.total_rows ? next : undefined
+    },
+    enabled: Boolean(documentId) && enabled,
+    staleTime: 30_000,
+  })
+}
+
 export function useDocumentRows(
   documentId: string | null | undefined,
   offset: number,
-  limit = 100,
+  limit = DEFAULT_ROW_PAGE,
   enabled = true
 ) {
   return useAppQuery(() => ({

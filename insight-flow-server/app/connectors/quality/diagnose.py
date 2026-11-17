@@ -202,6 +202,31 @@ def heuristic_diagnose(signals: list[QualitySignal]) -> list[QualityIssue]:
                 ),
                 "overridable": True,
             }
+        elif kind == "exact_duplicate_rows":
+            issue_kind = "exact_duplicate_rows"
+            idxs = list(evidence.get("row_indices") or [])
+            ranges = list(evidence.get("row_ranges") or [])
+            if ranges:
+                # Prefer compressed ranges when available.
+                fix = {
+                    "op": "drop_rows",
+                    "params": {"row_ranges": ranges},
+                }
+            else:
+                fix = {
+                    "op": "drop_rows",
+                    "params": {"row_indices": idxs},
+                }
+            risk = "safe"
+            confidence = max(confidence, 0.95)
+            evidence = {
+                **evidence,
+                "reason": (
+                    f"{int(evidence.get('count') or len(idxs))} exact duplicate "
+                    "row(s); keeping first occurrence"
+                ),
+                "overridable": True,
+            }
         elif kind in {"numeric_as_text", "mixed_numeric_format"}:
             fix = {"op": "coerce_numeric", "params": {"columns": cols}}
             risk = "safe"

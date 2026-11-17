@@ -70,6 +70,21 @@ def test_duplicate_blocks(duplicate_block_df: pd.DataFrame) -> None:
     assert float(signals[0]["evidence"]["overlap"]) >= 0.7
 
 
+def test_exact_duplicate_rows() -> None:
+    import pandas as pd
+
+    from app.connectors.quality.detectors import detect_exact_duplicate_rows
+
+    df = pd.DataFrame(
+        {"a": [1, 2, 1, 3, 2], "b": ["x", "y", "x", "z", "y"]}
+    )
+    signals = detect_exact_duplicate_rows(df)
+    assert signals
+    assert signals[0]["kind"] == "exact_duplicate_rows"
+    assert signals[0]["evidence"]["count"] == 2
+    assert signals[0]["evidence"]["row_indices"] == [2, 4]
+
+
 def test_summary_rows(summary_rows_df: pd.DataFrame) -> None:
     signals = detect_summary_rows(summary_rows_df)
     assert signals

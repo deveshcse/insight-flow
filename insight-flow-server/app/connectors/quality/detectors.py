@@ -53,6 +53,7 @@ def detect_all(df: pd.DataFrame) -> list[QualitySignal]:
     signals.extend(detect_type_signature_changes(work))
     signals.extend(detect_column_role_mismatch(work))
     signals.extend(detect_duplicate_blocks(work))
+    signals.extend(detect_exact_duplicate_rows(work))
     signals.extend(detect_numeric_as_text(work))
     signals.extend(detect_mixed_numeric_formats(work))
     signals.extend(detect_categorical_variants(work))
@@ -377,6 +378,47 @@ def detect_duplicate_blocks(df: pd.DataFrame) -> list[QualitySignal]:
                 }
             )
     return signals
+
+
+def detect_exact_duplicate_rows(df: pd.DataFrame) -> list[QualitySignal]:
+    """Mark later copies of fully identical rows (keep='first'). No LLM."""
+    if df is None or df.empty or len(df) < 2:
+        return []
+    # Work on positional index so row_range matches STEP 0 / Data tab.
+    work = df.reset_index(drop=True)
+    mask = work.duplicated(keep="first")
+    if not bool(mask.any()):
+        return []
+    idxs = [int(i) for i in np.flatnonzero(mask.to_numpy())]
+    if not idxs:
+        return []
+    # Compress sparse hits into half-open ranges for ignore mapping.
+    ranges: list[list[int]] = []
+    start = idxs[0]
+    prev = idxs[0]
+    for i in idxs[1:]:
+        if i == prev + 1:
+            prev = i
+            continue
+        ranges.append([start, prev + 1])
+        start = prev = i
+    ranges.append([start, prev + 1])
+    return [
+        {
+            "kind": "exact_duplicate_rows",
+            "columns": [str(c) for c in work.columns],
+            "row_range": [idxs[0], idxs[-1] + 1],
+            "evidence": {
+                "count": len(idxs),
+                "keep": "first",
+                "row_indices": idxs[:5000],
+                "row_ranges": ranges[:500],
+                "truncated": len(idxs) > 5000 or len(ranges) > 500,
+            },
+            "samples": _sample_rows(work, idxs[0], min(idxs[0] + 3, len(work))),
+            "score": min(1.0, len(idxs) / max(len(work), 1)),
+        }
+    ]
 
 
 def detect_numeric_as_text(df: pd.DataFrame) -> list[QualitySignal]:

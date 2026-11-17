@@ -4,4 +4,6 @@ export const documentKeys = {
   detail: (id: string) => [...documentKeys.all, "detail", id] as const,
   rows: (id: string, offset: number, limit: number) =>
     [...documentKeys.all, "rows", id, offset, limit] as const,
+  rowsInfinite: (id: string, limit: number, startOffset = 0) =>
+    [...documentKeys.all, "rows", id, "infinite", limit, startOffset] as const,
 }

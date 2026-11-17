@@ -139,6 +139,8 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] STEP 0 LLM full-file profile (`llm_file_profile`: markdown Documents → `ready`/`partial`/`blocked`; graph short-circuit; fail closed; no structural retry loops)
 - [x] STEP 0 runs at column-review (`prepare-columns`), cached on `documents.profile.file_profile`, reused on ask (no re-scan per question)
 - [x] Structure STEP 0: detectors + sample LLM rules (no full-file dump); Data tab TanStack Table for keep/ignore review
+- [x] Data tab infinite scroll (useInfiniteQuery + TanStack Virtual; no Prev/Next)
+- [x] STEP 0 marks exact duplicate rows + duplicate blocks as ignore (detector-only, no LLM)
 - [x] Legacy heuristic quality pipeline kept opt-in (`RUN_LEGACY_QUALITY_PIPELINE`) for tests / fallback
 - [x] Explorer sandbox self-repair (`EXPLORER_MAX_RETRIES`, default 1) + AST lint for DataFrame boolean context; critic revisions default off
 - [x] Quality / file-profile unit tests (`tests/quality/`, including markdown full-file helpers)

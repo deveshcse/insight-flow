@@ -41,6 +41,25 @@ def test_compress_keep_mask() -> None:
     assert ignored == [{"start": 2, "end": 4}]
 
 
+def test_structure_profile_marks_exact_duplicates_ignored() -> None:
+    raw = (
+        b"a,b\n"
+        b"1,x\n"
+        b"2,y\n"
+        b"1,x\n"  # exact dup of row 0
+        b"3,z\n"
+        b"2,y\n"  # exact dup of row 1
+    )
+    verdict = profile_file_structure(raw, filename="dups.csv", use_llm=False)
+    ignored = verdict.get("ignored_row_ranges") or []
+    covered = set()
+    for r in ignored:
+        covered.update(range(int(r["start"]), int(r["end"])))
+    assert 2 in covered
+    assert 4 in covered
+    assert any("exact_duplicate" in str(f) for f in (verdict.get("findings") or []))
+
+
 def test_sample_windows_handles_merged_dict_ranges() -> None:
     """Regression: merge_ranges returns dicts; unpacking as tuples TypeError'd."""
     df = pd.DataFrame({"a": range(120), "b": range(120)})

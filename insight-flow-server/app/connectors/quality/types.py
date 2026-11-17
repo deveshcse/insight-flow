@@ -12,6 +12,7 @@ SignalKind = Literal[
     "type_signature_change",
     "column_role_mismatch",
     "duplicate_block",
+    "exact_duplicate_rows",
     "numeric_as_text",
     "mixed_numeric_format",
     "categorical_variants",

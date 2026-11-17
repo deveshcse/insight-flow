@@ -1,17 +1,19 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   createColumnHelper,
   tableFeatures,
   useTable,
 } from "@tanstack/react-table"
+import { useVirtualizer } from "@tanstack/react-virtual"
 import { LoaderCircleIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Input } from "@/components/ui/input"
 import {
-  useDocumentRows,
+  useInfiniteDocumentRows,
   useSaveFileProfile,
 } from "@/features/documents/hooks/use-documents"
 import {
@@ -36,27 +38,40 @@ type RowView = DocumentRow & { effective: RowStatus }
 const features = tableFeatures({})
 const helper = createColumnHelper<typeof features, RowView>()
 const PAGE = 100
+const ROW_HEIGHT = 34
 
 export function DocumentDataReviewTable({
   document,
   profile,
   onProfileSaved,
 }: DocumentDataReviewTableProps) {
-  const [offset, setOffset] = useState(0)
   const [overrides, setOverrides] = useState<Record<number, RowStatus>>({})
-  const rowsQuery = useDocumentRows(document.id, offset, PAGE, true)
+  const [startOffset, setStartOffset] = useState(0)
+  const [pageInput, setPageInput] = useState("1")
+  const [pageFocused, setPageFocused] = useState(false)
+  const rowsQuery = useInfiniteDocumentRows(document.id, PAGE, true, startOffset)
   const saveProfile = useSaveFileProfile()
+  const scrollRef = useRef<HTMLDivElement>(null)
 
-  const page = rowsQuery.data
-  const data = useMemo<RowView[]>(() => {
-    return (page?.rows || []).map((row) => ({
-      ...row,
-      effective: overrides[row.row_index] ?? row.status,
-    }))
-  }, [page?.rows, overrides])
+  const pages = rowsQuery.data?.pages
+  const meta = pages?.[0]
+  const flatRows = useMemo(
+    () => pages?.flatMap((page) => page.rows) ?? [],
+    [pages]
+  )
+  const totalPages = Math.max(1, Math.ceil((meta?.total_rows ?? 0) / PAGE) || 1)
+
+  const data = useMemo<RowView[]>(
+    () =>
+      flatRows.map((row) => ({
+        ...row,
+        effective: overrides[row.row_index] ?? row.status,
+      })),
+    [flatRows, overrides]
+  )
 
   const columns = useMemo(() => {
-    const cols = page?.columns || []
+    const cols = meta?.columns || []
     return helper.columns([
       helper.display({
         id: "keep",
@@ -92,8 +107,7 @@ export function DocumentDataReviewTable({
           header: name,
           cell: ({ getValue }) => {
             const value = getValue()
-            const text =
-              value == null || value === "" ? "—" : String(value)
+            const text = value == null || value === "" ? "—" : String(value)
             return (
               <span className="block max-w-[10rem] truncate" title={text}>
                 {text}
@@ -103,7 +117,7 @@ export function DocumentDataReviewTable({
         })
       ),
     ])
-  }, [page?.columns])
+  }, [meta?.columns])
 
   const table = useTable({
     features,
@@ -111,10 +125,66 @@ export function DocumentDataReviewTable({
     data,
   })
 
+  const tableRows = table.getRowModel().rows
+  const virtualizer = useVirtualizer({
+    count: tableRows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 16,
+  })
+
+  const virtualItems = virtualizer.getVirtualItems()
+  const paddingTop = virtualItems[0]?.start ?? 0
+  const paddingBottom =
+    virtualizer.getTotalSize() -
+    (virtualItems[virtualItems.length - 1]?.end ?? 0)
+
+  useEffect(() => {
+    const last = virtualItems[virtualItems.length - 1]
+    if (!last) return
+    if (
+      last.index >= tableRows.length - 15 &&
+      rowsQuery.hasNextPage &&
+      !rowsQuery.isFetchingNextPage
+    ) {
+      void rowsQuery.fetchNextPage()
+    }
+  }, [
+    virtualItems,
+    tableRows.length,
+    rowsQuery.hasNextPage,
+    rowsQuery.isFetchingNextPage,
+    rowsQuery.fetchNextPage,
+  ])
+
+  // Keep the page input in sync with the first visible row (unless editing).
+  useEffect(() => {
+    if (pageFocused) return
+    const first = virtualItems[0]
+    if (!first) return
+    const row = tableRows[first.index]?.original
+    if (!row) return
+    const page = Math.floor(row.row_index / PAGE) + 1
+    setPageInput(String(page))
+  }, [virtualItems, tableRows, pageFocused])
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 })
+  }, [startOffset])
+
   const dirty = Object.keys(overrides).length > 0
-  const total = page?.total_rows ?? 0
-  const canPrev = offset > 0
-  const canNext = offset + PAGE < total
+  const total = meta?.total_rows ?? 0
+  const loaded = flatRows.length
+  const colCount = Math.max(2, (meta?.columns.length || 0) + 2)
+  const currentPage = Math.floor(startOffset / PAGE) + 1
+
+  function jumpToPage(raw: string) {
+    const parsed = Number.parseInt(raw, 10)
+    if (!Number.isFinite(parsed)) return
+    const page = Math.min(totalPages, Math.max(1, parsed))
+    setPageInput(String(page))
+    setStartOffset((page - 1) * PAGE)
+  }
 
   function handleSave() {
     const fp = profile?.file_profile
@@ -134,7 +204,7 @@ export function DocumentDataReviewTable({
             : "blocked",
           needs_user_confirm: false,
           data_handling:
-            page?.data_handling ||
+            meta?.data_handling ||
             profile?.file_profile?.data_handling ||
             undefined,
         },
@@ -157,11 +227,15 @@ export function DocumentDataReviewTable({
     )
   }
 
-  if (rowsQuery.isError || !page) {
+  if (rowsQuery.isError || !meta) {
     return (
       <div className="flex h-64 flex-col items-center justify-center gap-3 text-sm">
         <p className="text-destructive">Could not load rows.</p>
-        <Button type="button" variant="outline" onClick={() => rowsQuery.refetch()}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void rowsQuery.refetch()}
+        >
           Try again
         </Button>
       </div>
@@ -172,32 +246,65 @@ export function DocumentDataReviewTable({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
         <span>
-          {page.kept.toLocaleString()} keep · {page.ignored.toLocaleString()}{" "}
+          {meta.kept.toLocaleString()} keep · {meta.ignored.toLocaleString()}{" "}
           ignore · {total.toLocaleString()} rows
-          {page.analysis_status ? ` · ${page.analysis_status}` : ""}
+          {meta.analysis_status ? ` · ${meta.analysis_status}` : ""}
         </span>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!canPrev || rowsQuery.isFetching}
-            onClick={() => setOffset((o) => Math.max(0, o - PAGE))}
+        <div className="flex flex-wrap items-center gap-2">
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={(event) => {
+              event.preventDefault()
+              jumpToPage(pageInput)
+            }}
           >
-            Prev
-          </Button>
+            <label htmlFor="data-review-page" className="whitespace-nowrap">
+              Page
+            </label>
+            <Input
+              id="data-review-page"
+              type="number"
+              min={1}
+              max={totalPages}
+              inputMode="numeric"
+              value={pageInput}
+              onChange={(event) => setPageInput(event.target.value)}
+              onFocus={() => setPageFocused(true)}
+              onBlur={() => {
+                setPageFocused(false)
+                jumpToPage(pageInput)
+              }}
+              className="h-8 w-16 px-2 text-center tabular-nums"
+              aria-label="Go to page"
+            />
+            <span className="tabular-nums whitespace-nowrap">
+              / {totalPages.toLocaleString()}
+            </span>
+            <Button
+              type="submit"
+              variant="outline"
+              size="sm"
+              disabled={rowsQuery.isFetching}
+            >
+              Go
+            </Button>
+          </form>
           <span className="tabular-nums">
-            {offset + 1}–{Math.min(offset + PAGE, total)} / {total}
+            from row {(startOffset + 1).toLocaleString()}
+            {rowsQuery.isFetchingNextPage ? " · loading…" : ""}
+            {currentPage > 1 ? (
+              <>
+                {" · "}
+                <button
+                  type="button"
+                  className="underline-offset-2 hover:underline"
+                  onClick={() => jumpToPage("1")}
+                >
+                  Start
+                </button>
+              </>
+            ) : null}
           </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!canNext || rowsQuery.isFetching}
-            onClick={() => setOffset((o) => o + PAGE)}
-          >
-            Next
-          </Button>
           <Button
             type="button"
             size="sm"
@@ -212,13 +319,13 @@ export function DocumentDataReviewTable({
         </div>
       </div>
 
-      {page.data_handling ? (
+      {meta.data_handling ? (
         <p className="shrink-0 border-b px-4 py-2 text-xs text-muted-foreground wrap-break-words">
-          {page.data_handling}
+          {meta.data_handling}
         </p>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
         <table className="w-max min-w-full border-collapse text-left text-xs">
           <thead className="sticky top-0 z-10 bg-background">
             {table.getHeaderGroups().map((group) => (
@@ -237,11 +344,23 @@ export function DocumentDataReviewTable({
             ))}
           </thead>
           <tbody>
-            {table.getRowModel().rows.map((row) => {
+            {paddingTop > 0 ? (
+              <tr aria-hidden>
+                <td
+                  colSpan={colCount}
+                  style={{ height: paddingTop, padding: 0, border: 0 }}
+                />
+              </tr>
+            ) : null}
+            {virtualItems.map((virtualRow) => {
+              const row = tableRows[virtualRow.index]
+              if (!row) return null
               const ignored = row.original.effective === "ignore"
               return (
                 <tr
                   key={row.id}
+                  data-index={virtualRow.index}
+                  ref={virtualizer.measureElement}
                   className={cn(
                     "border-b",
                     ignored
@@ -257,8 +376,27 @@ export function DocumentDataReviewTable({
                 </tr>
               )
             })}
+            {paddingBottom > 0 ? (
+              <tr aria-hidden>
+                <td
+                  colSpan={colCount}
+                  style={{ height: paddingBottom, padding: 0, border: 0 }}
+                />
+              </tr>
+            ) : null}
           </tbody>
         </table>
+        {rowsQuery.isFetchingNextPage ? (
+          <div className="flex items-center justify-center gap-2 py-3 text-xs text-muted-foreground">
+            <LoaderCircleIcon className="size-4 animate-spin" />
+            Loading more rows…
+          </div>
+        ) : null}
+        {!rowsQuery.hasNextPage && loaded > 0 ? (
+          <p className="py-3 text-center text-xs text-muted-foreground">
+            End of file
+          </p>
+        ) : null}
       </div>
     </div>
   )

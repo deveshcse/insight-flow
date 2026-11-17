@@ -23,8 +23,10 @@ from app.connectors.quality.diagnose import heuristic_diagnose
 from app.connectors.quality.detectors import (
     detect_categorical_variants,
     detect_column_role_mismatch,
+    detect_duplicate_blocks,
     detect_empty_column_runs,
     detect_empty_row_runs,
+    detect_exact_duplicate_rows,
     detect_null_pattern_changes,
     detect_numeric_as_text,
     detect_repeated_header_rows,
@@ -36,14 +38,16 @@ from app.core.config import get_settings
 
 AnalysisStatus = Literal["ready", "partial", "blocked"]
 
-# Skip O(n²) summary_rows / heavy duplicate_blocks on the live STEP 0 path.
-_FAST_DETECTORS = (
+# Live STEP 0 detectors (no LLM). Includes duplicates even when slower.
+_STRUCTURE_DETECTORS = (
     detect_repeated_header_rows,
     detect_empty_row_runs,
     detect_empty_column_runs,
     detect_null_pattern_changes,
     detect_type_signature_changes,
     detect_column_role_mismatch,
+    detect_duplicate_blocks,
+    detect_exact_duplicate_rows,
     detect_numeric_as_text,
     detect_categorical_variants,
     detect_sentinel_values,
@@ -77,7 +81,7 @@ def detect_structure_signals(df: pd.DataFrame) -> list[QualitySignal]:
         return signals
     work = df.copy()
     work.columns = [str(c).strip() for c in work.columns]
-    for fn in _FAST_DETECTORS:
+    for fn in _STRUCTURE_DETECTORS:
         try:
             signals.extend(fn(work))
         except Exception:  # noqa: BLE001
@@ -100,6 +104,7 @@ def _ranges_from_issues(issues: list[QualityIssue]) -> list[dict[str, int]]:
         "empty_row_run",
         "possible_duplicate",
         "duplicate_block",
+        "exact_duplicate_rows",
         "column_shift",
         "type_signature_change",
     }
@@ -117,6 +122,7 @@ def _ranges_from_issues(issues: list[QualityIssue]) -> list[dict[str, int]]:
             "empty_column_run",
             "type_signature_change",
             "duplicate_block",
+            "exact_duplicate_rows",
             "null_pattern_change",
         }
         is_structural = (
@@ -129,6 +135,14 @@ def _ranges_from_issues(issues: list[QualityIssue]) -> list[dict[str, int]]:
         if not is_structural:
             continue
 
+        if "row_ranges" in params and isinstance(params["row_ranges"], list):
+            for item in params["row_ranges"]:
+                if not isinstance(item, (list, tuple)) or len(item) < 2:
+                    continue
+                s, e = int(item[0]), int(item[1])
+                if e > s:
+                    ignored.append({"start": s, "end": e})
+            continue
         if "row_range" in params and isinstance(params["row_range"], (list, tuple)):
             rr = list(params["row_range"])
             if len(rr) >= 2 and int(rr[1]) > int(rr[0]):
@@ -345,6 +359,7 @@ def profile_file_structure(
             "stray_block",
             "column_shift",
             "possible_duplicate",
+            "exact_duplicate_rows",
             "summary_row",
         }
         or str(issue.get("signal_kind") or "")
@@ -353,6 +368,8 @@ def profile_file_structure(
             "empty_row_run",
             "type_signature_change",
             "null_pattern_change",
+            "duplicate_block",
+            "exact_duplicate_rows",
         }
     ]
     rules: list[dict[str, Any]] = [
@@ -366,7 +383,7 @@ def profile_file_structure(
     ]
     needs_confirm = any(str(i.get("risk") or "") == "ambiguous" for i in issues)
     assumptions = [
-        "STEP 0 used fast detectors (not full-file LLM dump).",
+        "STEP 0 used detectors (including duplicates; not a full-file LLM dump).",
     ]
 
     llm_meta: dict[str, Any] | None = None

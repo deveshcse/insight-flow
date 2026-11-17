@@ -395,10 +395,10 @@ Column-review **LLM full-file gate** (STEP 0) is cached on the document; ask-tim
 
 `POST /documents/{id}/prepare-columns` (column review sheet) now runs **both**:
 
-1. **STEP 0** `structure_profile.profile_file_structure` — fast detectors on the full frame + optional LLM on ≤48 sample rows (full cell/column content; over `FILE_PROFILE_MAX_PROMPT_CHARS` drops rows only, then skips LLM) → **rules** → `usable`/`ignored` ranges, cached as `documents.profile.file_profile` (never dumps the whole CSV to an LLM)
+1. **STEP 0** `structure_profile.profile_file_structure` — detectors on the full frame (including exact duplicate rows + duplicate blocks; no LLM required) + optional LLM on ≤48 sample rows (full cell/column content; over `FILE_PROFILE_MAX_PROMPT_CHARS` drops rows only, then skips LLM) → **rules** → `usable`/`ignored` ranges, cached as `documents.profile.file_profile` (never dumps the whole CSV to an LLM)
 2. **Column drafts** `column_profiler.profile_csv_for_columns` (sample rows + LLM descriptions)
 
-Auto-save via `PUT /columns` persists `file_profile`. **Data tab** (`GET /documents/{id}/rows`, TanStack Table) highlights ignore rows; `PUT /documents/{id}/file-profile` saves user toggles. Ask-time analysis **reuses** the cache.
+Auto-save via `PUT /columns` persists `file_profile`. **Data tab** (`GET /documents/{id}/rows`, TanStack Table + Virtual, infinite scroll via `useInfiniteQuery`) highlights ignore rows; `PUT /documents/{id}/file-profile` saves user toggles. Ask-time analysis **reuses** the cache.
 
 Lightweight summary stored on `documents.profile`:
 
@@ -420,7 +420,7 @@ Order of work:
 
 1. Resolve verdict: cached `file_profile` if present, else `structure_profile`:
    - Parse CSV as text → DataFrame
-   - Fast detectors (`repeated_header`, empty/null/type-signature windows, …) → ignore ranges
+   - Detectors (`repeated_header`, empty/null/type-signature windows, **exact duplicate rows**, **duplicate blocks**, …) → ignore ranges (no LLM required)
    - Optional LLM on ≤48 sample rows (full content; row-count budget only; skipped if still over prompt budget or API fails) → extra `ignore_row_range` rules
    - Merge rules → `analysis_status` (`ready` | `partial` | `blocked`)
 2. Deterministically slice to usable ranges (empty frame when `blocked`)
@@ -677,7 +677,7 @@ sequenceDiagram
 
 **Timeline order in `AgentTrace` (analysis path):** `data_prep` (apply cached STEP 0 `file_profile`, or live scan if missing) → discovery → (stop if blocked) → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer.
 
-**Column review sheet:** prepare-columns runs structure STEP 0 + column descriptions; **Data** tab (TanStack Table) shows keep/ignore highlighting with save via `/file-profile`.
+**Column review sheet:** prepare-columns runs structure STEP 0 + column descriptions; **Data** tab (TanStack Table + Virtual) infinite-scrolls rows (`useInfiniteDocumentRows`) with a page jump input, keep/ignore highlighting, and save via `/file-profile`.
 
 **Package layout (`app/services/agui_service/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `suggest_path.py`, `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.services.agui_service import stream_agui_run`.
 
