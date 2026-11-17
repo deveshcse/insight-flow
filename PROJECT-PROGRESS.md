@@ -143,6 +143,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] STEP 0 marks exact duplicate rows + duplicate blocks as ignore (detector-only, no LLM)
 - [x] STEP 0 marks type-violating rows as ignore (date/numeric definition vs wrong/empty/N/A/- cells; no LLM)
 - [x] Blank/sparse rows ignored; mostly-empty columns (≥70% blank/N/A/-) auto-ignored at column review
+- [x] Data tab All / Keep / Ignored row filter (`GET /rows?status=`)
 - [x] Legacy heuristic quality pipeline kept opt-in (`RUN_LEGACY_QUALITY_PIPELINE`) for tests / fallback
 - [x] Explorer sandbox self-repair (`EXPLORER_MAX_RETRIES`, default 1) + AST lint for DataFrame boolean context; critic revisions default off
 - [x] Quality / file-profile unit tests (`tests/quality/`, including markdown full-file helpers)

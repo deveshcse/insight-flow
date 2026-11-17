@@ -221,11 +221,15 @@ export function DocumentDataReviewTable({
     if (pageFocused) return
     const first = virtualItems[0]
     if (!first) return
-    const row = tableRows[first.index]?.original
-    if (!row) return
-    const page = Math.floor(row.row_index / PAGE) + 1
-    setPageInput(String(page))
-  }, [virtualItems, tableRows, pageFocused])
+    if (statusFilter === "all") {
+      const row = tableRows[first.index]?.original
+      if (!row) return
+      setPageInput(String(Math.floor(row.row_index / PAGE) + 1))
+      return
+    }
+    // Filtered pages are over the matched list, not absolute file row indexes.
+    setPageInput(String(Math.floor((loadedOffset + first.index) / PAGE) + 1))
+  }, [virtualItems, tableRows, pageFocused, statusFilter, loadedOffset])
 
   useEffect(() => {
     pendingScrollAdjust.current = null
@@ -237,8 +241,7 @@ export function DocumentDataReviewTable({
   const fileTotal =
     meta?.file_row_count ??
     profile?.row_count ??
-    (meta ? meta.kept + meta.ignored : 0) ||
-    total
+    (meta ? meta.kept + meta.ignored : total)
   const loaded = flatRows.length
   const colCount = Math.max(2, (meta?.columns.length || 0) + 2)
   const loadingDirection = rowsQuery.isFetchingPreviousPage
