@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
 **Last updated:** 2026-11-17  
-**Current focus:** Multi-CSV chat attachments + multi-frame explorer; Phase 6 charts ongoing
+**Current focus:** General STEP 0 data-quality analyst shipped; harden on real messy CSVs + Phase 6 charts
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -136,6 +136,9 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] LangGraph shared state (`CsvQAState`)
 - [x] Discovery + Planner + **CSV Explorer (pandas)** + Synthesizer (SQL analyst removed from CSV path)
 - [x] Data Analyst instructions: STEP 0 prep/profile + critical rules in agent prompts
+- [x] General data-quality analyst in STEP 0 (`connectors/quality/`: detect → diagnose → whitelist act; `data_quality_report` in prep/profile_text; DQ-aware planner/explorer/critic/synthesizer)
+- [x] Explorer sandbox self-repair (`EXPLORER_MAX_RETRIES`) + AST lint for DataFrame boolean context
+- [x] Quality unit/property/regression tests (`tests/quality/`, synthetic CSVs)
 - [x] Restricted pandas execution for uploads (`pandas_explorer`; `pd`/`np`/`re`, no plotting)
 - [x] Conversations table (`user_id`, `thread_id`) + `/analysis` APIs
 - [x] Authenticated ownership checks on ask/conversation/AG-UI routes
@@ -192,8 +195,8 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 
 ## Suggested next 3 tasks (in order)
 
-1. **Verify** AG-UI stream on a sample CSV (attach → ask → see steps + answer → sidebar route)  
-2. **Phase 6 start** — Verification + chart spec on the same CSV path  
+1. **Verify** DQ on a real messy CSV via AG-UI (discovery shows DQ summary; answer cites cleaning)  
+2. **Phase 6 polish** — chart specs / reports on the cleaned multi-file path  
 3. **Phase 2 leftover** — Confirm document isolation (User B cannot access User A’s files)  
    *(Phase 4 DB connectors stay deferred until CSV answer path is solid)*
 

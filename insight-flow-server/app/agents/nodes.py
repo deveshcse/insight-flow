@@ -26,7 +26,9 @@ from app.agents.suggestions import suggest_follow_up
 from app.connectors.pandas_explorer import (
     PandasExplorerError,
     execute_pandas_code,
+    lint_boolean_dataframe_context,
 )
+from app.connectors.quality.pipeline import format_quality_summary
 from app.core.config import get_settings
 from app.llm.provider import get_chat_model
 
@@ -177,9 +179,14 @@ def discovery_node(state: CsvQAState) -> dict[str, Any]:
             profile.get("column_count", len(slim)),
         ]
         warn_n = len(profile.get("warnings") or [])
+        dq = profile.get("data_quality_report") or {}
+        dq_summary = format_quality_summary(dq)
+        applied_n = len(dq.get("applied_fixes") or [])
+        deferred_n = len(dq.get("deferred") or [])
         details.append(
             f"{frame.get('filename')} ({frame.get('alias')}): "
-            f"{shape[0]}×{shape[1]} · {warn_n} warning(s)"
+            f"{shape[0]}×{shape[1]} · {warn_n} warning(s) · "
+            f"DQ {applied_n} fix(es)/{deferred_n} deferred — {dq_summary}"
         )
         enriched_frames.append(
             {
@@ -296,6 +303,21 @@ def approval_gate_node(state: CsvQAState) -> dict[str, Any]:
     threshold = int(settings.hitl_row_threshold)
     hitl_on = bool(settings.hitl_enabled)
     needs_approval = hitl_on and estimated_rows >= threshold
+    dq_warnings: list[str] = []
+    for frame in _frame_metas(state):
+        profile = frame.get("prep_profile") or frame.get("profile") or {}
+        dq = profile.get("data_quality_report") or {}
+        for w in dq.get("warnings") or []:
+            dq_warnings.append(str(w))
+        for issue in dq.get("deferred") or []:
+            dq_warnings.append(
+                f"Deferred quality issue: {issue.get('kind')} "
+                f"(risk={issue.get('risk')}, confidence={issue.get('confidence')})"
+            )
+    dq_note = ""
+    if dq_warnings:
+        dq_note = " Data-quality notes: " + "; ".join(dq_warnings[:3])
+
     request = {
         "action": "approve_analysis",
         "reason": "approval_required",
@@ -304,11 +326,13 @@ def approval_gate_node(state: CsvQAState) -> dict[str, Any]:
             f"Analysis is ready to run on about {estimated_rows:,} profiled "
             f"row(s) across {scope.get('file_count', 0)} file(s). "
             "Approve to continue, or cancel."
+            f"{dq_note}"
         ),
         "estimated_rows": estimated_rows,
         "threshold": threshold,
         "files": scope.get("files") or [],
         "plan_steps": scope.get("plan_steps") or [],
+        "data_quality_warnings": dq_warnings[:10],
     }
 
     if not needs_approval or state.get("auto_approve_hitl"):
@@ -406,7 +430,7 @@ def csv_explorer_node(
         }
         for alias, frame in dfs.items()
     }
-    payload = {
+    payload: dict[str, Any] = {
         "question": state.get("question"),
         "plan": state.get("plan_steps") or [],
         "frames": frames_catalog(frames),
@@ -416,56 +440,96 @@ def csv_explorer_node(
     if hint:
         payload["critic_feedback"] = hint
         payload["revision_pass"] = int(state.get("critic_pass") or 0)
-    try:
-        analysis: PandasAnalysis = structured.invoke(
-            [
-                SystemMessage(content=EXPLORER_SYSTEM),
-                HumanMessage(
-                    content=json.dumps(
-                        payload,
-                        default=str,
+
+    max_retries = max(0, int(get_settings().explorer_max_retries))
+    steps = list(state.get("steps") or [])
+    last_code = ""
+    last_filters: list[str] = []
+    last_error = ""
+
+    for attempt in range(max_retries + 1):
+        try:
+            analysis: PandasAnalysis = structured.invoke(
+                [
+                    SystemMessage(content=EXPLORER_SYSTEM),
+                    HumanMessage(content=json.dumps(payload, default=str)),
+                ]
+            )
+            last_code = analysis.code
+            last_filters = list(analysis.filters_used or [])
+            bool_hint = lint_boolean_dataframe_context(analysis.code)
+            if bool_hint:
+                raise PandasExplorerError(bool_hint)
+            result = execute_pandas_code(
+                dfs, analysis.code, primary_alias=primary_alias
+            )
+            detail = analysis.rationale or "Pandas analysis complete"
+            if analysis.filters_used:
+                detail = (
+                    f"{detail} · filters: {', '.join(analysis.filters_used[:5])}"
+                )
+            if attempt:
+                detail = f"{detail} · recovered after {attempt} retry(ies)"
+            used = resolve_used_documents(
+                frames=frames,
+                explorer_code=result["code"],
+                filters_used=analysis.filters_used,
+            )
+            return {
+                "explorer_code": result["code"],
+                "filters_used": last_filters,
+                "query_result": result,
+                "used_documents": used,
+                "error": "",
+                "steps": _append_step(
+                    steps,
+                    agent="csv_explorer",
+                    status="completed",
+                    detail=detail,
+                ),
+            }
+        except (PandasExplorerError, Exception) as exc:  # noqa: BLE001
+            last_error = str(exc)
+            steps = _append_step(
+                steps,
+                agent="csv_explorer",
+                status="retry" if attempt < max_retries else "failed",
+                detail=(
+                    f"Attempt {attempt + 1}/{max_retries + 1} failed: {last_error}"
+                )[:240],
+            )
+            if attempt >= max_retries:
+                break
+            payload = {
+                **payload,
+                "previous_code": last_code,
+                "sandbox_error": last_error,
+                "repair_pass": attempt + 1,
+                "repair_hint": (
+                    last_error
+                    if last_error.startswith("AST lint:")
+                    else (
+                        "Fix the traceback. Do not use DataFrame/Series in "
+                        "boolean context; assign a clear `result`."
                     )
                 ),
-            ]
-        )
-        result = execute_pandas_code(
-            dfs, analysis.code, primary_alias=primary_alias
-        )
-        detail = analysis.rationale or "Pandas analysis complete"
-        if analysis.filters_used:
-            detail = f"{detail} · filters: {', '.join(analysis.filters_used[:5])}"
-        used = resolve_used_documents(
-            frames=frames,
-            explorer_code=result["code"],
-            filters_used=analysis.filters_used,
-        )
-        return {
-            "explorer_code": result["code"],
-            "filters_used": list(analysis.filters_used or []),
-            "query_result": result,
-            "used_documents": used,
-            "error": "",
-            "steps": _append_step(
-                state.get("steps"),
-                agent="csv_explorer",
-                status="completed",
-                detail=detail,
-            ),
-        }
-    except (PandasExplorerError, Exception) as exc:  # noqa: BLE001
-        return {
-            "explorer_code": state.get("explorer_code") or "",
-            "filters_used": state.get("filters_used") or [],
-            "query_result": {},
-            "used_documents": state.get("used_documents") or [],
-            "error": str(exc),
-            "steps": _append_step(
-                state.get("steps"),
-                agent="csv_explorer",
-                status="failed",
-                detail=str(exc),
-            ),
-        }
+            }
+
+    return {
+        "explorer_code": last_code or state.get("explorer_code") or "",
+        "filters_used": last_filters or state.get("filters_used") or [],
+        "query_result": {},
+        "used_documents": state.get("used_documents") or [],
+        "error": last_error,
+        "steps": steps
+        if steps != list(state.get("steps") or [])
+        else _append_step(
+            state.get("steps"),
+            agent="csv_explorer",
+            status="failed",
+            detail=last_error,
+        ),
+    }
 
 
 def _normalize_charts(charts: list[ChartSpec]) -> list[dict[str, Any]]:
@@ -585,6 +649,10 @@ def critic_node(state: CsvQAState) -> dict[str, Any]:
                             "result": state.get("query_result") or {},
                             "error": state.get("error") or None,
                             "frames": frames_catalog(_frame_metas(state)),
+                            "data_quality_report": (
+                                _active_profile(state).get("data_quality_report")
+                                or {}
+                            ),
                             "critic_pass": pass_n,
                         },
                         default=str,
@@ -680,6 +748,9 @@ def _synthesizer_messages(state: CsvQAState) -> list[BaseMessage]:
                         "issues": state.get("critic_issues") or [],
                         "notes": state.get("critic_notes") or "",
                     },
+                    "data_quality_report": (
+                        _active_profile(state).get("data_quality_report") or {}
+                    ),
                 },
                 default=str,
             )

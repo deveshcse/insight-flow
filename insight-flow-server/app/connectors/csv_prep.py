@@ -8,6 +8,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from app.connectors.quality.pipeline import format_quality_summary, run_quality_pipeline
+from app.core.config import get_settings
+
 TOTAL_HINT = re.compile(
     r"total|all |overall|sum|grand|subtotal|average|mean", re.I
 )
@@ -18,17 +21,23 @@ def prepare_dataframe(
     df: pd.DataFrame,
     *,
     column_config: list[dict[str, Any]] | None = None,
+    run_quality: bool = True,
+    quality_use_llm: bool | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Clean common CSV problems and build an analyst profile.
 
     When ``column_config`` is provided (saved document columns), ignored columns
     are dropped and display names are applied before cleaning.
     Without config, legacy behavior drops Unnamed / all-null columns.
+
+    STEP 0 also runs the general data-quality pipeline (detect → diagnose → act)
+    unless ``run_quality`` is False. Results land in ``data_quality_report``.
     """
     work = df.copy()
     notes: list[str] = []
     warnings: list[str] = []
     descriptions: dict[str, str] = {}
+    quality_report: dict[str, Any] | None = None
 
     work.columns = [str(c).strip() for c in work.columns]
 
@@ -48,8 +57,21 @@ def prepare_dataframe(
     for c in list(work.select_dtypes(exclude="number").columns):
         work[c] = work[c].astype("string").str.strip()
 
+    if run_quality:
+        settings = get_settings()
+        use_llm = (
+            settings.quality_use_llm
+            if quality_use_llm is None
+            else bool(quality_use_llm)
+        )
+        work, quality_report = run_quality_pipeline(work, use_llm=use_llm)
+        q_summary = format_quality_summary(quality_report)
+        notes.append(f"Data quality: {q_summary}")
+        for w in quality_report.get("warnings") or []:
+            warnings.append(str(w))
+
     for c in list(work.select_dtypes(exclude="number").columns):
-        cleaned = work[c].str.replace(r"[,$%\s]", "", regex=True)
+        cleaned = work[c].astype("string").str.replace(r"[,$%\s]", "", regex=True)
         num = pd.to_numeric(cleaned, errors="coerce")
         denom = max(int(work[c].notna().sum()), 1)
         ok = float(num.notna().sum()) / denom
@@ -63,11 +85,20 @@ def prepare_dataframe(
             work[c] = num
 
     for c in list(work.select_dtypes(exclude="number").columns):
-        if DATE_HINT.search(str(c)):
-            parsed = pd.to_datetime(work[c], errors="coerce")
-            if float(parsed.notna().mean()) > 0.8:
-                work[c] = parsed
-                notes.append(f"Column '{c}' converted to dates.")
+        # Date coercion is evidence-driven. DATE_HINT only boosts; never required.
+        sample = work[c].dropna().astype("string").head(40)
+        if sample.empty:
+            continue
+        tentative = pd.to_datetime(sample, errors="coerce", format="mixed")
+        sample_rate = float(tentative.notna().mean())
+        name_boost = 0.15 if DATE_HINT.search(str(c)) else 0.0
+        if sample_rate + name_boost <= 0.8 or sample_rate < 0.7:
+            continue
+        parsed = pd.to_datetime(work[c], errors="coerce", format="mixed")
+        parse_rate = float(parsed.notna().mean()) if len(work) else 0.0
+        if parse_rate >= 0.7:
+            work[c] = parsed
+            notes.append(f"Column '{c}' converted to dates.")
 
     columns_profile: list[dict[str, Any]] = []
     for c in work.columns:
@@ -123,8 +154,22 @@ def prepare_dataframe(
             .where(pd.notnull(work.head(5)), None)
             .to_dict(orient="records")
         ],
+        "data_quality_report": quality_report
+        or {
+            "signals": [],
+            "issues": [],
+            "applied_fixes": [],
+            "deferred": [],
+            "warnings": [],
+            "residual_signals": [],
+            "rows_before": int(work.shape[0]),
+            "rows_after": int(work.shape[0]),
+            "summary": "Quality pipeline skipped.",
+            "implicit_filters": [],
+            "flagged_row_indices": [],
+        },
         "profile_text": _format_profile_text(
-            work, notes, warnings, columns_profile
+            work, notes, warnings, columns_profile, quality_report
         ),
     }
     return work, profile
@@ -199,6 +244,7 @@ def _format_profile_text(
     notes: list[str],
     warnings: list[str],
     columns: list[dict[str, Any]],
+    quality_report: dict[str, Any] | None = None,
 ) -> str:
     lines = [
         f"SHAPE: {df.shape}",
@@ -209,6 +255,17 @@ def _format_profile_text(
         lines.extend(f"  {n}" for n in notes)
     else:
         lines.append("  (none)")
+    lines.append("")
+    lines.append("DATA QUALITY:")
+    lines.append(f"  {format_quality_summary(quality_report)}")
+    if quality_report:
+        for fix in (quality_report.get("applied_fixes") or [])[:8]:
+            lines.append(
+                f"  fix: {fix.get('op')} reason={fix.get('reason')} "
+                f"rows {fix.get('rows_before')}→{fix.get('rows_after')}"
+            )
+        for filt in (quality_report.get("implicit_filters") or [])[:8]:
+            lines.append(f"  implicit_filter: {filt}")
     lines.append("")
     for c in columns:
         line = (

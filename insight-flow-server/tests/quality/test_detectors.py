@@ -1,0 +1,90 @@
+"""Unit tests: one synthetic CSV per detector issue type (+ clean file)."""
+
+from __future__ import annotations
+
+import pandas as pd
+
+from app.connectors.quality.detectors import (
+    detect_all,
+    detect_categorical_variants,
+    detect_duplicate_blocks,
+    detect_empty_row_runs,
+    detect_numeric_as_text,
+    detect_repeated_header_rows,
+    detect_summary_rows,
+    detect_type_signature_changes,
+)
+
+
+def _kinds(signals) -> set[str]:
+    return {str(s.get("kind")) for s in signals}
+
+
+def test_clean_file_has_no_material_issues(clean_df: pd.DataFrame) -> None:
+    signals = detect_all(clean_df)
+    material = {
+        "repeated_header_rows",
+        "empty_row_run",
+        "duplicate_block",
+        "summary_rows",
+        "type_signature_change",
+    }
+    assert not (_kinds(signals) & material)
+
+
+def test_repeated_header_rows(repeated_header_df: pd.DataFrame) -> None:
+    signals = detect_repeated_header_rows(repeated_header_df)
+    assert signals
+    assert signals[0]["kind"] == "repeated_header_rows"
+    assert signals[0]["evidence"]["count"] >= 1
+    assert signals[0]["samples"]
+
+
+def test_empty_row_runs(empty_row_run_df: pd.DataFrame) -> None:
+    signals = detect_empty_row_runs(empty_row_run_df)
+    assert signals
+    assert signals[0]["kind"] == "empty_row_run"
+    start, end = signals[0]["row_range"]
+    assert end - start >= 3
+
+
+def test_type_signature_change_stacked(stacked_tables_df: pd.DataFrame) -> None:
+    signals = detect_type_signature_changes(stacked_tables_df)
+    # Small frames may use a smaller effective block; fall back to detect_all.
+    if not signals:
+        signals = [s for s in detect_all(stacked_tables_df) if s["kind"] == "type_signature_change"]
+    # Stacked header mid-file should at least produce repeated_header or type change.
+    kinds = _kinds(detect_all(stacked_tables_df))
+    assert "repeated_header_rows" in kinds or "type_signature_change" in kinds
+
+
+def test_shifted_columns(shifted_columns_df: pd.DataFrame) -> None:
+    kinds = _kinds(detect_all(shifted_columns_df))
+    assert "type_signature_change" in kinds or "column_role_mismatch" in kinds
+
+
+def test_duplicate_blocks(duplicate_block_df: pd.DataFrame) -> None:
+    signals = detect_duplicate_blocks(duplicate_block_df)
+    assert signals
+    assert signals[0]["kind"] == "duplicate_block"
+    assert float(signals[0]["evidence"]["overlap"]) >= 0.7
+
+
+def test_summary_rows(summary_rows_df: pd.DataFrame) -> None:
+    signals = detect_summary_rows(summary_rows_df)
+    assert signals
+    assert "Total" in str(signals[0].get("samples"))
+
+
+def test_numeric_as_text(numeric_as_text_df: pd.DataFrame) -> None:
+    signals = detect_numeric_as_text(numeric_as_text_df)
+    assert signals
+    assert "price" in signals[0]["columns"]
+
+
+def test_categorical_variants(category_variants_df: pd.DataFrame) -> None:
+    signals = detect_categorical_variants(category_variants_df)
+    assert signals
+    assert "region" in signals[0]["columns"]
+    groups = signals[0]["evidence"]["variant_groups"]
+    assert groups

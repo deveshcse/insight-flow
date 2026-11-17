@@ -173,7 +173,8 @@ insight-flow/
 | `models/` | SQLAlchemy ORM |
 | `schemas/` | Pydantic request/response DTOs |
 | `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions |
-| `connectors/` | CSV prep, pandas sandbox, (unused live) DuckDB SQL connector |
+| `connectors/` | CSV prep, **quality/** (detect→diagnose→act), pandas sandbox, (unused live) DuckDB SQL connector |
+| `tests/quality/` | Synthetic CSV unit/property/regression tests for data quality |
 | `llm/` | Chat model factory (Google / Groq / OpenRouter stub) |
 | `core/` | Settings, JWT/password, cookies, deps, Supabase client |
 | `db/` | Async engine + session |
@@ -385,7 +386,7 @@ Ownership is enforced on every document and analysis route: User B cannot read U
 
 ## 9. CSV profiling & prep
 
-Two related but different steps:
+Two related but different steps, plus a **general data-quality analyst** inside STEP 0.
 
 ### A) Upload-time profile (`csv_profiler`)
 
@@ -395,7 +396,7 @@ Lightweight summary stored on `documents.profile`:
 - dtypes, nulls, uniques  
 - sample values / sample rows  
 
-Used for UI summary and starter suggestions.
+Used for UI summary and starter suggestions. (Live upload may still set `profile=None` until prepare-columns / re-profile.)
 
 ### B) Column configure (prepare + save)
 
@@ -403,24 +404,46 @@ Used for UI summary and starter suggestions.
 
 ### C) Analysis-time STEP 0 prep (`csv_prep.prepare_dataframe`)
 
-Runs when a question is asked (per selected file):
+Runs when a question is asked (per selected file). **No DataFrames in `CsvQAState`** — only JSON-friendly `prep_profile` (including `data_quality_report`) and closed-over frames for the explorer.
 
-- Clean column names  
-- Coerce numbers/dates  
-- Infer column roles  
-- Detect long-format pitfalls  
-- Build `prep_profile` / `profile_text` for agents  
-- Emit warnings (e.g. total/summary rows)
+Order of work:
+
+1. Column config / drop unnamed & empty columns  
+2. Strip string cells  
+3. **General quality pipeline** (`connectors/quality/`) — detect → diagnose → act  
+4. Residual numeric/date coerce + role inference + long-format notes  
+5. Build `prep_profile` / `profile_text` (includes DATA QUALITY section) + `data_quality_report`
 
 ```mermaid
 flowchart TB
   Bytes[CSV bytes from Storage] --> Load[load_dataframe]
   Load --> Prep[prepare_dataframe STEP 0]
-  Prep --> DF[Clean pandas DataFrame]
-  Prep --> PrepProfile[prep_profile for agents]
+  Prep --> DQ["quality: detect → diagnose → act"]
+  DQ --> DF[Clean pandas DataFrame]
+  DQ --> PrepProfile["prep_profile + data_quality_report"]
 ```
 
-**Pandas sandbox (`pandas_explorer`):** LLM-written code runs with restricted builtins (`pd`, `np`, `re`, `chart_spec`) against one `df` or a **map of named frames** (`df_orders`, …). No imports, no plotting libraries. Results become `query_result` for the synthesizer.
+### D) General Data Quality Analyst (`connectors/quality/`)
+
+Works on **any** uploaded CSV. Detection is driven by evidence from the data — **no column-name or file-name literals in production detectors/fixes**.
+
+| Stage | Where | LLM? | Job |
+|-------|-------|------|-----|
+| **Detect** | `quality/detectors.py` | No | Pure functions → typed `QualitySignal`s (repeated headers, empty runs, null-pattern / type-signature changes, role mismatch, duplicate blocks, numeric-as-text, mixed formats, categorical variants, summary rows, sentinels, mixed granularity). Each signal carries row ranges, columns, counts, 3–5 samples. |
+| **Diagnose** | `quality/diagnose.py` + `QUALITY_DIAGNOSIS_SYSTEM` | Yes (structured `QualityDiagnosis`) | Signals + small region samples + dtypes only — **not** the full file. Issues must cite a supporting signal; inventing is rejected. Fallback: `heuristic_diagnose` when LLM off/unavailable (`QUALITY_USE_LLM`). |
+| **Act** | `quality/fixes.py` + `quality/pipeline.py` | No | Whitelist only: `drop_rows`, `split_segments`, `realign_columns`, `coerce_numeric`, `normalize_categories`, `exclude_duplicate_segment`, `flag_rows`. Validated params. Re-detect after apply; log before/after row counts. |
+
+**Policy**
+
+| Condition | Behavior |
+|-----------|----------|
+| `risk=safe` and `confidence >= QUALITY_AUTO_APPLY_CONFIDENCE` (default 0.8) | Apply automatically and log |
+| Ambiguous / destructive (`exclude_duplicate_segment`, `split_segments`, header/empty drops) | Do **not** apply silently without evidence; default-exclude with a prominent warning in the report / HITL message, or defer |
+| No recorded reason | Never remove rows |
+
+`data_quality_report` fields used downstream: `summary`, `applied_fixes`, `deferred`, `warnings`, `implicit_filters`, `residual_signals`, row counts. Discovery step detail surfaces a short DQ summary on the AG-UI timeline. Planner / explorer / critic / synthesizer read the report via `frames_catalog` as **ground truth**.
+
+**Pandas sandbox (`pandas_explorer`):** LLM-written code runs with restricted builtins (`pd`, `np`, `re`, `chart_spec`) against one `df` or a **map of named frames**. AST lint rejects DataFrame/Series in boolean context (`if df:`, `and`/`or`). Explorer retries up to `EXPLORER_MAX_RETRIES` with traceback + previous code; each attempt is an `AgentStep`. Results become `query_result` for the synthesizer.
 
 **DuckDB `CsvConnector`:** Implemented with sqlglot validation for read-only SQL, but **not wired into the live LangGraph CSV path**. Live analysis uses the pandas explorer.
 
@@ -449,7 +472,8 @@ Lifecycle of one question:
 
 ```text
 CSV bytes
-  → load DataFrame + STEP 0 prepare_dataframe (prep_profile)
+  → load DataFrame + STEP 0 prepare_dataframe
+       (quality detect→diagnose→act → prep_profile + data_quality_report)
   → initial CsvQAState (question, ids, profiles, asked_questions, steps=[])
   → LangGraph: discovery → planner → approval_gate → csv_explorer → critic
        ↺ (optional one revision) → [synthesizer]
@@ -467,7 +491,7 @@ Important implementation details:
 
 - Cleaned DataFrame(s) are **closed over** into the `csv_explorer` node at graph build time (`lambda state: csv_explorer_node(state, dfs=dfs)`). Frames are **not** stuffed into LangGraph state (state stays JSON-friendly for streaming/logging); `frames` meta carries aliases/filenames/profiles only. On HITL **resume**, CSVs are re-downloaded and the graph is recompiled against the same checkpointer `thread_id`.
 - Each node returns a **partial** dict; LangGraph merges it into `CsvQAState`.
-- Prompts live in `agents/prompts.py`: shared `ANALYST_CORE` plus role systems for planner / explorer / **critic** / synthesizer / charts / suggestions.
+- Prompts live in `agents/prompts.py`: shared `ANALYST_CORE` (includes “rely only on profile / `data_quality_report` / `query_result` — never dataset name assumptions”) plus `QUALITY_DIAGNOSIS_SYSTEM` and role systems for planner / explorer / **critic** / synthesizer / charts / suggestions.
 - Checkpointer: `agents/checkpointer.py` — prefers **PostgresSaver** (`LANGGRAPH_CHECKPOINT=postgres`, same DB as the app) and falls back to **MemorySaver**.
 - LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (default Google Gemini).
 
@@ -479,15 +503,15 @@ Key fields flowing through the graph (`agents/state.py`):
 |-------|---------|
 | `question`, `document_id`, `filename` | Input (primary / last-active file) |
 | `frames` | Per-file meta: `document_id`, `filename`, `alias`, profiles |
-| `profile`, `prep_profile`, `schema_columns` | Primary dataset context (+ combined schema) |
+| `profile`, `prep_profile`, `schema_columns` | Primary dataset context (+ combined schema). `prep_profile.data_quality_report` is STEP 0 DQ ground truth (not a top-level state field; nested in profile / frames) |
 | `plan_steps` | Planner output |
-| `auto_approve_hitl`, `hitl_required`, `hitl_approved`, `hitl_request` | Approval gate |
-| `explorer_code`, `filters_used`, `query_result` | Explorer output |
+| `auto_approve_hitl`, `hitl_required`, `hitl_approved`, `hitl_request` | Approval gate (request may include `data_quality_warnings`) |
+| `explorer_code`, `filters_used`, `query_result` | Explorer output (`filters_used` must list user filters; DQ `implicit_filters` are the only silent exclusions) |
 | `critic_ok`, `critic_issues`, `critic_notes`, `critic_revision_hint`, `critic_pass` | Verifier output / revision loop |
 | `used_documents` | Citation: which file(s) + columns the explorer used |
 | `answer`, `charts`, `next_question` | Synthesizer output |
 | `asked_questions` | Prior questions (follow-up / suggestion dedupe) |
-| `steps[]` | Timeline log for UI/meta |
+| `steps[]` | Timeline log for UI/meta (explorer retries logged as `status=retry`) |
 | `error` | Failure detail (explorer sandbox / LLM / cancel) |
 
 ### Graph topology
@@ -523,21 +547,21 @@ flowchart LR
 
 | Node | LLM? | Individual job |
 |------|------|----------------|
-| **discovery** | No | Copy STEP 0 prep into `schema_columns` + step log (deterministic; no model call) |
-| **planner** | Yes (structured `AnalysisPlan`) | Produce 3–7 analytical steps (+ assumptions) from profile + question |
-| **approval_gate** | No | Estimate rows from profiles; `interrupt()` when `HITL_ENABLED` and rows ≥ `HITL_ROW_THRESHOLD` (blocking `/ask` sets `auto_approve_hitl`) |
-| **csv_explorer** | Yes (structured `PandasAnalysis`) | Write pandas code → sandbox exec → `query_result` (or `error`); may consume `critic_revision_hint` |
-| **critic** | Yes (structured `CriticVerdict`) | Verify result vs question; optional one explorer revision via `CRITIC_MAX_REVISIONS` |
-| **synthesizer** | Yes (prose stream) | Turn results + critic notes into answer; `resolve_charts`; `suggest_follow_up` |
+| **discovery** | No | Copy STEP 0 prep into `schema_columns` + step log; surfaces DQ summary (fixes/deferred) |
+| **planner** | Yes (structured `AnalysisPlan`) | Produce 3–7 steps from profile + `data_quality_report` + question |
+| **approval_gate** | No | Estimate rows; attach DQ warnings to HITL payload; `interrupt()` when over threshold |
+| **csv_explorer** | Yes (structured `PandasAnalysis`) | Write pandas → sandbox (with AST boolean lint + up to `EXPLORER_MAX_RETRIES` self-repair); may consume `critic_revision_hint` |
+| **critic** | Yes (structured `CriticVerdict`) | Verify vs question **and** DQ report (unjustified exclusions, summary/date-like entity values, totals, top-N); optional revision |
+| **synthesizer** | Yes (prose stream) | Answer + 1–2 sentences on what was cleaned/excluded; flag partial periods; charts; follow-up |
 
 Node-by-node handoff:
 
-1. **discovery** — Reads `prep_profile` / `profile`, publishes a slim `schema_columns` list and a “profiled N×M” step. Exists so the UI and later nodes share one schema snapshot even though cleaning already happened before the graph.
-2. **planner** — LLM + `AnalysisPlan`. Sees question, filename, shape, warnings, columns, sample rows, `profile_text`. Writes `plan_steps` the explorer must follow.
-3. **approval_gate** — Deterministic scope from STEP 0 shapes. Under threshold / auto-approve → continue. Otherwise LangGraph `interrupt(hitl_request)`; AG-UI finishes with `RunFinishedInterruptOutcome` + `CustomEvent("hitl_approval")`. Client resumes the same `/analysis/agui` with `resume[]`.
-4. **csv_explorer** — LLM + `PandasAnalysis` (`code`, `rationale`, `filters_used`). Code is validated and run in `pandas_explorer.execute_pandas_code` against the in-memory `df`; success → `explorer_code` + `query_result`; failure → `error` and a failed step (synthesizer still explains the failure).
-5. **critic** — LLM + `CriticVerdict` (`ok`, `issues`, `notes`, `revision_hint`). On fail with a hint and remaining revision budget, routes back to `csv_explorer` once; otherwise continues.
-6. **synthesizer** — Streams prose from plan + code + result + critic notes (JSON fences stripped). Charts: deterministic `charts_from_query_result` first, else structured LLM `ChartsPayload` when the question warrants visuals. Follow-up via `suggestions.suggest_follow_up` using `asked_questions`.
+1. **discovery** — Reads `prep_profile` / `profile`, publishes `schema_columns` and a step detail like `N×M · warnings · DQ k fix(es)/d deferred — {summary}` for the AG-UI timeline.
+2. **planner** — LLM + `AnalysisPlan`. Sees frames catalog including `data_quality_report` / `profile_text`. Plans only implicit filters listed in the DQ report unless the user asked for more.
+3. **approval_gate** — Deterministic scope from STEP 0 shapes; includes `data_quality_warnings` in `hitl_request`. Under threshold / auto-approve → continue. Otherwise LangGraph `interrupt`; AG-UI resume via `resume[]`.
+4. **csv_explorer** — LLM + `PandasAnalysis`. On sandbox/AST failure, retries with traceback + previous code (each attempt logged as `AgentStep`). Implicit exclusions only from DQ report; other filters must be user-requested and listed in `filters_used`.
+5. **critic** — Fails runs with unjustified exclusions, entity columns containing summary/date-like values the report warned about, totals that do not reconcile, wrong top-N size/sort. May revise explorer once.
+6. **synthesizer** — Streams prose; must state what STEP 0 cleaned/excluded and why; charts + follow-up as before.
 
 ```mermaid
 sequenceDiagram
@@ -577,7 +601,8 @@ Side modules (not separate graph nodes, but part of the agent system):
 | `agents/chart_rules.py` | Prefer rule-based chart specs from tabular `query_result` |
 | `agents/suggestions.py` | One follow-up question suggestion after the answer |
 | `agents/question_similarity.py` | Help suggestions avoid near-duplicate asks |
-| `connectors/pandas_explorer.py` | Load DF + sandboxed exec for explorer code |
+| `connectors/pandas_explorer.py` | Load DF + sandboxed exec + boolean-context AST lint |
+| `connectors/quality/` | General DQ detect → diagnose → act for STEP 0 |
 
 Not on the live path yet: DuckDB SQL explorer (connector exists, unused by this graph), long-term user preference memory.
 
@@ -626,7 +651,7 @@ sequenceDiagram
 | `CustomEvent("suggestions")` | “Ask next” follow-up |
 | `RunFinished` | Seed conversation cache, navigate to `/app/c/:id` if new |
 
-**Timeline order in `AgentTrace`:** discovery → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer. Tool rows are owned by the explorer step.
+**Timeline order in `AgentTrace`:** discovery (includes DQ summary in step detail) → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer. Tool rows are owned by the explorer step. Explorer sandbox retries appear as additional explorer `AgentStep`s (`status=retry`) before a final completed/failed step.
 
 Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE generator so the event loop stays responsive.
 
@@ -816,7 +841,7 @@ flowchart TB
   end
   subgraph DataPlane
     Docs[Documents + Storage]
-    Prep[CSV prep + profile]
+    Prep[CSV prep + quality + profile]
   end
   subgraph Brain
     Graph[LangGraph nodes]
@@ -847,7 +872,7 @@ flowchart TB
 |-------------|----------|
 | Auth issues tokens | Gates every document/analysis call with ownership |
 | Documents store files + profiles | Provide the CSV bytes + schema context for agents |
-| CSV prep cleans data | Makes planner/explorer answers reliable |
+| CSV prep + quality pipeline cleans data | Makes planner/explorer answers reliable; `data_quality_report` is ground truth |
 | Planner invents steps | Guides explorer code generation |
 | Explorer runs pandas | Produces evidence (`query_result`) for the answer |
 | Synthesizer writes prose | Turns evidence into user-facing insight + chart specs |
@@ -867,12 +892,14 @@ flowchart TB
 | CSV upload, profile, ownership APIs | Excel/PDF deep ingestion |
 | Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
 | LangGraph CSV path (discovery→planner→approval→explorer→critic→synth, multi-frame) | Live DuckDB SQL path / user MySQL/Postgres connectors |
-| Critic verification + one explorer revision | Dedicated reports CRUD |
-| Pandas sandbox explorer (named aliases) | Long-term user preference memory |
+| **General STEP 0 data-quality analyst** (detect / diagnose / whitelist act + `data_quality_report`) | Richer HITL cards dedicated solely to ambiguous DQ choices |
+| Critic verification + DQ-aware checks + one explorer revision | Dedicated reports CRUD |
+| Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
 | Chart specs + Recharts | Deploy + production cookie/CORS hardening |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | LangGraph checkpointer (Postgres / Memory) | |
 | Starter + follow-up suggestions | |
+| Quality unit/property/regression tests (`tests/quality/`) | Broader auth/isolation automated suite |
 
 ---
 
@@ -894,11 +921,11 @@ Use this as a spoken outline.
 
 ### Level 3 — Data plane
 
-> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row that includes a JSON profile for CSVs. Column review auto-saves after prepare. A conversation can attach many CSVs; on ask we download each selected file, run STEP 0, and hand named DataFrames to the graph.
+> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row that includes a JSON profile for CSVs. Column review auto-saves after prepare. A conversation can attach many CSVs; on ask we download each selected file, run STEP 0 — including a **general data-quality analyst** (deterministic detectors, LLM diagnosis on signal samples only, whitelist fixes) — and hand cleaned named DataFrames plus `data_quality_report` to the graph. No dataset-specific column literals; one messy stacked CSV is a regression fixture, not the product spec.
 
 ### Level 4 — Agents
 
-> “Agents” here are specialized LangGraph nodes sharing `CsvQAState`, not autonomous peers. Flow is mostly linear: discovery (no LLM — publish schema from STEP 0 for each attached file) → planner → approval_gate (HITL interrupt when profiled rows exceed threshold) → csv_explorer (sandboxed pandas) → critic (verify; may bounce explorer once) → synthesizer (prose + charts + follow-up). Coordination is the graph + checkpointer-backed shared state, not agents debating. Blocking `/analysis/ask` auto-approves HITL and invokes the full graph; AG-UI streams through critic inside the graph and runs the synthesizer outside so tokens can SSE; resume uses AG-UI `resume[]` + LangGraph `Command`.
+> “Agents” here are specialized LangGraph nodes sharing `CsvQAState`, not autonomous peers. Flow is mostly linear: discovery (no LLM — publish schema + DQ summary from STEP 0) → planner → approval_gate (HITL interrupt when profiled rows exceed threshold; DQ warnings attached) → csv_explorer (sandboxed pandas with self-repair retries) → critic (verify against question **and** quality report; may bounce explorer once) → synthesizer (prose stating what was cleaned/excluded + charts + follow-up). Coordination is the graph + checkpointer-backed shared state, not agents debating. Blocking `/analysis/ask` auto-approves HITL and invokes the full graph; AG-UI streams through critic inside the graph and runs the synthesizer outside so tokens can SSE; resume uses AG-UI `resume[]` + LangGraph `Command`.
 
 ### Level 5 — Frontend experience
 
@@ -939,6 +966,8 @@ Optional agent controls:
 - `LANGGRAPH_CHECKPOINT=postgres` (default) or `memory`
 - `HITL_ENABLED=true` / `HITL_ROW_THRESHOLD=25000` (set `0` to always require AG-UI approval)
 - `CRITIC_MAX_REVISIONS=1`
+- `EXPLORER_MAX_RETRIES=2` (sandbox self-repair attempts)
+- `QUALITY_AUTO_APPLY_CONFIDENCE=0.8` / `QUALITY_USE_LLM=true`
 
 ---
 
@@ -948,7 +977,9 @@ Optional agent controls:
 |------|----------------|
 | **Agent** | A LangGraph node with a specialized job |
 | **AG-UI** | Protocol + SSE events for live agent UIs |
-| **STEP 0** | Deterministic CSV cleaning before LLM analysis |
+| **STEP 0** | CSV prep before analysis: column config + **general quality pipeline** + profile |
+| **QualitySignal / QualityDiagnosis** | Detector evidence vs LLM-structured issues with whitelist `proposed_fix` |
+| **data_quality_report** | Nested in `prep_profile`; ground truth for cleaning/exclusions |
 | **Chart spec** | JSON description of a chart; frontend renders it |
 | **Opaque token** | Random string; DB stores only its hash |
 | **Sandbox** | Restricted exec environment for LLM-generated pandas |

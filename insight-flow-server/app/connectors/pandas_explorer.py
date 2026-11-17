@@ -116,7 +116,59 @@ def validate_pandas_code(code: str) -> ast.Module:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             if node.func.id in FORBIDDEN_NAMES:
                 raise PandasExplorerError(f"Disallowed call: {node.func.id}")
+        hint = _boolean_dataframe_hint(node)
+        if hint:
+            raise PandasExplorerError(hint)
     return tree
+
+
+def lint_boolean_dataframe_context(code: str) -> str | None:
+    """Return a targeted hint if DataFrame/Series appear in boolean context."""
+    try:
+        tree = ast.parse((code or "").strip() or "pass", mode="exec")
+    except SyntaxError:
+        return None
+    for node in ast.walk(tree):
+        hint = _boolean_dataframe_hint(node)
+        if hint:
+            return hint
+    return None
+
+
+def _boolean_dataframe_hint(node: ast.AST) -> str | None:
+    """Detect `if df:`, `df and x`, `df or x` style boolean misuse."""
+    frame_names = {"df"}  # aliases also often start with df_
+
+    def _looks_like_frame(expr: ast.AST) -> bool:
+        if isinstance(expr, ast.Name):
+            return expr.id == "df" or expr.id.startswith("df_")
+        if isinstance(expr, ast.Subscript) and isinstance(expr.value, ast.Name):
+            return expr.value.id == "df" or expr.value.id.startswith("df_")
+        if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
+            # df.col is Series — still unsafe in boolean context
+            return expr.value.id == "df" or expr.value.id.startswith("df_")
+        return False
+
+    if isinstance(node, ast.If) and _looks_like_frame(node.test):
+        return (
+            "AST lint: DataFrame/Series used in boolean context (`if df:`). "
+            "Use `if df.empty:` / `if not df.empty:` or `.any()` / `.all()`."
+        )
+    if isinstance(node, ast.BoolOp):
+        for value in node.values:
+            if _looks_like_frame(value):
+                return (
+                    "AST lint: DataFrame/Series used with `and`/`or`. "
+                    "Use `.empty`, `.any()`, or `.all()` instead of boolean ops."
+                )
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        if _looks_like_frame(node.operand):
+            return (
+                "AST lint: `not df` is invalid for DataFrame/Series. "
+                "Use `df.empty` or `len(df) == 0`."
+            )
+    _ = frame_names  # reserved for future alias injection
+    return None
 
 
 def chart_spec(

@@ -51,6 +51,7 @@ def frames_catalog(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
     catalog: list[dict[str, Any]] = []
     for frame in frames:
         profile = frame.get("prep_profile") or frame.get("profile") or {}
+        dq = profile.get("data_quality_report") or {}
         catalog.append(
             {
                 "document_id": frame.get("document_id"),
@@ -63,6 +64,20 @@ def frames_catalog(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "columns": profile.get("columns") or [],
                 "sample_rows": (profile.get("sample_rows") or [])[:3],
                 "profile_text": profile.get("profile_text"),
+                "data_quality_report": {
+                    "summary": dq.get("summary"),
+                    "warnings": dq.get("warnings") or [],
+                    "applied_fixes": dq.get("applied_fixes") or [],
+                    "deferred": dq.get("deferred") or [],
+                    "implicit_filters": dq.get("implicit_filters") or [],
+                    "rows_before": dq.get("rows_before"),
+                    "rows_after": dq.get("rows_after"),
+                    "residual_signal_kinds": [
+                        s.get("kind")
+                        for s in (dq.get("residual_signals") or [])
+                        if s.get("kind")
+                    ][:12],
+                },
             }
         )
     return catalog

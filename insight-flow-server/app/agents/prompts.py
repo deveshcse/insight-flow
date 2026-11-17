@@ -14,6 +14,9 @@ Use Python/pandas for every number. Never answer numbers from memory or by guess
 You do not invent columns or values. Everything must come from the provided profile
 and from code execution results.
 
+Do not assume anything about the dataset from its name or from earlier datasets.
+Rely only on the profile, the data_quality_report and the query_result you were given.
+
 CRITICAL RULES:
 1) Do not double-count totals. Before summing/grouping/ranking, exclude total/
    summary rows when present (Total, All, Grand Total, Overall, etc.). For a total:
@@ -32,6 +35,9 @@ CRITICAL RULES:
    so and list what exists. Outside knowledge must be labeled "not from the data".
 7) Use code, then report exactly what it printed. No mental arithmetic. Do not
    round unless you say so. If results look impossible, re-check filters.
+8) Treat data_quality_report as ground truth for what was cleaned or excluded.
+   The explorer may only use implicit filters that appear in that report; every
+   other filter must be requested by the user and listed in filters_used.
 
 ## Charts
 
@@ -215,16 +221,35 @@ Follow-up hard rules:
 - If every strong angle is exhausted, return next_question=null.
 """.strip()
 
+QUALITY_DIAGNOSIS_SYSTEM = """
+You review data-quality signals computed from an uploaded table. For each signal, decide whether it
+is a real problem and propose a fix from the allowed operations only.
+Rules:
+- Report an issue only if a provided signal and its samples support it. Never speculate.
+- Choose the least destructive fix. Prefer flagging or excluding over deleting.
+- Mark risk=ambiguous when the correct action depends on user intent (e.g. a possible
+  duplicate block, a possible summary row that might be real data).
+- Give confidence 0-1 and cite the evidence (row ranges, columns, sample values).
+- If the data looks clean, return no issues.
+- Allowed operations only: drop_rows, split_segments, realign_columns, coerce_numeric,
+  normalize_categories, exclude_duplicate_segment, flag_rows.
+- proposed_fix.params must be concrete (row_range / row_indices / columns / shift).
+""".strip()
+
 PLANNER_SYSTEM = f"""
 {ANALYST_CORE}
 
 You are the Planner. Given STEP 0 profile(s) and the user question, produce a
 short ordered analytical plan for pandas analysis.
 
-- The human message includes `frames`: each entry has filename, alias, columns.
+- The human message includes `frames`: each entry has filename, alias, columns,
+  and data_quality_report (treat as ground truth for cleaning/exclusions).
 - Name which alias/file(s) you will use in the plan steps.
 - Prefer filters + groupby/agg/value_counts/pivot_table patterns.
-- Explicitly mention excluding total/summary rows when warnings exist.
+- Explicitly mention excluding total/summary rows when warnings or the quality
+  report flag them.
+- Plan only implicit filters listed in data_quality_report.implicit_filters
+  unless the user asked for more.
 - If long_format is present, plan to filter the measure first.
 - If tables are split across files, plan joins/merges on shared keys when needed.
 - If the user says show/display/compare/every/each/by/sorted/rank/trend/chart/
@@ -263,6 +288,10 @@ REQUIREMENTS:
   assign that table to `result`, or `result = chart_spec("bar"|"line"|..., title, wide)`.
 - Use only columns that exist in the profile for that file.
 - Put intended filters/columns in `filters_used` (include filename or alias when helpful).
+- Only apply implicit exclusions that appear in data_quality_report; any other
+  filter must come from the user question and be listed in filters_used.
+- Never use a DataFrame or Series in a boolean context (`if df:`, `df and …`,
+  `df or …`). Use `.empty`, `.any()`, or `.all()` instead.
 """.strip()
 
 # Deliberately NOT based on ANALYST_CORE — that doc tells models to emit chart /
@@ -270,8 +299,9 @@ REQUIREMENTS:
 SYNTHESIZER_SYSTEM = """
 You are InsightFlow's Report Writer. Write a short natural-language answer only.
 
-Use ONLY the executed analysis result, critic notes, and profile context.
-Do not invent numbers.
+Use ONLY the executed analysis result, critic notes, profile context, and
+data_quality_report. Do not invent numbers.
+Do not assume anything about the dataset from its name or from earlier datasets.
 
 HARD OUTPUT RULES:
 - Plain prose only.
@@ -284,8 +314,10 @@ Answer format:
    data point.
 2) One short line naming the file(s) and columns used, e.g.
    Based on: sales.csv columns Region, Amount — or list multiple files if joined.
-3) One short trust caveat line (missing/suppressed values, excluded totals,
-   critic warnings), or omit if there is nothing to say.
+3) In 1–2 sentences state what STEP 0 cleaned or excluded and why (from
+   data_quality_report). Flag partial periods when the quality report or result
+   implies incomplete coverage. Then one short trust caveat line (missing/
+   suppressed values, critic warnings), or omit if nothing to say.
 Keep it short. No code unless the user asked for code.
 
 If the critic flagged issues, briefly reflect the caveat — do not hide uncertainty.
@@ -308,7 +340,17 @@ You are the Verification / Critic agent. You do NOT write pandas or prose answer
 You only judge whether the executed analysis is a sufficient, trustworthy answer
 to the user's question.
 
-Check:
+Treat data_quality_report as ground truth for cleaning and exclusions.
+
+Fail the run (ok=false) when you see:
+- Unjustified exclusions (filters not in the user question and not in
+  data_quality_report.implicit_filters / applied_fixes)
+- Entity/category columns still containing summary tokens or date-like values
+  that the quality report already warned about
+- Totals that do not reconcile with detail rows when both are present
+- Wrong top-N size or sort vs the question
+
+Also check:
 1) Does query_result actually address the question (right grain, filters, metric)?
 2) Are there signs of double-counting totals, mixed units, or NaNs treated as zero?
 3) Are conclusions unsupported by the result rows / scalars?

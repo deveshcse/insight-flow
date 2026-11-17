@@ -105,6 +105,14 @@ class Settings(BaseSettings):
     hitl_row_threshold: int = Field(default=25_000, alias="HITL_ROW_THRESHOLD")
     # Critic may send the explorer back once when verification fails.
     critic_max_revisions: int = Field(default=1, alias="CRITIC_MAX_REVISIONS")
+    # Explorer sandbox self-repair attempts (traceback + previous code).
+    explorer_max_retries: int = Field(default=2, alias="EXPLORER_MAX_RETRIES")
+    # Auto-apply quality fixes when risk=safe and confidence >= this.
+    quality_auto_apply_confidence: float = Field(
+        default=0.8, alias="QUALITY_AUTO_APPLY_CONFIDENCE"
+    )
+    # When false, STEP 0 uses heuristic diagnosis (no LLM) for quality.
+    quality_use_llm: bool = Field(default=True, alias="QUALITY_USE_LLM")
 
     @property
     def cors_origin_list(self) -> list[str]:
