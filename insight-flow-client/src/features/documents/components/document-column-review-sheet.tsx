@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Sheet,
   SheetContent,
@@ -42,56 +41,80 @@ function cloneColumns(columns: DocumentColumn[]): DocumentColumn[] {
   }))
 }
 
+function initialColumns(document: Document): DocumentColumn[] {
+  if (document.columns_configured_at && document.columns?.length) {
+    return cloneColumns(document.columns)
+  }
+  return []
+}
+
 export function DocumentColumnReviewSheet({
   open,
   document,
   onOpenChange,
   onSaved,
 }: DocumentColumnReviewSheetProps) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      {open && document ? (
+        <ColumnReviewPanel
+          key={document.id}
+          document={document}
+          onOpenChange={onOpenChange}
+          onSaved={onSaved}
+        />
+      ) : null}
+    </Sheet>
+  )
+}
+
+type ColumnReviewPanelProps = {
+  document: Document
+  onOpenChange: (open: boolean) => void
+  onSaved: (document: Document) => void
+}
+
+function ColumnReviewPanel({
+  document,
+  onOpenChange,
+  onSaved,
+}: ColumnReviewPanelProps) {
   const prepare = usePrepareColumns()
   const save = useSaveColumns()
-  const [columns, setColumns] = useState<DocumentColumn[]>([])
-  const [profile, setProfile] = useState<DocumentProfile | null>(null)
-  const [preparedForId, setPreparedForId] = useState<string | null>(null)
-
-  const isConfigured = Boolean(document?.columns_configured_at)
-  const documentId = document?.id || null
+  const isConfigured = Boolean(document.columns_configured_at)
+  const [columns, setColumns] = useState(() => initialColumns(document))
+  const [profile, setProfile] = useState<DocumentProfile | null>(
+    () => document.profile
+  )
 
   useEffect(() => {
-    if (!open || !documentId || !document) return
+    if (isConfigured) return
 
-    if (isConfigured && document.columns?.length) {
-      setColumns(cloneColumns(document.columns))
-      setProfile(document.profile)
-      setPreparedForId(document.id)
-      return
-    }
-
-    if (preparedForId === documentId && columns.length > 0) return
-
-    prepare.mutate(documentId, {
+    let cancelled = false
+    prepare.mutate(document.id, {
       onSuccess: (result) => {
+        if (cancelled) return
         setColumns(cloneColumns(result.columns))
         setProfile(result.profile)
-        setPreparedForId(result.document_id)
       },
     })
-    // Intentionally omit prepare/columns to avoid re-fetch loops.
+
+    return () => {
+      cancelled = true
+    }
+    // Mount-once prepare for this document panel (keyed by document.id).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, documentId, isConfigured])
+  }, [document.id, isConfigured])
 
   const usedCount = useMemo(
     () => columns.filter((c) => !c.is_ignored).length,
     [columns]
   )
   const ignoredCount = columns.length - usedCount
-  const isPreparing = prepare.isPending && preparedForId !== documentId
+  const isPreparing = prepare.isPending && columns.length === 0
   const canSave = columns.length > 0 && usedCount > 0 && !save.isPending
 
-  function updateColumn(
-    position: number,
-    patch: Partial<DocumentColumn>
-  ) {
+  function updateColumn(position: number, patch: Partial<DocumentColumn>) {
     setColumns((prev) =>
       prev.map((column) =>
         column.position === position ? { ...column, ...patch } : column
@@ -100,21 +123,19 @@ export function DocumentColumnReviewSheet({
   }
 
   function handleReProfile() {
-    if (!documentId) return
-    prepare.mutate(documentId, {
+    prepare.mutate(document.id, {
       onSuccess: (result) => {
         setColumns(cloneColumns(result.columns))
         setProfile(result.profile)
-        setPreparedForId(result.document_id)
       },
     })
   }
 
   function handleSave() {
-    if (!documentId || !canSave) return
+    if (!canSave) return
     save.mutate(
       {
-        documentId,
+        documentId: document.id,
         payload: {
           columns,
           profile,
@@ -130,198 +151,196 @@ export function DocumentColumnReviewSheet({
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="right"
-        className="w-full gap-0 p-0 sm:max-w-2xl"
-        showCloseButton
-      >
-        <SheetHeader className="border-b">
-          <SheetTitle>Review columns</SheetTitle>
-          <SheetDescription>
-            {document
-              ? `Confirm names and descriptions for ${document.filename} before analysis.`
-              : "Confirm column names and descriptions before analysis."}
-          </SheetDescription>
-        </SheetHeader>
+    <SheetContent
+      side="right"
+      className="w-full gap-0 overflow-hidden p-0 sm:max-w-3xl data-[side=right]:sm:max-w-3xl"
+      showCloseButton
+    >
+      <SheetHeader className="shrink-0 border-b pr-12">
+        <SheetTitle>Review columns</SheetTitle>
+        <SheetDescription className="wrap-break-words">
+          Confirm names and descriptions for {document.filename} before
+          analysis.
+        </SheetDescription>
+      </SheetHeader>
 
-        <div className="flex items-center justify-between gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
-          <span>
-            {isPreparing
-              ? "Profiling with sample rows…"
-              : `${usedCount} used · ${ignoredCount} ignored`}
-            {profile
-              ? ` · ${profile.row_count.toLocaleString()} rows`
-              : null}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={!documentId || prepare.isPending}
-            onClick={handleReProfile}
-          >
-            {prepare.isPending ? (
-              <LoaderCircleIcon className="animate-spin" />
-            ) : (
-              <RotateCcwIcon />
-            )}
-            Re-run AI descriptions
-          </Button>
-        </div>
-
-        <ScrollArea className="min-h-0 flex-1">
-          {isPreparing ? (
-            <div className="flex h-64 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
-              <LoaderCircleIcon className="size-6 animate-spin" />
-              Reading columns and 50 sample rows…
-            </div>
-          ) : prepare.isError ? (
-            <div className="flex h-64 flex-col items-center justify-center gap-3 px-6 text-center">
-              <p className="text-sm text-destructive">
-                Could not prepare columns for this file.
-              </p>
-              <Button type="button" variant="outline" onClick={handleReProfile}>
-                Try again
-              </Button>
-            </div>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
+        <span className="min-w-0 truncate">
+          {isPreparing
+            ? "Profiling with sample rows…"
+            : `${usedCount} used · ${ignoredCount} ignored`}
+          {profile ? ` · ${profile.row_count.toLocaleString()} rows` : null}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="shrink-0"
+          disabled={prepare.isPending}
+          onClick={handleReProfile}
+        >
+          {prepare.isPending ? (
+            <LoaderCircleIcon className="animate-spin" />
           ) : (
-            <ul className="flex flex-col gap-3 p-4">
-              {columns.map((column) => (
-                <li
-                  key={`${column.position}-${column.original_name}`}
-                  className={
-                    column.is_ignored
-                      ? "rounded-lg border border-dashed border-border/80 bg-muted/40 p-3 opacity-80"
-                      : "rounded-lg border border-border p-3"
-                  }
-                >
-                  <div className="mb-2 flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-foreground">
-                      {column.original_name}
-                    </span>
-                    {column.dtype ? (
-                      <Badge variant="secondary">{column.dtype}</Badge>
-                    ) : null}
-                    {column.role ? (
-                      <Badge variant="outline">{column.role}</Badge>
-                    ) : null}
-                    {column.is_ignored ? (
-                      <Badge variant="destructive">Ignored</Badge>
-                    ) : (
-                      <Badge>Used</Badge>
-                    )}
-                  </div>
+            <RotateCcwIcon />
+          )}
+          Re-run AI descriptions
+        </Button>
+      </div>
 
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor={`display-${column.position}`}>
-                        Display name
-                      </Label>
-                      <Input
-                        id={`display-${column.position}`}
-                        value={column.display_name}
-                        onChange={(event) =>
-                          updateColumn(column.position, {
-                            display_name: event.target.value,
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="flex items-end gap-2 pb-1">
-                      <Checkbox
-                        id={`ignore-${column.position}`}
-                        checked={column.is_ignored}
-                        onCheckedChange={(checked) =>
-                          updateColumn(column.position, {
-                            is_ignored: Boolean(checked),
-                            ignore_reason: checked
-                              ? column.ignore_reason ||
-                                "Excluded from analysis by user"
-                              : null,
-                          })
-                        }
-                      />
-                      <Label htmlFor={`ignore-${column.position}`}>
-                        Ignore for analysis
-                      </Label>
-                    </div>
-                  </div>
+      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
+        {isPreparing ? (
+          <div className="flex h-64 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+            <LoaderCircleIcon className="size-6 animate-spin" />
+            Reading columns and 50 sample rows…
+          </div>
+        ) : prepare.isError && columns.length === 0 ? (
+          <div className="flex h-64 flex-col items-center justify-center gap-3 px-6 text-center">
+            <p className="text-sm text-destructive">
+              Could not prepare columns for this file.
+            </p>
+            <Button type="button" variant="outline" onClick={handleReProfile}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <ul className="box-border flex w-full min-w-0 flex-col gap-3 p-4">
+            {columns.map((column) => (
+              <li
+                key={`${column.position}-${column.original_name}`}
+                className={
+                  column.is_ignored
+                    ? "box-border w-full min-w-0 rounded-lg border border-dashed border-border/80 bg-muted/40 p-3 opacity-80"
+                    : "box-border w-full min-w-0 rounded-lg border border-border p-3"
+                }
+              >
+                <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="min-w-0 break-words font-medium text-foreground">
+                    {column.original_name}
+                  </span>
+                  {column.dtype ? (
+                    <Badge variant="secondary">{column.dtype}</Badge>
+                  ) : null}
+                  {column.role ? (
+                    <Badge variant="outline">{column.role}</Badge>
+                  ) : null}
+                  {column.is_ignored ? (
+                    <Badge variant="destructive">Ignored</Badge>
+                  ) : (
+                    <Badge>Used</Badge>
+                  )}
+                </div>
 
-                  <div className="mt-3 space-y-1.5">
-                    <Label htmlFor={`desc-${column.position}`}>
-                      Description
+                <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor={`display-${column.position}`}>
+                      Display name
                     </Label>
-                    <Textarea
-                      id={`desc-${column.position}`}
-                      value={column.description || ""}
-                      rows={2}
-                      placeholder="What this column means…"
+                    <Input
+                      id={`display-${column.position}`}
+                      className="w-full max-w-full min-w-0"
+                      value={column.display_name}
                       onChange={(event) =>
                         updateColumn(column.position, {
-                          description: event.target.value || null,
+                          display_name: event.target.value,
                         })
                       }
                     />
                   </div>
+                  <div className="flex min-w-0 items-end gap-2 pb-1">
+                    <Checkbox
+                      id={`ignore-${column.position}`}
+                      checked={column.is_ignored}
+                      onCheckedChange={(checked) =>
+                        updateColumn(column.position, {
+                          is_ignored: Boolean(checked),
+                          ignore_reason: checked
+                            ? column.ignore_reason ||
+                              "Excluded from analysis by user"
+                            : null,
+                        })
+                      }
+                    />
+                    <Label htmlFor={`ignore-${column.position}`}>
+                      Ignore for analysis
+                    </Label>
+                  </div>
+                </div>
 
-                  {column.is_ignored ? (
-                    <div className="mt-3 space-y-1.5">
-                      <Label htmlFor={`reason-${column.position}`}>
-                        Ignore reason
-                      </Label>
-                      <Input
-                        id={`reason-${column.position}`}
-                        value={column.ignore_reason || ""}
-                        onChange={(event) =>
-                          updateColumn(column.position, {
-                            ignore_reason: event.target.value || null,
-                          })
-                        }
-                      />
-                    </div>
-                  ) : null}
+                <div className="mt-3 min-w-0 space-y-1.5">
+                  <Label htmlFor={`desc-${column.position}`}>Description</Label>
+                  <Textarea
+                    id={`desc-${column.position}`}
+                    value={column.description || ""}
+                    rows={2}
+                    placeholder="What this column means…"
+                    className="max-h-28 w-full max-w-full min-w-0 resize-y overflow-y-auto wrap-break-words field-sizing:fixed"
+                    onChange={(event) =>
+                      updateColumn(column.position, {
+                        description: event.target.value || null,
+                      })
+                    }
+                  />
+                </div>
 
-                  {column.sample_values?.length ? (
-                    <p className="mt-2 truncate text-xs text-muted-foreground">
-                      Samples:{" "}
-                      {column.sample_values
-                        .slice(0, 4)
-                        .map((value) => String(value))
-                        .join(", ")}
-                    </p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </ScrollArea>
+                {column.is_ignored ? (
+                  <div className="mt-3 min-w-0 space-y-1.5">
+                    <Label htmlFor={`reason-${column.position}`}>
+                      Ignore reason
+                    </Label>
+                    <Textarea
+                      id={`reason-${column.position}`}
+                      value={column.ignore_reason || ""}
+                      rows={2}
+                      className="max-h-24 w-full max-w-full min-w-0 resize-y overflow-y-auto wrap-break-words field-sizing:fixed"
+                      onChange={(event) =>
+                        updateColumn(column.position, {
+                          ignore_reason: event.target.value || null,
+                        })
+                      }
+                    />
+                  </div>
+                ) : null}
 
-        <SheetFooter className="border-t sm:flex-row sm:justify-between">
-          <p className="text-xs text-muted-foreground">
-            Analysis uses only non-ignored columns and their descriptions.
-          </p>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={!canSave || isPreparing}
-              onClick={handleSave}
-            >
-              {save.isPending ? (
-                <LoaderCircleIcon className="animate-spin" />
-              ) : null}
-              Save & continue
-            </Button>
-          </div>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
+                {column.sample_values?.length ? (
+                  <p className="mt-2 truncate text-xs text-muted-foreground">
+                    Samples:{" "}
+                    {column.sample_values
+                      .slice(0, 4)
+                      .map((value) => String(value))
+                      .join(", ")}
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <SheetFooter className="shrink-0 border-t sm:flex-row sm:justify-between">
+        <p className="min-w-0 text-xs text-muted-foreground">
+          Analysis uses only non-ignored columns and their descriptions.
+        </p>
+        <div className="flex shrink-0 gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={!canSave || isPreparing}
+            onClick={handleSave}
+          >
+            {save.isPending ? (
+              <LoaderCircleIcon className="animate-spin" />
+            ) : null}
+            Save & continue
+          </Button>
+        </div>
+      </SheetFooter>
+    </SheetContent>
   )
 }
