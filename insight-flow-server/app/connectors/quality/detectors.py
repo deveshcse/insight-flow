@@ -418,8 +418,8 @@ def detect_exact_duplicate_rows(df: pd.DataFrame) -> list[QualitySignal]:
 def detect_type_violating_rows(df: pd.DataFrame) -> list[QualitySignal]:
     """Ignore rows whose values contradict a column's dominant type definition.
 
-    Example: DATE column is mostly dates → rows with plain text / SKU noise
-    in that cell are flagged. Empty / nullish cells are not treated as violations.
+    Example: DATE column is mostly dates → rows with plain text / SKU noise,
+    empty cells, N/A, or "-" in that cell are flagged.
     """
     if df is None or df.empty:
         return []
@@ -431,10 +431,13 @@ def detect_type_violating_rows(df: pd.DataFrame) -> list[QualitySignal]:
 
     for col in work.columns:
         series = work[col]
+        # Infer definition from real values only (ignore empties for the type vote).
         buckets: list[str] = []
         for v in series.tolist():
+            if _is_nullish(v):
+                continue
             b = _value_bucket(v)
-            if b == "empty" or _is_nullish(v):
+            if b == "empty":
                 continue
             buckets.append(b)
         if len(buckets) < 8:
@@ -450,15 +453,18 @@ def detect_type_violating_rows(df: pd.DataFrame) -> list[QualitySignal]:
         col_bad: list[int] = []
         for i, v in enumerate(series.tolist()):
             if _is_nullish(v):
-                continue
-            bucket = _value_bucket(v)
-            if bucket == "empty":
-                continue
-            if bucket == dominant:
-                continue
-            # Allow numeric-looking values in date columns only when date-like.
-            if dominant == "date" and bucket == "numeric":
-                continue
+                got = "empty"
+            else:
+                bucket = _value_bucket(v)
+                if bucket == dominant:
+                    continue
+                # Allow numeric-looking values in date columns only when date-like.
+                if dominant == "date" and bucket == "numeric":
+                    continue
+                if bucket == "empty":
+                    got = "empty"
+                else:
+                    got = bucket
             bad[i] = True
             col_bad.append(i)
             if len(samples) < 8:
@@ -467,7 +473,7 @@ def detect_type_violating_rows(df: pd.DataFrame) -> list[QualitySignal]:
                         "row_index": i,
                         "column": str(col),
                         "expected": dominant,
-                        "got": bucket,
+                        "got": got,
                         "value": _sample(v),
                     }
                 )

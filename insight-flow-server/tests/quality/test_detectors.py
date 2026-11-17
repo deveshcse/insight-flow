@@ -103,8 +103,11 @@ def test_type_violating_rows_flags_non_dates() -> None:
                 "06-22-21",
                 "NOT-A-DATE",
                 "SKU-APPENDIX",
+                "",
+                "N/A",
+                "-",
             ],
-            "AMT": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+            "AMT": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
         }
     )
     signals = detect_type_violating_rows(df)
@@ -112,6 +115,7 @@ def test_type_violating_rows_flags_non_dates() -> None:
     assert signals[0]["kind"] == "type_violating_rows"
     idxs = signals[0]["evidence"]["row_indices"]
     assert 8 in idxs and 9 in idxs
+    assert 10 in idxs and 11 in idxs and 12 in idxs
     assert 0 not in idxs
 
 

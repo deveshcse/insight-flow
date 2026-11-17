@@ -420,7 +420,7 @@ Order of work:
 
 1. Resolve verdict: cached `file_profile` if present, else `structure_profile`:
    - Parse CSV as text → DataFrame
-   - Detectors (`repeated_header`, empty/null/type-signature windows, **exact duplicate rows**, **duplicate blocks**, **type-violating rows** when a column’s dominant type is date/numeric, …) → ignore ranges (no LLM required)
+   - Detectors (`repeated_header`, empty/null/type-signature windows, **exact duplicate rows**, **duplicate blocks**, **type-violating rows** when a column’s dominant type is date/numeric — including empty/`N/A`/`-` cells, …) → ignore ranges (no LLM required)
    - Optional LLM on ≤48 sample rows (full content; row-count budget only; skipped if still over prompt budget or API fails) → extra `ignore_row_range` rules
    - Merge rules → `analysis_status` (`ready` | `partial` | `blocked`)
 2. Deterministically slice to usable ranges (empty frame when `blocked`)

@@ -141,7 +141,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Structure STEP 0: detectors + sample LLM rules (no full-file dump); Data tab TanStack Table for keep/ignore review
 - [x] Data tab bidirectional infinite scroll (useInfiniteQuery + TanStack Virtual; scroll down/up + page jump; no Prev/Next buttons)
 - [x] STEP 0 marks exact duplicate rows + duplicate blocks as ignore (detector-only, no LLM)
-- [x] STEP 0 marks type-violating rows as ignore (date/numeric column definition vs cell value; no LLM)
+- [x] STEP 0 marks type-violating rows as ignore (date/numeric definition vs wrong/empty/N/A/- cells; no LLM)
 - [x] Legacy heuristic quality pipeline kept opt-in (`RUN_LEGACY_QUALITY_PIPELINE`) for tests / fallback
 - [x] Explorer sandbox self-repair (`EXPLORER_MAX_RETRIES`, default 1) + AST lint for DataFrame boolean context; critic revisions default off
 - [x] Quality / file-profile unit tests (`tests/quality/`, including markdown full-file helpers)
