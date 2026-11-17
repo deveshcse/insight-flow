@@ -121,6 +121,11 @@ class Settings(BaseSettings):
     file_profile_rows_per_chunk: int = Field(
         default=250, alias="FILE_PROFILE_ROWS_PER_CHUNK"
     )
+    # Cap each STEP 0 LLM call (chars). Large CSVs are scanned in sequential
+    # batches under this budget (every part verified; verdicts merged).
+    file_profile_max_prompt_chars: int = Field(
+        default=350_000, alias="FILE_PROFILE_MAX_PROMPT_CHARS"
+    )
 
     # LangSmith observability (SDK also reads these from the process env).
     # Prefer a Tracing Only key (lsv2_tr_…) for the app.

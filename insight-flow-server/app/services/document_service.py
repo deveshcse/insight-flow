@@ -205,7 +205,36 @@ async def prepare_columns(
 
     content = storage_service.download_bytes(doc.storage_path)
     try:
+        from app.connectors.llm_file_profile import (
+            cacheable_file_profile,
+            profile_file_with_llm,
+        )
+
+        # STEP 0 full-file structural gate — cached on the document so ask-time
+        # analysis does not re-scan the CSV on every question.
+        file_verdict = profile_file_with_llm(content, filename=doc.filename)
         columns, profile = profile_csv_for_columns(content, filename=doc.filename)
+        profile["file_profile"] = cacheable_file_profile(file_verdict)
+        handling = str(file_verdict.get("data_handling") or "").strip()
+        if handling:
+            notes = list(profile.get("notes") or [])
+            if handling not in notes:
+                notes.append(handling)
+            profile["notes"] = notes
+        for finding in file_verdict.get("findings") or []:
+            text = str(finding).strip()
+            if not text:
+                continue
+            warnings = list(profile.get("warnings") or [])
+            if text not in warnings:
+                warnings.append(text)
+            profile["warnings"] = warnings
+        if file_verdict.get("needs_user_confirm"):
+            warnings = list(profile.get("warnings") or [])
+            tip = "File structure is ambiguous — confirm before heavy analysis."
+            if tip not in warnings:
+                warnings.append(tip)
+            profile["warnings"] = warnings
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -279,6 +308,13 @@ async def save_columns(
         profile_dict["column_count"] = sum(
             1 for row in column_rows if not row["is_ignored"]
         )
+        # Keep cached STEP 0 verdict across column edits / re-saves.
+        if payload.profile.file_profile:
+            profile_dict["file_profile"] = dict(payload.profile.file_profile)
+        elif isinstance(doc.profile, dict) and isinstance(
+            doc.profile.get("file_profile"), dict
+        ):
+            profile_dict["file_profile"] = dict(doc.profile["file_profile"])
 
     doc = await document_repo.replace_columns(
         session,

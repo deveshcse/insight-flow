@@ -137,6 +137,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Discovery + Planner + **CSV Explorer (pandas)** + Synthesizer (SQL analyst removed from CSV path)
 - [x] Data Analyst instructions: STEP 0 prep/profile + critical rules in agent prompts
 - [x] STEP 0 LLM full-file profile (`llm_file_profile`: markdown Documents → `ready`/`partial`/`blocked`; graph short-circuit; fail closed; no structural retry loops)
+- [x] STEP 0 runs at column-review (`prepare-columns`), cached on `documents.profile.file_profile`, reused on ask (no re-scan per question)
 - [x] Legacy heuristic quality pipeline kept opt-in (`RUN_LEGACY_QUALITY_PIPELINE`) for tests / fallback
 - [x] Explorer sandbox self-repair (`EXPLORER_MAX_RETRIES`, default 1) + AST lint for DataFrame boolean context; critic revisions default off
 - [x] Quality / file-profile unit tests (`tests/quality/`, including markdown full-file helpers)

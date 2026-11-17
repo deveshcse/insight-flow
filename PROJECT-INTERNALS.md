@@ -176,7 +176,7 @@ insight-flow/
 | `models/` | SQLAlchemy ORM |
 | `schemas/` | Pydantic request/response DTOs |
 | `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions |
-| `connectors/` | CSV prep, **llm_file_profile** (full-file markdown → LLM verdict), optional legacy **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
+| `connectors/` | CSV prep, **llm_file_profile** (full-file markdown → LLM verdict, cached at prepare-columns), optional legacy **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
 | `tests/quality/` | File-profile + legacy DQ unit/property/regression tests |
 | `llm/` | Chat model factory (Google / Groq / OpenRouter stub) |
 | `core/` | Settings, JWT/password, cookies, deps, Supabase client |
@@ -381,7 +381,7 @@ flowchart LR
 
 **Frontend:** `DocumentAttachmentPicker` in the composer (paperclip) — upload, list, expand CSV profile, **add** to multi-attachment chips. Chat submit requires ≥1 configured CSV.
 
-**Column review sheet:** On open for an unconfigured CSV, `prepare-columns` runs then **auto-saves** defaults (`PUT /columns`). Fields stay editable; **Done** persists dirty edits and closes. Profiling is **one file at a time**; user can ask or attach the next CSV afterward.
+**Column review sheet:** On open for an unconfigured CSV, `prepare-columns` runs STEP 0 + column drafts then **auto-saves** defaults (`PUT /columns`, including `profile.file_profile`). Fields stay editable; **Done** persists dirty edits and closes. Profiling is **one file at a time**; user can ask or attach the next CSV afterward.
 
 Ownership is enforced on every document and analysis route: User B cannot read User A’s docs/conversations by ID (isolation tests still listed as a progress checklist item).
 
@@ -389,9 +389,16 @@ Ownership is enforced on every document and analysis route: User B cannot read U
 
 ## 9. CSV profiling & prep
 
-Upload UI profile vs analysis-time **LLM full-file gate** (STEP 0). Heuristic detectors are **not** the live usability authority — file shapes vary too much.
+Column-review **LLM full-file gate** (STEP 0) is cached on the document; ask-time reuses it. Heuristic detectors are **not** the live usability authority — file shapes vary too much.
 
-### A) Upload-time profile (`csv_profiler`)
+### A) Upload-time / column-review profile (`prepare-columns`)
+
+`POST /documents/{id}/prepare-columns` (column review sheet) now runs **both**:
+
+1. **STEP 0** `profile_file_with_llm` (sequential batch full-file scan) → cached as `documents.profile.file_profile`
+2. **Column drafts** `column_profiler.profile_csv_for_columns` (sample rows + LLM descriptions)
+
+Auto-save via `PUT /columns` persists `file_profile` with the column metadata. Ask-time analysis **reuses** that cache (slice + light prep only) instead of re-scanning. Missing cache (older docs) falls back to a live STEP 0 run.
 
 Lightweight summary stored on `documents.profile`:
 
@@ -407,16 +414,17 @@ Used for UI summary and starter suggestions. (Live upload may still set `profile
 
 ### C) Analysis-time STEP 0 (`csv_prep.prepare_csv_bytes`)
 
-Runs when a question is asked (per selected file). **No DataFrames in `CsvQAState`** — only JSON-friendly `prep_profile` and closed-over frames for the explorer.
+Preferentially uses **`documents.profile.file_profile`** produced at column review. Live LLM scan runs only when that cache is missing. Ask path still downloads CSV bytes to slice/prep the DataFrame. **No DataFrames in `CsvQAState`** — only JSON-friendly `prep_profile` and closed-over frames for the explorer.
 
 Order of work:
 
-1. Parse **entire** CSV as text (`csv` module / string cells — no silent type coercion)
-2. Render **full file** as markdown table `langchain_core.documents.Document` part(s) (`llm_file_profile`) — every data row, chunked by `FILE_PROFILE_ROWS_PER_CHUNK` with `<!-- row:N -->` absolute indices
-3. **One** structured LLM call (`FILE_PROFILE_SYSTEM`) → `analysis_status`: `ready` | `partial` | `blocked`, usable/ignored ranges, `data_handling`, assumptions / `needs_user_confirm`
-4. Deterministically slice to usable ranges (empty frame when `blocked`)
-5. Light prep: column config, strip, optional numeric/date coerce **only if not blocked**
-6. Build `prep_profile` / `profile_text` + `data_quality_report` mapped from the LLM verdict
+1. Resolve verdict: cached `file_profile` if present, else live scan:
+   - Parse **entire** CSV as text (`csv` module / string cells — no silent type coercion)
+   - Render **full file** as markdown table `Document` part(s) — chunked by `FILE_PROFILE_ROWS_PER_CHUNK` with `<!-- row:N -->` absolute indices
+   - **Sequential batch scan** (`FILE_PROFILE_SYSTEM`): pack consecutive parts under `FILE_PROFILE_MAX_PROMPT_CHARS`, one structured LLM call per batch, **merge** into `analysis_status` (`ready` | `partial` | `blocked`)
+2. Deterministically slice to usable ranges (empty frame when `blocked`)
+3. Light prep: column config, strip, optional numeric/date coerce **only if not blocked**
+4. Build `prep_profile` / `profile_text` + `data_quality_report` mapped from the verdict
 
 Legacy `connectors/quality/` detect→diagnose→act remains in-tree for tests / opt-in via `RUN_LEGACY_QUALITY_PIPELINE=true` — **off by default**.
 
@@ -424,9 +432,11 @@ Legacy `connectors/quality/` detect→diagnose→act remains in-tree for tests /
 flowchart TB
   Bytes[CSV bytes from Storage] --> Text[Parse all rows as text]
   Text --> MD["Markdown Documents (full file)"]
-  MD --> LLM["LLM structured verdict"]
-  LLM -->|ready / partial| Slice[Slice usable ranges]
-  LLM -->|blocked| Empty[Empty frame + data_handling]
+  MD --> Batches["Sequential batches ≤ MAX_PROMPT_CHARS"]
+  Batches --> LLM["LLM verdict per batch"]
+  LLM --> Merge[Merge ranges / findings]
+  Merge -->|ready / partial| Slice[Slice usable ranges]
+  Merge -->|blocked| Empty[Empty frame + data_handling]
   Slice --> Prep[Light prep + profile]
   Empty --> Prep
   Prep --> PrepProfile["prep_profile + analysis_status"]
@@ -661,7 +671,9 @@ sequenceDiagram
 | `CustomEvent("suggestions")` | “Ask next” / suggestion chips |
 | `RunFinished` | Seed conversation cache, navigate to `/app/c/:id` if new |
 
-**Timeline order in `AgentTrace` (analysis path):** `data_prep` (STEP 0 full-file LLM profile, with live `step_progress`) → discovery → (stop if blocked) → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer.
+**Timeline order in `AgentTrace` (analysis path):** `data_prep` (apply cached STEP 0 `file_profile`, or live scan if missing) → discovery → (stop if blocked) → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer.
+
+**Column review sheet:** prepare-columns runs STEP 0 + column descriptions before the file is askable; `file_profile` is auto-saved with columns.
 
 **Package layout (`app/services/agui_service/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `suggest_path.py`, `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.services.agui_service import stream_agui_run`.
 
@@ -945,7 +957,7 @@ Use this as a spoken outline.
 
 ### Level 3 — Data plane
 
-> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row that includes a JSON profile for CSVs. Column review auto-saves after prepare. A conversation can attach many CSVs; on ask we download each selected file and run STEP 0: render the **entire** CSV as markdown Documents, ask the LLM for `ready` / `partial` / `blocked`, slice usable rows, then hand named DataFrames plus `data_handling` to the graph. Heuristic detectors are not the live gate — file shapes vary too much. Blocked files fail closed without planner/explorer retries.
+> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row that includes a JSON profile for CSVs. Column review runs STEP 0 (full-file LLM usability scan) plus column descriptions, then auto-saves — including cached `profile.file_profile`. A conversation can attach many CSVs; on ask we download each selected file and **reuse** the cached verdict (live STEP 0 only if missing), slice usable rows, then hand named DataFrames plus `data_handling` to the graph. Heuristic detectors are not the live gate — file shapes vary too much. Blocked files fail closed without planner/explorer retries.
 
 ### Level 4 — Agents
 
@@ -992,7 +1004,7 @@ Optional agent controls:
 - `CRITIC_MAX_REVISIONS=1`
 - `EXPLORER_MAX_RETRIES=1` (sandbox self-repair attempts)
 - `CRITIC_MAX_REVISIONS=0` (no explorer bounce by default)
-- `FILE_PROFILE_USE_LLM=true` / `FILE_PROFILE_ROWS_PER_CHUNK=250`
+- `FILE_PROFILE_USE_LLM=true` / `FILE_PROFILE_ROWS_PER_CHUNK=250` / `FILE_PROFILE_MAX_PROMPT_CHARS=350000`
 - `RUN_LEGACY_QUALITY_PIPELINE=false` / `QUALITY_USE_LLM=false` / `QUALITY_AUTO_APPLY_CONFIDENCE=0.8`
 
 Optional LangSmith latency tracing:
@@ -1011,7 +1023,7 @@ Optional LangSmith latency tracing:
 |------|----------------|
 | **Agent** | A LangGraph node with a specialized job |
 | **AG-UI** | Protocol + SSE events for live agent UIs |
-| **STEP 0** | Full-file markdown → LLM usability verdict → slice usable rows → light prep/profile |
+| **STEP 0** | Full-file markdown → LLM usability verdict (cached at column review) → slice usable rows → light prep/profile |
 | **analysis_status** | `ready` / `partial` / `blocked` — graph gate from STEP 0 |
 | **data_handling** | Disclosure note: which ranges used/ignored and why |
 | **QualitySignal / QualityDiagnosis** | Legacy detector path (opt-in); not the live gate |

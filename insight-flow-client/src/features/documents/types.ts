@@ -7,6 +7,21 @@ export type ColumnProfile = {
   sample_values: unknown[]
 }
 
+export type FileProfileVerdict = {
+  analysis_status?: "ready" | "partial" | "blocked"
+  usable_row_ranges?: { start: number; end: number }[]
+  ignored_row_ranges?: { start: number; end: number }[]
+  findings?: string[]
+  data_handling?: string
+  needs_user_confirm?: boolean
+  assumptions?: string[]
+  rows_before?: number
+  rows_after?: number
+  document_parts?: number
+  parts_sent?: number
+  profile_batches?: number
+}
+
 export type DocumentProfile = {
   format: string
   row_count: number
@@ -18,6 +33,8 @@ export type DocumentProfile = {
   columns: ColumnProfile[]
   sample_rows: Record<string, unknown>[]
   profile_text?: string | null
+  /** Cached STEP 0 full-file usability verdict (set during prepare-columns). */
+  file_profile?: FileProfileVerdict | null
 }
 
 export type DocumentColumn = {

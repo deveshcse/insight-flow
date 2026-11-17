@@ -116,10 +116,20 @@ def _load_and_prep(
     *,
     filename: str = "upload.csv",
     column_config: list[dict[str, Any]] | None = None,
+    cached_file_profile: dict[str, Any] | None = None,
 ):
     return prepare_csv_bytes(
-        csv_bytes, filename=filename, column_config=column_config
+        csv_bytes,
+        filename=filename,
+        column_config=column_config,
+        cached_file_profile=cached_file_profile,
     )
+
+
+def _cached_verdict_for_frame(frame: CsvFrameInput) -> dict[str, Any] | None:
+    from app.connectors.llm_file_profile import cached_file_profile_from_document_profile
+
+    return cached_file_profile_from_document_profile(frame.profile)
 
 
 @traceable(
@@ -138,6 +148,7 @@ def _prepare_frames(
             frame.csv_bytes,
             filename=frame.filename,
             column_config=frame.column_config,
+            cached_file_profile=_cached_verdict_for_frame(frame),
         )
         dfs[alias] = df
         meta.append(

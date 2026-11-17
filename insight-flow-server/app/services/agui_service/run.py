@@ -110,7 +110,7 @@ async def stream_agui_run(
                 return
             for chunk in tracker.start(
                 "data_prep",
-                detail="Loading CSVs · STEP 0 prep + data quality…",
+                detail="Loading CSVs · applying cached STEP 0 profile…",
             ):
                 yield chunk
 

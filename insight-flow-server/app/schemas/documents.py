@@ -27,6 +27,8 @@ class DocumentProfile(BaseModel):
     columns: list[ColumnProfile] = Field(default_factory=list)
     sample_rows: list[dict[str, Any]] = Field(default_factory=list)
     profile_text: str | None = None
+    # Cached STEP 0 LLM full-file verdict (set during prepare-columns).
+    file_profile: dict[str, Any] | None = None
 
 
 class DocumentColumnPublic(BaseModel):

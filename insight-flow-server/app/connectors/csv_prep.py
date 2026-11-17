@@ -32,14 +32,26 @@ def prepare_csv_bytes(
     filename: str = "upload.csv",
     column_config: list[dict[str, Any]] | None = None,
     file_profile_use_llm: bool | None = None,
+    cached_file_profile: dict[str, Any] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """STEP 0 entry: full-file markdown LLM verdict → slice → light prep."""
+    """STEP 0 entry: cached or live LLM verdict → slice → light prep."""
     settings = get_settings()
-    verdict = profile_file_with_llm(
-        csv_bytes,
-        filename=filename,
-        use_llm=file_profile_use_llm,
-    )
+    if (
+        isinstance(cached_file_profile, dict)
+        and str(cached_file_profile.get("analysis_status") or "").strip()
+        in {"ready", "partial", "blocked"}
+    ):
+        verdict = dict(cached_file_profile)
+        assumptions = list(verdict.get("assumptions") or [])
+        if "reused cached STEP 0 file_profile" not in assumptions:
+            assumptions.append("reused cached STEP 0 file_profile")
+        verdict["assumptions"] = assumptions
+    else:
+        verdict = profile_file_with_llm(
+            csv_bytes,
+            filename=filename,
+            use_llm=file_profile_use_llm,
+        )
     header, data = load_csv_as_text_table(csv_bytes)
     status = str(verdict.get("analysis_status") or "blocked")
     usable = list(verdict.get("usable_row_ranges") or [])

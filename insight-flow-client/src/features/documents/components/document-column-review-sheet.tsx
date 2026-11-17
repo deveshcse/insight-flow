@@ -225,9 +225,12 @@ function ColumnReviewPanel({
       <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
         <span className="min-w-0 truncate">
           {isPreparing
-            ? "Profiling with sample rows…"
+            ? "Scanning file structure + columns…"
             : `${usedCount} used · ${ignoredCount} ignored`}
           {profile ? ` · ${profile.row_count.toLocaleString()} rows` : null}
+          {!isPreparing && profile?.file_profile?.analysis_status
+            ? ` · structure ${profile.file_profile.analysis_status}`
+            : null}
         </span>
         <Button
           type="button"
@@ -242,15 +245,37 @@ function ColumnReviewPanel({
           ) : (
             <RotateCcwIcon />
           )}
-          Re-run AI descriptions
+          Re-run file + column AI
         </Button>
       </div>
 
+      {!isPreparing && profile?.file_profile?.data_handling ? (
+        <div className="shrink-0 border-b px-4 py-2 text-xs text-muted-foreground">
+          <p className="wrap-break-words">
+            <span className="font-medium text-foreground">
+              Structure: {profile.file_profile.analysis_status ?? "unknown"}
+            </span>
+            {" — "}
+            {profile.file_profile.data_handling}
+          </p>
+        </div>
+      ) : null}
+
+      {!isPreparing && isConfigured && !profile?.file_profile ? (
+        <div className="shrink-0 border-b px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
+          No cached file-structure scan yet. Click “Re-run file + column AI” once so
+          questions can skip the heavy STEP 0 scan.
+        </div>
+      ) : null}
+
       <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
         {isPreparing ? (
-          <div className="flex h-64 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+          <div className="flex h-64 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-muted-foreground">
             <LoaderCircleIcon className="size-6 animate-spin" />
-            Reading columns and 50 sample rows…
+            <p>Scanning the full file for usable rows, then drafting column descriptions…</p>
+            <p className="text-xs">
+              Large CSVs may take a minute. This runs once and is reused for questions.
+            </p>
           </div>
         ) : prepare.isError && columns.length === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center gap-3 px-6 text-center">

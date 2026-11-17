@@ -160,8 +160,179 @@ def _blocked_verdict(reason: str) -> dict[str, Any]:
     }
 
 
+def _prompt_char_len(envelope: dict[str, Any], parts: list[dict[str, Any]]) -> int:
+    return len(json.dumps({**envelope, "parts": parts}, default=str))
+
+
+def part_row_span(part: dict[str, Any]) -> dict[str, int] | None:
+    meta = part.get("metadata") or {}
+    start = int(meta.get("row_start", 0))
+    end = int(meta.get("row_end", start))
+    if end > start:
+        return {"start": start, "end": end}
+    return None
+
+
+def batch_default_usable(parts: list[dict[str, Any]]) -> list[dict[str, int]]:
+    spans = [s for p in parts if (s := part_row_span(p))]
+    return merge_ranges(spans)
+
+
+def pack_parts_into_batches(
+    parts: list[dict[str, Any]],
+    *,
+    envelope: dict[str, Any],
+    max_chars: int,
+) -> list[list[dict[str, Any]]]:
+    """Pack consecutive markdown parts into prompt-sized batches (in order)."""
+    if not parts:
+        return []
+    budget = max(10_000, int(max_chars))
+    batches: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    for part in parts:
+        candidate = current + [part]
+        if current and _prompt_char_len(envelope, candidate) > budget:
+            batches.append(current)
+            current = [part]
+            continue
+        current = candidate
+    if current:
+        batches.append(current)
+    return batches
+
+
+def merge_ranges(ranges: list[dict[str, int]]) -> list[dict[str, int]]:
+    """Merge overlapping / adjacent half-open ranges."""
+    if not ranges:
+        return []
+    ordered = sorted(
+        (
+            {"start": int(r["start"]), "end": int(r["end"])}
+            for r in ranges
+            if int(r["end"]) > int(r["start"])
+        ),
+        key=lambda r: (r["start"], r["end"]),
+    )
+    if not ordered:
+        return []
+    out = [dict(ordered[0])]
+    for r in ordered[1:]:
+        last = out[-1]
+        if r["start"] <= last["end"]:
+            last["end"] = max(last["end"], r["end"])
+        else:
+            out.append(dict(r))
+    return out
+
+
+def subtract_ranges(
+    base: list[dict[str, int]], remove: list[dict[str, int]]
+) -> list[dict[str, int]]:
+    """Return base ranges with remove ranges punched out."""
+    if not base:
+        return []
+    if not remove:
+        return merge_ranges(base)
+    result = merge_ranges(base)
+    for cut in merge_ranges(remove):
+        next_result: list[dict[str, int]] = []
+        for span in result:
+            if cut["end"] <= span["start"] or cut["start"] >= span["end"]:
+                next_result.append(span)
+                continue
+            if span["start"] < cut["start"]:
+                next_result.append({"start": span["start"], "end": cut["start"]})
+            if cut["end"] < span["end"]:
+                next_result.append({"start": cut["end"], "end": span["end"]})
+        result = next_result
+    return result
+
+
+def merge_chunk_verdicts(
+    chunk_verdicts: list[dict[str, Any]], *, total_rows: int
+) -> dict[str, Any]:
+    """Combine per-batch verdicts into one file-level verdict."""
+    usable: list[dict[str, int]] = []
+    ignored: list[dict[str, int]] = []
+    findings: list[str] = []
+    assumptions: list[str] = []
+    handling_bits: list[str] = []
+    needs_confirm = False
+
+    for idx, verdict in enumerate(chunk_verdicts, start=1):
+        usable.extend(verdict.get("usable_row_ranges") or [])
+        ignored.extend(verdict.get("ignored_row_ranges") or [])
+        findings.extend(verdict.get("findings") or [])
+        assumptions.extend(verdict.get("assumptions") or [])
+        needs_confirm = needs_confirm or bool(verdict.get("needs_user_confirm"))
+        note = (verdict.get("data_handling") or "").strip()
+        if note:
+            handling_bits.append(f"batch {idx}/{len(chunk_verdicts)}: {note}")
+
+    usable = merge_ranges(usable)
+    ignored = merge_ranges(ignored)
+    # Prefer ignore over use when a row appears in both.
+    usable = subtract_ranges(usable, ignored)
+
+    usable_rows = sum(r["end"] - r["start"] for r in usable)
+    if usable_rows <= 0:
+        status: AnalysisStatus = "blocked"
+        usable = []
+    elif usable_rows >= total_rows and not ignored:
+        status = "ready"
+        usable = [{"start": 0, "end": total_rows}] if total_rows else []
+    elif any(v.get("analysis_status") == "partial" for v in chunk_verdicts) or ignored:
+        status = "partial"
+    elif usable_rows < total_rows:
+        status = "partial"
+    else:
+        status = "ready"
+
+    # Dedupe findings / assumptions while preserving order.
+    def _uniq(items: list[str]) -> list[str]:
+        seen: set[str] = set()
+        out: list[str] = []
+        for item in items:
+            text = str(item).strip()
+            if not text or text in seen:
+                continue
+            seen.add(text)
+            out.append(text)
+        return out
+
+    findings = _uniq(findings)
+    assumptions = _uniq(assumptions)
+    assumptions.append(
+        f"STEP 0 scanned {len(chunk_verdicts)} sequential batch(es) covering the full file."
+    )
+
+    if handling_bits:
+        data_handling = "Data handling: " + " | ".join(handling_bits)
+    else:
+        data_handling = (
+            f"Data handling: status={status}; usable={usable}; ignored={ignored}."
+        )
+
+    return {
+        "analysis_status": status,
+        "usable_row_ranges": usable,
+        "ignored_row_ranges": ignored,
+        "findings": findings,
+        "data_handling": data_handling,
+        "needs_user_confirm": needs_confirm,
+        "assumptions": assumptions,
+        "rows_before": total_rows,
+        "rows_after": sum(r["end"] - r["start"] for r in usable),
+        "profile_batches": len(chunk_verdicts),
+    }
+
+
 def _normalize_verdict(
-    raw: FileProfileVerdictModel, *, total_rows: int
+    raw: FileProfileVerdictModel,
+    *,
+    total_rows: int,
+    default_usable: list[dict[str, int]] | None = None,
 ) -> dict[str, Any]:
     def _clamp_ranges(ranges: list[RowRangeModel]) -> list[dict[str, int]]:
         out: list[dict[str, int]] = []
@@ -176,10 +347,13 @@ def _normalize_verdict(
     ignored = _clamp_ranges(raw.ignored_row_ranges)
     status: AnalysisStatus = raw.analysis_status
     if status == "ready" and not usable and total_rows > 0:
-        usable = [{"start": 0, "end": total_rows}]
+        usable = list(default_usable) if default_usable else [{"start": 0, "end": total_rows}]
     if status in {"ready", "partial"} and not usable:
         status = "blocked"
     if status == "blocked":
+        # For a batch, blocked means none of this batch's rows are usable.
+        if default_usable:
+            ignored = merge_ranges([*ignored, *default_usable])
         usable = []
 
     data_handling = (raw.data_handling or "").strip()
@@ -202,6 +376,50 @@ def _normalize_verdict(
         "rows_before": total_rows,
         "rows_after": sum(r["end"] - r["start"] for r in usable),
     }
+
+
+_CACHEABLE_VERDICT_KEYS = (
+    "analysis_status",
+    "usable_row_ranges",
+    "ignored_row_ranges",
+    "findings",
+    "data_handling",
+    "needs_user_confirm",
+    "assumptions",
+    "rows_before",
+    "rows_after",
+    "document_parts",
+    "parts_sent",
+    "profile_batches",
+    "parts_sampled",
+)
+
+
+def cacheable_file_profile(verdict: dict[str, Any]) -> dict[str, Any]:
+    """Compact STEP 0 verdict safe to persist on ``documents.profile``."""
+    out: dict[str, Any] = {}
+    for key in _CACHEABLE_VERDICT_KEYS:
+        if key in verdict:
+            out[key] = verdict[key]
+    status = str(out.get("analysis_status") or "").strip()
+    if status not in {"ready", "partial", "blocked"}:
+        out["analysis_status"] = "blocked"
+    return out
+
+
+def cached_file_profile_from_document_profile(
+    profile: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Return a reusable STEP 0 verdict from a saved document profile, if any."""
+    if not isinstance(profile, dict):
+        return None
+    nested = profile.get("file_profile")
+    if not isinstance(nested, dict):
+        return None
+    status = str(nested.get("analysis_status") or "").strip()
+    if status not in {"ready", "partial", "blocked"}:
+        return None
+    return cacheable_file_profile(nested)
 
 
 def profile_file_with_llm(
@@ -247,47 +465,77 @@ def profile_file_with_llm(
     llm = get_chat_model(temperature=0)
     structured = llm.with_structured_output(FileProfileVerdictModel)
 
-    parts_payload = []
-    for doc in docs:
-        parts_payload.append(
-            {
-                "metadata": doc.metadata,
-                "markdown": doc.page_content,
-            }
-        )
-
-    human = {
+    parts_payload = [
+        {"metadata": doc.metadata, "markdown": doc.page_content} for doc in docs
+    ]
+    envelope = {
         "filename": filename,
         "header": header,
         "total_data_rows": total_rows,
         "column_count": len(header),
         "document_parts": len(docs),
-        "instruction": (
-            "The markdown parts cover the ENTIRE file. Decide ready / partial / "
-            "blocked. Cite 0-based half-open data-row ranges. Do not guess remaps "
-            "without a real header row in the block."
-        ),
-        "parts": parts_payload,
+        "instruction": "",
     }
+    batches = pack_parts_into_batches(
+        parts_payload,
+        envelope=envelope,
+        max_chars=settings.file_profile_max_prompt_chars,
+    )
+    chunk_verdicts: list[dict[str, Any]] = []
 
-    try:
-        result: FileProfileVerdictModel = structured.invoke(
-            [
-                SystemMessage(content=FILE_PROFILE_SYSTEM),
-                HumanMessage(content=json.dumps(human, default=str)),
-            ]
+    for batch_i, batch_parts in enumerate(batches, start=1):
+        default_usable = batch_default_usable(batch_parts)
+        span_note = ", ".join(
+            f"[{r['start']}, {r['end']})" for r in default_usable
+        ) or "[empty]"
+        instruction = (
+            f"This is batch {batch_i}/{len(batches)} of a sequential full-file scan. "
+            f"Only judge the rows in these parts (spans {span_note}). "
+            "Cite 0-based half-open data-row ranges inside those spans. "
+            "Do not guess remaps without a real header row in the block. "
+            "If this batch looks clean, analysis_status=ready and usable_row_ranges "
+            "may cover the batch spans; if only some rows are good, use partial; "
+            "if none are trustworthy, use blocked."
         )
-    except Exception as exc:  # noqa: BLE001
-        verdict = _blocked_verdict(
-            f"File profile LLM call failed ({exc}). Failing closed — no analysis."
-        )
-        verdict["header"] = header
-        verdict["document_parts"] = len(docs)
-        return verdict
+        human = {
+            **envelope,
+            "instruction": instruction,
+            "batch_index": batch_i,
+            "batch_count": len(batches),
+            "parts_sent": len(batch_parts),
+            "parts": batch_parts,
+        }
+        try:
+            result: FileProfileVerdictModel = structured.invoke(
+                [
+                    SystemMessage(content=FILE_PROFILE_SYSTEM),
+                    HumanMessage(content=json.dumps(human, default=str)),
+                ]
+            )
+        except Exception as exc:  # noqa: BLE001
+            verdict = _blocked_verdict(
+                f"File profile LLM call failed on batch {batch_i}/{len(batches)} "
+                f"({exc}). Failing closed — no analysis."
+            )
+            verdict["header"] = header
+            verdict["document_parts"] = len(docs)
+            verdict["parts_sent"] = sum(len(b) for b in batches[:batch_i])
+            verdict["profile_batches"] = batch_i
+            return verdict
 
-    verdict = _normalize_verdict(result, total_rows=total_rows)
+        chunk_verdicts.append(
+            _normalize_verdict(
+                result,
+                total_rows=total_rows,
+                default_usable=default_usable,
+            )
+        )
+
+    verdict = merge_chunk_verdicts(chunk_verdicts, total_rows=total_rows)
     verdict["header"] = header
     verdict["document_parts"] = len(docs)
+    verdict["parts_sent"] = len(parts_payload)
+    verdict["parts_sampled"] = False
     return verdict
 
 
