@@ -48,6 +48,14 @@ def _validate_filename(filename: str | None) -> tuple[str, str]:
     return name, ext
 
 
+def _loaded_columns(doc: Document) -> list:
+    """Read columns without triggering async lazy-load (MissingGreenlet)."""
+    loaded = doc.__dict__.get("columns")
+    if loaded is None:
+        return []
+    return list(loaded)
+
+
 def _to_public(doc: Document) -> DocumentPublic:
     profile: DocumentProfile | None = None
     if isinstance(doc.profile, dict):
@@ -64,7 +72,7 @@ def _to_public(doc: Document) -> DocumentPublic:
         profiled_at=doc.profiled_at,
         columns_configured_at=doc.columns_configured_at,
         columns=[
-            DocumentColumnPublic.model_validate(col) for col in (doc.columns or [])
+            DocumentColumnPublic.model_validate(col) for col in _loaded_columns(doc)
         ],
         created_at=doc.created_at,
     )
@@ -85,14 +93,15 @@ def _column_dicts_for_analysis(doc: Document) -> list[dict[str, Any]]:
             "is_ignored": col.is_ignored,
             "ignore_reason": col.ignore_reason,
         }
-        for col in (doc.columns or [])
+        for col in _loaded_columns(doc)
     ]
 
 
 def build_analysis_profile(doc: Document) -> dict[str, Any]:
     """Document-level profile merged with saved active column metadata for LLMs."""
     base: dict[str, Any] = dict(doc.profile) if isinstance(doc.profile, dict) else {}
-    active = [c for c in (doc.columns or []) if not c.is_ignored]
+    columns = _loaded_columns(doc)
+    active = [c for c in columns if not c.is_ignored]
     base["columns"] = [
         {
             "name": c.display_name,
@@ -113,7 +122,7 @@ def build_analysis_profile(doc: Document) -> dict[str, Any]:
             "display_name": c.display_name,
             "reason": c.ignore_reason,
         }
-        for c in (doc.columns or [])
+        for c in columns
         if c.is_ignored
     ]
     return base
@@ -132,7 +141,7 @@ async def upload_document(
         )
     if len(content) > max_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"File exceeds {settings.max_upload_size_mb} MB limit",
         )
 
@@ -147,7 +156,7 @@ async def upload_document(
     )
 
     try:
-        doc = await document_repo.create_document(
+        await document_repo.create_document(
             session,
             document_id=document_id,
             user_id=user.id,
@@ -160,11 +169,15 @@ async def upload_document(
             profiled_at=None,
         )
         await session.commit()
-        await session.refresh(doc)
     except Exception:
         storage_service.delete_object(storage_path)
         raise
 
+    # Re-load with selectinload so _to_public never hits async lazy-load.
+    doc = await document_repo.get_for_user(
+        session, document_id=document_id, user_id=user.id
+    )
+    assert doc is not None
     return _to_public(doc)
 
 
@@ -286,7 +299,9 @@ async def list_columns(
     session: AsyncSession, *, user: User, document_id: UUID
 ) -> list[DocumentColumnPublic]:
     doc = await _owned_document(session, user_id=user.id, document_id=document_id)
-    return [DocumentColumnPublic.model_validate(col) for col in (doc.columns or [])]
+    return [
+        DocumentColumnPublic.model_validate(col) for col in _loaded_columns(doc)
+    ]
 
 
 async def get_download(
