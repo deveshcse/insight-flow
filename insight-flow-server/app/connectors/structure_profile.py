@@ -170,13 +170,14 @@ def _sample_windows(
         w = 25
         spans.append((max(0, mid - w), min(n, mid + w)))
 
-    # Merge and trim to budget
-    spans = [(s, e) for s, e in merge_ranges(
-        [{"start": s, "end": e} for s, e in spans if e > s]
-    )]
+    # Merge overlapping windows, then trim to budget.
+    merged = merge_ranges(
+        [{"start": int(s), "end": int(e)} for s, e in spans if int(e) > int(s)]
+    )
+    span_pairs = [(int(r["start"]), int(r["end"])) for r in merged]
     rows_out: list[dict[str, Any]] = []
     used = 0
-    for start, end in spans:
+    for start, end in span_pairs:
         if used >= budget:
             break
         take = min(end - start, budget - used)
