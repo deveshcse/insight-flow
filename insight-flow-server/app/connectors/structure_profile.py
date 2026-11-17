@@ -447,3 +447,4 @@ def profile_file_structure(
         "signal_kinds": verdict["signal_kinds"],
         "header": header,
     }
+

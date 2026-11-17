@@ -4,9 +4,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import analysis, auth, documents, health
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
+from app.core.logging_setup import configure_logging
 from app.observability import apply_langsmith_env
 
 settings = get_settings()
+configure_logging(settings)
 apply_langsmith_env()
 
 app = FastAPI(

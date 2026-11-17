@@ -179,7 +179,7 @@ insight-flow/
 | `connectors/` | CSV prep, **llm_file_profile** (full-file markdown → LLM verdict, cached at prepare-columns), optional legacy **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
 | `tests/quality/` | File-profile + legacy DQ unit/property/regression tests |
 | `llm/` | Chat model factory (Google / Groq / OpenRouter via OpenAI-compatible API) |
-| `core/` | Settings, JWT/password, cookies, deps, Supabase client |
+| `core/` | Settings, JWT/password, cookies, deps, Supabase client, **file logging** (`logging_setup` → `logs/insight-flow.log`) |
 | `db/` | Async engine + session |
 
 ### Client features (`insight-flow-client/src/`)
@@ -1019,6 +1019,12 @@ Optional LangSmith latency tracing:
 - `LANGSMITH_PROJECT=insight-flow-local`
 - `LANGSMITH_WORKSPACE_ID` — if the key spans multiple workspaces
 - `LANGSMITH_ENDPOINT` — non-US region only
+
+Durable server logs (rotating file; survives terminal scroll):
+
+- Default file: `insight-flow-server/logs/insight-flow.log`
+- `LOG_LEVEL=INFO` / `LOG_DIR=logs` / `LOG_FILE_MAX_MB=10` / `LOG_FILE_BACKUP_COUNT=5`
+- `prepare_columns` and unhandled errors write full tracebacks there
 
 ---
 

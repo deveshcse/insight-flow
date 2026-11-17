@@ -46,6 +46,8 @@ Thumbs.db
 
 # Logs / local data
 *.log
+logs/
+insight-flow-server/logs/
 uploads/
 data/local/
 *.sqlite

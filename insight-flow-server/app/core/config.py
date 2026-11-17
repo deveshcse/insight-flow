@@ -138,6 +138,12 @@ class Settings(BaseSettings):
     )
     langsmith_endpoint: str = Field(default="", alias="LANGSMITH_ENDPOINT")
 
+    # Durable app logs (rotating file under insight-flow-server/logs by default).
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    log_dir: str = Field(default="logs", alias="LOG_DIR")
+    log_file_max_mb: int = Field(default=10, alias="LOG_FILE_MAX_MB")
+    log_file_backup_count: int = Field(default=5, alias="LOG_FILE_BACKUP_COUNT")
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

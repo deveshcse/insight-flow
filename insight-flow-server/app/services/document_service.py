@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+import logging
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -25,6 +26,8 @@ from app.schemas.documents import (
 )
 from app.services import storage_service
 from app.services.column_profiler import profile_csv_for_columns
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_EXTENSIONS = {".csv", ".xlsx", ".xls", ".pdf"}
 CONTENT_TYPES = {
@@ -245,6 +248,12 @@ async def prepare_columns(
         raise
     except Exception as exc:  # noqa: BLE001
         detail = str(exc) or exc.__class__.__name__
+        logger.exception(
+            "prepare_columns failed document_id=%s filename=%s: %s",
+            document_id,
+            doc.filename,
+            detail,
+        )
         # App-level failure (LLM / parse / validate) — not an upstream gateway.
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
