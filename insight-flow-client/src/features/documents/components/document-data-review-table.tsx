@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   createColumnHelper,
   tableFeatures,
@@ -52,9 +52,15 @@ export function DocumentDataReviewTable({
   const rowsQuery = useInfiniteDocumentRows(document.id, PAGE, true, startOffset)
   const saveProfile = useSaveFileProfile()
   const scrollRef = useRef<HTMLDivElement>(null)
+  const pendingScrollAdjust = useRef<{
+    height: number
+    top: number
+    loadedOffset: number
+  } | null>(null)
 
   const pages = rowsQuery.data?.pages
   const meta = pages?.[0]
+  const loadedOffset = pages?.[0]?.offset ?? startOffset
   const flatRows = useMemo(
     () => pages?.flatMap((page) => page.rows) ?? [],
     [pages]
@@ -157,6 +163,50 @@ export function DocumentDataReviewTable({
     rowsQuery.fetchNextPage,
   ])
 
+  useEffect(() => {
+    const first = virtualItems[0]
+    if (!first) return
+    if (
+      first.index > 15 ||
+      !rowsQuery.hasPreviousPage ||
+      rowsQuery.isFetchingPreviousPage
+    ) {
+      return
+    }
+    const el = scrollRef.current
+    if (el) {
+      pendingScrollAdjust.current = {
+        height: el.scrollHeight,
+        top: el.scrollTop,
+        loadedOffset,
+      }
+    }
+    void rowsQuery.fetchPreviousPage()
+  }, [
+    virtualItems,
+    loadedOffset,
+    rowsQuery.hasPreviousPage,
+    rowsQuery.isFetchingPreviousPage,
+    rowsQuery.fetchPreviousPage,
+  ])
+
+  // Keep the viewport anchored when earlier rows are prepended.
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    const pending = pendingScrollAdjust.current
+    if (!el || !pending) return
+    // Ignore stale pending from a failed upward fetch once later pages grow.
+    if (loadedOffset >= pending.loadedOffset) {
+      pendingScrollAdjust.current = null
+      return
+    }
+    const delta = el.scrollHeight - pending.height
+    if (delta > 0) {
+      el.scrollTop = pending.top + delta
+    }
+    pendingScrollAdjust.current = null
+  }, [flatRows.length, loadedOffset])
+
   // Keep the page input in sync with the first visible row (unless editing).
   useEffect(() => {
     if (pageFocused) return
@@ -169,6 +219,7 @@ export function DocumentDataReviewTable({
   }, [virtualItems, tableRows, pageFocused])
 
   useEffect(() => {
+    pendingScrollAdjust.current = null
     scrollRef.current?.scrollTo({ top: 0 })
   }, [startOffset])
 
@@ -176,7 +227,11 @@ export function DocumentDataReviewTable({
   const total = meta?.total_rows ?? 0
   const loaded = flatRows.length
   const colCount = Math.max(2, (meta?.columns.length || 0) + 2)
-  const currentPage = Math.floor(startOffset / PAGE) + 1
+  const loadingDirection = rowsQuery.isFetchingPreviousPage
+    ? "earlier"
+    : rowsQuery.isFetchingNextPage
+      ? "later"
+      : null
 
   function jumpToPage(raw: string) {
     const parsed = Number.parseInt(raw, 10)
@@ -290,9 +345,13 @@ export function DocumentDataReviewTable({
             </Button>
           </form>
           <span className="tabular-nums">
-            from row {(startOffset + 1).toLocaleString()}
-            {rowsQuery.isFetchingNextPage ? " · loading…" : ""}
-            {currentPage > 1 ? (
+            from row {(loadedOffset + 1).toLocaleString()}
+            {loadingDirection === "earlier"
+              ? " · loading earlier…"
+              : loadingDirection === "later"
+                ? " · loading…"
+                : ""}
+            {loadedOffset > 0 ? (
               <>
                 {" · "}
                 <button
