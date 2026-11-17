@@ -684,7 +684,9 @@ sequenceDiagram
 
 **Timeline order in `AgentTrace` (analysis path):** `data_prep` (STEP 0 load/quality, with live `step_progress`) → discovery → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer.
 
-**STEP pairing (`agui_service._StepTracker`):** `@ag-ui/client` `verifyEvents` rejects `STEP_FINISHED` for a step that was never started (and a second `STEP_STARTED` while still open). The server tracks open steps, auto-opens before finish when needed, re-opens `csv_explorer` on critic revision loops (`route_after_critic` → `csv_explorer` instead of blindly advancing `PIPELINE_STEPS`), and starts `synthesizer` immediately before the external token stream if critic did not already open it. Open steps are closed on interrupt / cancel / error before `RunFinished` / `RunError`.
+**Package layout (`app/services/agui_service/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `suggest_path.py`, `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.services.agui_service import stream_agui_run`.
+
+**STEP pairing (`steps.StepTracker`):** `@ag-ui/client` `verifyEvents` rejects `STEP_FINISHED` for a step that was never started (and a second `STEP_STARTED` while still open). The server tracks open steps, auto-opens before finish when needed, re-opens `csv_explorer` on critic revision loops (`route_after_critic` → `csv_explorer` instead of blindly advancing `PIPELINE_STEPS`), and starts `synthesizer` immediately before the external token stream if critic did not already open it. Open steps are closed on interrupt / cancel / error before `RunFinished` / `RunError`.
 
 **Client reset:** `useChatAsk` resets the live timeline only when `conversationId` changes (HITL pending kept via ref). Clearing `pendingApproval` at resume start must not wipe in-flight steps.
 

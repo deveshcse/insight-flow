@@ -1,0 +1,145 @@
+"""Orchestrate an AG-UI SSE analysis run (thin entrypoint)."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import AsyncIterator
+from typing import Any
+from uuid import UUID, uuid4
+
+from ag_ui.core import RunErrorEvent, RunStartedEvent
+from ag_ui.core.types import RunAgentInput
+from ag_ui.encoder import EventEncoder
+from fastapi import HTTPException, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agents.intent import classify_question_intent
+from app.models.user import User
+from app.services.agui_service.context import AguiRunContext
+from app.services.agui_service.finalize import (
+    stream_gate_cancelled,
+    stream_interrupt,
+)
+from app.services.agui_service.graph_stream import stream_graph_updates
+from app.services.agui_service.parse import (
+    forwarded_props,
+    parse_document_ids,
+    resume_command_value,
+)
+from app.services.agui_service.prepare import prepare_new_ask, prepare_resume
+from app.services.agui_service.steps import StepTracker
+from app.services.agui_service.suggest_path import stream_suggestion_path
+from app.services.agui_service.synthesizer import stream_synthesizer
+from app.services.conversation_docs import (
+    docs_to_frame_inputs,
+    load_csv_docs_for_user,
+)
+
+
+async def stream_agui_run(
+    session: AsyncSession,
+    *,
+    user: User,
+    input_data: RunAgentInput,
+    accept: str | None,
+    request: Request | None = None,
+) -> AsyncIterator[str]:
+    encoder = EventEncoder(accept=accept)
+
+    def encode(event: Any) -> str:
+        return encoder.encode(event)
+
+    tracker = StepTracker(encode)
+    props = forwarded_props(input_data)
+    resume_value = resume_command_value(input_data)
+    ctx = AguiRunContext(
+        session=session,
+        user=user,
+        input_data=input_data,
+        request=request,
+        encode=encode,
+        tracker=tracker,
+        cancel_event=threading.Event(),
+        run_id=input_data.run_id or str(uuid4()),
+        thread_id=input_data.thread_id or str(uuid4()),
+        resume_value=resume_value,
+        is_resume=resume_value is not None,
+    )
+
+    try:
+        document_ids = parse_document_ids(props)
+        if not document_ids:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="document_ids or document_id is required in forwardedProps",
+            )
+        if props.get("conversation_id"):
+            ctx.conversation_id = UUID(str(props["conversation_id"]))
+
+        ctx.docs = await load_csv_docs_for_user(
+            session, user=user, document_ids=document_ids
+        )
+        ctx.primary = ctx.docs[0]
+        ctx.frame_inputs = docs_to_frame_inputs(ctx.docs)
+
+        if ctx.is_resume:
+            await prepare_resume(ctx)
+            yield encode(
+                RunStartedEvent(
+                    thread_id=ctx.thread_id,
+                    run_id=ctx.run_id,
+                    input=input_data,
+                )
+            )
+            for chunk in tracker.start(
+                "approval_gate", detail="Resuming after approval…"
+            ):
+                yield chunk
+        else:
+            await prepare_new_ask(ctx)
+            yield encode(
+                RunStartedEvent(
+                    thread_id=ctx.thread_id,
+                    run_id=ctx.run_id,
+                    input=input_data,
+                )
+            )
+            if classify_question_intent(ctx.question) == "suggest_questions":
+                async for chunk in stream_suggestion_path(ctx):
+                    yield chunk
+                return
+            for chunk in tracker.start(
+                "data_prep",
+                detail="Loading CSVs · STEP 0 prep + data quality…",
+            ):
+                yield chunk
+
+        async for chunk in stream_graph_updates(ctx):
+            yield chunk
+        if ctx.run_completed:
+            return
+        if ctx.interrupt_payload is not None:
+            async for chunk in stream_interrupt(ctx):
+                yield chunk
+            return
+        if ctx.final_state.get("hitl_approved") is False:
+            async for chunk in stream_gate_cancelled(ctx):
+                yield chunk
+            return
+        async for chunk in stream_synthesizer(ctx):
+            yield chunk
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        for chunk in tracker.close_all(detail=detail):
+            yield chunk
+        yield encode(RunErrorEvent(message=detail, code=str(exc.status_code)))
+    except Exception as exc:  # noqa: BLE001
+        detail = str(exc) or exc.__class__.__name__
+        if "NOT_FOUND" in detail or "no longer available" in detail.lower():
+            detail = (
+                "LLM model unavailable. Set DEFAULT_LLM_MODEL to a current "
+                "Gemini model (e.g. gemini-3.1-flash-lite) and restart the API."
+            )
+        for chunk in tracker.close_all(detail=detail):
+            yield chunk
+        yield encode(RunErrorEvent(message=detail, code="analysis_failed"))
