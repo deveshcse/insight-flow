@@ -8,10 +8,9 @@ import {
   useInfiniteDocumentRows,
   useSaveFileProfile,
 } from "@/features/documents/hooks/use-documents"
-import {
-  applyStatusOverrides,
-  type RowStatus,
-} from "@/features/documents/lib/row-ranges"
+import { saveDocumentDataReviewSelection } from "@/features/documents/hooks/use-document-data-review-save"
+import { useDocumentDataReviewScroll } from "@/features/documents/hooks/use-document-data-review-scroll"
+import type { RowStatus } from "@/features/documents/lib/row-ranges"
 import type {
   Document,
   DocumentProfile,
@@ -27,7 +26,6 @@ import {
   DATA_REVIEW_ROW_HEIGHT,
   type RowView,
 } from "../components/document-data-review-types"
-import { useDocumentDataReviewScroll } from "./use-document-data-review-scroll"
 
 export function useDocumentDataReview(
   document: Document,
@@ -86,7 +84,6 @@ export function useDocumentDataReview(
       buildDataReviewColumns(meta?.columns || [], (rowIndex, status) => {
         setOverrides((prev) => ({ ...prev, [rowIndex]: status }))
       }),
-    // Rebuild when row statuses change — Table v9 can keep a stale checked state.
     [meta?.columns, data, statusFilter]
   )
 
@@ -144,38 +141,16 @@ export function useDocumentDataReview(
   }
 
   function handleSave() {
-    const fp = profile?.file_profile
-    const next = applyStatusOverrides(
+    saveDocumentDataReviewSelection({
+      documentId: document.id,
+      profile,
       fileTotal,
-      fp?.usable_row_ranges || [],
-      fp?.ignored_row_ranges || [],
-      overrides
-    )
-    saveProfile.mutate(
-      {
-        documentId: document.id,
-        payload: {
-          usable_row_ranges: next.usable,
-          ignored_row_ranges: next.ignored,
-          analysis_status: next.usable.length
-            ? next.ignored.length
-              ? "partial"
-              : "ready"
-            : "blocked",
-          needs_user_confirm: false,
-          data_handling:
-            meta?.data_handling ||
-            profile?.file_profile?.data_handling ||
-            undefined,
-        },
-      },
-      {
-        onSuccess: (saved) => {
-          setOverrides({})
-          onProfileSaved(saved)
-        },
-      }
-    )
+      overrides,
+      meta,
+      saveProfile,
+      onSuccess: onProfileSaved,
+      clearOverrides: () => setOverrides({}),
+    })
   }
 
   return {
