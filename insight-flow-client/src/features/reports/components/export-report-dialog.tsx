@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import { LoaderCircleIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -21,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Spinner } from "@/components/ui/spinner"
 import { exportReportPdf } from "@/features/reports/lib/export-report-pdf"
 
 export type ReportExportFormat = "pdf"
@@ -110,12 +110,16 @@ export function ExportReportDialog({
           <Button
             type="button"
             disabled={exporting}
+            aria-busy={exporting}
+            className="relative"
             onClick={() => void onExport()}
           >
+            <span className={exporting ? "invisible" : undefined}>Export</span>
             {exporting ? (
-              <LoaderCircleIcon className="size-3.5 animate-spin" />
+              <Spinner
+                aria-hidden
+              />
             ) : null}
-            {exporting ? "Exporting…" : "Export"}
           </Button>
         </DialogFooter>
       </DialogContent>

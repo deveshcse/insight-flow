@@ -33,7 +33,11 @@ const COLORS = [
   "var(--chart-5, #0891b2)",
 ]
 
-export function renderChart(chart: ChartSpec) {
+export function renderChart(
+  chart: ChartSpec,
+  options?: { animate?: boolean }
+) {
+  const animate = options?.animate !== false
   const data = chart.data
   const xKey = chart.x_key || Object.keys(data[0] || {})[0] || "name"
   const yKeys =
@@ -56,6 +60,7 @@ export function renderChart(chart: ChartSpec) {
           cy="50%"
           outerRadius={90}
           label
+          isAnimationActive={animate}
         >
           {data.map((_, index) => (
             <Cell key={index} fill={COLORS[index % COLORS.length]} />
@@ -83,6 +88,7 @@ export function renderChart(chart: ChartSpec) {
             stroke={COLORS[index % COLORS.length]}
             strokeWidth={2}
             dot={false}
+            isAnimationActive={animate}
           />
         ))}
       </LineChart>
@@ -105,6 +111,7 @@ export function renderChart(chart: ChartSpec) {
             stroke={COLORS[index % COLORS.length]}
             fill={COLORS[index % COLORS.length]}
             fillOpacity={0.25}
+            isAnimationActive={animate}
           />
         ))}
       </AreaChart>
@@ -125,6 +132,7 @@ export function renderChart(chart: ChartSpec) {
           fill={COLORS[index % COLORS.length]}
           radius={[4, 4, 0, 0]}
           maxBarSize={48}
+          isAnimationActive={animate}
         />
       ))}
     </BarChart>

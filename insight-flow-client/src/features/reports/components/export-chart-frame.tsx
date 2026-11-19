@@ -52,7 +52,7 @@ export function ExportChartFrame({ chart }: ExportChartFrameProps) {
           height: EXPORT_CHART_HEIGHT_PX,
         }}
       >
-        {renderChart(chart)}
+        {renderChart(chart, { animate: false })}
       </ResponsiveContainer>
     </div>
   )
