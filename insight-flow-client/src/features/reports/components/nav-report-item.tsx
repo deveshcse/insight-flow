@@ -6,20 +6,15 @@ import { usePathname } from "next/navigation"
 import {
   DownloadIcon,
   FileBarChartIcon,
-  FileTextIcon,
   MoreHorizontalIcon,
   Trash2Icon,
 } from "lucide-react"
-import { toast } from "sonner"
 
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -29,6 +24,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { DeleteReportDialog } from "@/features/reports/components/delete-report-dialog"
+import { ExportReportDialog } from "@/features/reports/components/export-report-dialog"
 import type { ReportSummary } from "@/features/reports/types"
 
 type NavReportItemProps = {
@@ -39,6 +35,7 @@ export function NavReportItem({ report }: NavReportItemProps) {
   const pathname = usePathname()
   const { isMobile } = useSidebar()
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const href = `/app/reports/${report.id}`
   const active = pathname === href
 
@@ -66,22 +63,10 @@ export function NavReportItem({ report }: NavReportItemProps) {
           side={isMobile ? "bottom" : "right"}
           align={isMobile ? "end" : "start"}
         >
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <DownloadIcon className="text-muted-foreground" />
-              <span>Export</span>
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              <DropdownMenuItem
-                onSelect={() => {
-                  toast.message("PDF export coming soon")
-                }}
-              >
-                <FileTextIcon className="text-muted-foreground" />
-                <span>PDF</span>
-              </DropdownMenuItem>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+          <DropdownMenuItem onSelect={() => setExportOpen(true)}>
+            <DownloadIcon className="text-muted-foreground" />
+            <span>Export</span>
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             variant="destructive"
@@ -92,6 +77,12 @@ export function NavReportItem({ report }: NavReportItemProps) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <ExportReportDialog
+        reportId={report.id}
+        reportTitle={report.title}
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+      />
       <DeleteReportDialog
         reportId={report.id}
         reportTitle={report.title}
