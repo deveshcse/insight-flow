@@ -380,7 +380,7 @@ flowchart LR
 | Re-profile | `POST /documents/{id}/profile` reloads CSV from storage |
 | Delete | DB delete + storage remove |
 
-**Frontend:** `DocumentAttachmentPicker` in the composer (paperclip) — upload, list, expand CSV profile, **add** to multi-attachment chips. Chat submit requires ≥1 configured CSV.
+**Frontend:** Composer bar keeps controls compact: paperclip (`DocumentAttachmentPicker`) to attach, spreadsheet icon+badge (`ComposerAttachedFiles`) to view/remove attached CSVs, brain icon (`LlmModelSelect`) for model choice — no separate “Analyzing” / “Model” rows. Chat submit requires ≥1 configured CSV.
 
 **Column review sheet:** On open for an unconfigured CSV, `prepare-columns` runs STEP 0 + column drafts then **auto-saves** defaults (`PUT /columns`, including `profile.file_profile`). Fields stay editable; **Done** persists dirty edits and closes. Profiling is **one file at a time**; user can ask or attach the next CSV afterward.
 
@@ -695,7 +695,7 @@ sequenceDiagram
 
 **Retry last ask:** On `RunError` / failed ask, `useChatAsk` keeps the last question + documents and shows `AskRetryBanner` above the composer (`Retry` re-runs the same ask; dismiss clears the banner). No automatic LLM provider retries. AG-UI emits early `CustomEvent(run_meta)` with `conversation_id` after prepare so failures still surface the real provider error (not “No conversation id”).
 
-**LLM model dropdown:** `GET /analysis/llm-options` returns providers/models with configured API keys (Google catalog includes `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-2.5-flash`). Chat shell `LlmModelSelect` persists choice in `localStorage` (`insightflow.llm`) and sends `llm_provider` / `llm_model` in AG-UI `forwardedProps`. Server applies a request-scoped override via `app.llm.runtime` (re-set inside thread-pool graph/synth workers).
+**LLM model dropdown:** `GET /analysis/llm-options` returns providers/models with configured API keys (Google catalog includes `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-2.5-flash`). Composer `LlmModelSelect` (icon trigger + menu) persists choice in `localStorage` (`insightflow.llm`) and ChatShell sends `llm_provider` / `llm_model` in AG-UI `forwardedProps`. Server applies a request-scoped override via `app.llm.runtime` (re-set inside thread-pool graph/synth workers).
 
 Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE generator so the event loop stays responsive.
 

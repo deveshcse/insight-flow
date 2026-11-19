@@ -1,5 +1,21 @@
 "use client"
 
+import { BrainCircuitIcon } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import type { LlmChoice } from "@/features/analysis/lib/llm-preference"
 import type { LlmOption } from "@/features/analysis/types"
 
@@ -22,32 +38,53 @@ export function LlmModelSelect({
     value?.id ||
     (value ? `${value.provider}:${value.model}` : options[0]?.id) ||
     ""
+  const selected =
+    options.find((option) => option.id === selectedId) || options[0]
+  const label = selected?.label || "Model"
 
   return (
-    <label className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-      <span className="shrink-0">Model</span>
-      <select
-        className="border-input bg-background h-8 min-w-0 max-w-56 flex-1 truncate rounded-md border px-2 text-xs text-foreground disabled:opacity-60"
-        value={selectedId}
-        disabled={disabled}
-        aria-label="LLM model"
-        onChange={(event) => {
-          const next = options.find((o) => o.id === event.target.value)
-          if (!next) return
-          onChange({
-            id: next.id,
-            provider: next.provider,
-            model: next.model,
-            label: next.label,
-          })
-        }}
-      >
-        {options.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={disabled}
+              aria-label={`Model: ${label}`}
+              className="text-muted-foreground"
+            >
+              <BrainCircuitIcon />
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="top">{label}</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" side="top" className="min-w-56">
+        <DropdownMenuLabel className="text-xs text-muted-foreground">
+          Model
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={selectedId}
+          onValueChange={(nextId) => {
+            const next = options.find((option) => option.id === nextId)
+            if (!next) return
+            onChange({
+              id: next.id,
+              provider: next.provider,
+              model: next.model,
+              label: next.label,
+            })
+          }}
+        >
+          {options.map((option) => (
+            <DropdownMenuRadioItem key={option.id} value={option.id}>
+              <span className="truncate">{option.label}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

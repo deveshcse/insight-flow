@@ -8,7 +8,6 @@ import {
   ChatEmptyState,
   ChatThread,
 } from "@/features/analysis/components/chat-thread"
-import { LlmModelSelect } from "@/features/analysis/components/llm-model-select"
 import { SuggestedQuestions } from "@/features/analysis/components/suggested-questions"
 import { useChatAsk } from "@/features/analysis/hooks/use-chat-ask"
 import { useChatAttachments } from "@/features/analysis/hooks/use-chat-attachments"
@@ -110,7 +109,7 @@ export function ChatShell({
         </h1>
       </header>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden pb-30">
+      <div className="relative min-h-0 flex-1 overflow-hidden pb-24">
         {isEmpty ? (
           <ChatEmptyState
             hasAttachments={attachedDocuments.length > 0}
@@ -141,7 +140,7 @@ export function ChatShell({
       </div>
 
       <div className="absolute inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
           {canRetry && retryQuestion ? (
             <AskRetryBanner
               question={retryQuestion}
@@ -159,19 +158,14 @@ export function ChatShell({
               onSelect={onSuggestion}
             />
           ) : null}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <LlmModelSelect
-              options={llmOptions}
-              value={llmChoice}
-              disabled={isRunning || Boolean(pendingApproval)}
-              onChange={setLlmChoice}
-            />
-          </div>
           <PromptComposer
             conversationId={conversationId}
             attachedDocuments={attachedDocuments}
             isRunning={isRunning || Boolean(pendingApproval)}
             statusLabel={statusLabel}
+            llmOptions={llmOptions}
+            llmChoice={llmChoice}
+            onLlmChange={setLlmChoice}
             onDocumentsChange={setAttachedDocuments}
             onAsk={(payload) =>
               ask({
