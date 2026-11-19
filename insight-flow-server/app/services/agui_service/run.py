@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
 
-from ag_ui.core import RunErrorEvent, RunStartedEvent
+from ag_ui.core import CustomEvent, RunErrorEvent, RunStartedEvent
 from ag_ui.core.types import RunAgentInput
 from ag_ui.encoder import EventEncoder
 from fastapi import HTTPException, Request, status
@@ -35,6 +35,32 @@ from app.services.conversation_docs import (
     docs_to_frame_inputs,
     load_csv_docs_for_user,
 )
+
+
+def _friendly_run_error(detail: str) -> str:
+    lower = detail.lower()
+    if "NOT_FOUND" in detail or "no longer available" in lower:
+        return (
+            "LLM model unavailable. Pick another model in the chat "
+            "dropdown, or set DEFAULT_LLM_MODEL and restart the API."
+        )
+    if "503" in detail or "unavailable" in lower or "high demand" in lower:
+        return (
+            "LLM provider is temporarily unavailable (high demand). "
+            "Switch model in the dropdown and retry."
+        )
+    return detail
+
+
+def _emit_run_meta(ctx: AguiRunContext) -> CustomEvent:
+    return CustomEvent(
+        name="run_meta",
+        value={
+            "conversation_id": str(ctx.conversation.id),
+            "created": ctx.created_new,
+            "document_ids": ctx.document_ids,
+        },
+    )
 
 
 async def stream_agui_run(
@@ -97,6 +123,7 @@ async def stream_agui_run(
                         input=input_data,
                     )
                 )
+                yield encode(_emit_run_meta(ctx))
                 for chunk in tracker.start(
                     "approval_gate", detail="Resuming after approval…"
                 ):
@@ -110,6 +137,7 @@ async def stream_agui_run(
                         input=input_data,
                     )
                 )
+                yield encode(_emit_run_meta(ctx))
                 if classify_question_intent(ctx.question) == "suggest_questions":
                     async for chunk in stream_suggestion_path(ctx):
                         yield chunk
@@ -136,16 +164,12 @@ async def stream_agui_run(
                 yield chunk
         except HTTPException as exc:
             detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+            detail = _friendly_run_error(detail)
             for chunk in tracker.close_all(detail=detail):
                 yield chunk
             yield encode(RunErrorEvent(message=detail, code=str(exc.status_code)))
         except Exception as exc:  # noqa: BLE001
-            detail = str(exc) or exc.__class__.__name__
-            if "NOT_FOUND" in detail or "no longer available" in detail.lower():
-                detail = (
-                    "LLM model unavailable. Pick another model in the chat "
-                    "dropdown, or set DEFAULT_LLM_MODEL and restart the API."
-                )
+            detail = _friendly_run_error(str(exc) or exc.__class__.__name__)
             for chunk in tracker.close_all(detail=detail):
                 yield chunk
             yield encode(RunErrorEvent(message=detail, code="analysis_failed"))

@@ -689,7 +689,7 @@ sequenceDiagram
 
 **Stop agents:** Composer shows a Stop control while a run is live (`useAguiRun.abort` → `HttpAgent.abortRun`). Server watches `request.is_disconnected` and a `cancel_event` to halt `stream_csv_qa` between prep/nodes and persist a short “Stopped” assistant note.
 
-**Retry last ask:** On `RunError` / failed ask, `useChatAsk` keeps the last question + documents and shows `AskRetryBanner` above the composer (`Retry` re-runs the same ask; dismiss clears the banner). No automatic LLM provider retries.
+**Retry last ask:** On `RunError` / failed ask, `useChatAsk` keeps the last question + documents and shows `AskRetryBanner` above the composer (`Retry` re-runs the same ask; dismiss clears the banner). No automatic LLM provider retries. AG-UI emits early `CustomEvent(run_meta)` with `conversation_id` after prepare so failures still surface the real provider error (not “No conversation id”).
 
 **LLM model dropdown:** `GET /analysis/llm-options` returns providers/models with configured API keys. Chat shell `LlmModelSelect` persists choice in `localStorage` (`insightflow.llm`) and sends `llm_provider` / `llm_model` in AG-UI `forwardedProps`. Server applies a request-scoped override via `app.llm.runtime` (re-set inside thread-pool graph/synth workers).
 

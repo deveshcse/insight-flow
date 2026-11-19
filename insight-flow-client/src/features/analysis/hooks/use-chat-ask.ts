@@ -23,9 +23,12 @@ export function useChatAsk(conversationId: string | null) {
   const { run, resolveApproval, resetLive, error, clearError, pendingApproval } =
     agui
   const pendingApprovalRef = useRef(pendingApproval)
-  pendingApprovalRef.current = pendingApproval
   const lastAskRef = useRef<AskPayload | null>(null)
   const [retryPayload, setRetryPayload] = useState<AskPayload | null>(null)
+
+  useEffect(() => {
+    pendingApprovalRef.current = pendingApproval
+  }, [pendingApproval])
 
   // Reset live timeline only when switching conversations — not when HITL
   // approval is cleared at the start of resume (that used to wipe in-flight UI

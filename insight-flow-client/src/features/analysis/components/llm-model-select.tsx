@@ -27,7 +27,7 @@ export function LlmModelSelect({
     <label className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
       <span className="shrink-0">Model</span>
       <select
-        className="border-input bg-background h-8 min-w-0 max-w-[14rem] flex-1 truncate rounded-md border px-2 text-xs text-foreground disabled:opacity-60"
+        className="border-input bg-background h-8 min-w-0 max-w-56 flex-1 truncate rounded-md border px-2 text-xs text-foreground disabled:opacity-60"
         value={selectedId}
         disabled={disabled}
         aria-label="LLM model"

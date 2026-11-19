@@ -144,6 +144,7 @@ export function useAguiRun() {
   const chartsRef = useRef<ChartSpec[]>([])
   const nextQuestionRef = useRef<SuggestedQuestion | null>(null)
   const resultRef = useRef<RunResult | null>(null)
+  const runErrorRef = useRef<string | null>(null)
   const toolArgsRef = useRef<Record<string, string>>({})
   const liveMessagesRef = useRef<ChatMessage[]>([])
   const pendingApprovalRef = useRef<HitlApproval | null>(null)
@@ -175,6 +176,7 @@ export function useAguiRun() {
     nextQuestionRef.current = null
     toolArgsRef.current = {}
     resultRef.current = null
+    runErrorRef.current = null
     questionRef.current = ""
     documentIdsRef.current = []
   }, [])
@@ -321,6 +323,7 @@ export function useAguiRun() {
 
       setIsRunning(true)
       setError(null)
+      runErrorRef.current = null
       setPendingApproval(null)
       pendingApprovalRef.current = null
       setIsResuming(false)
@@ -403,6 +406,7 @@ export function useAguiRun() {
             toolArgsRef,
             liveMessagesRef,
             resultRef,
+            runErrorRef,
           })
         )
 
@@ -494,9 +498,16 @@ export function useAguiRun() {
           }
         }
 
+        if (runErrorRef.current) {
+          throw new Error(runErrorRef.current)
+        }
+
         const final = resultRef.current
         if (!final?.conversationId) {
-          throw new Error("No conversation id returned from agent run")
+          throw new Error(
+            runErrorRef.current ||
+              "Analysis ended without a conversation id. Retry the question."
+          )
         }
 
         seedConversationCache(final, ids)
@@ -507,7 +518,8 @@ export function useAguiRun() {
 
         return final
       } catch (err) {
-        const message = formatAguiError(err)
+        const message =
+          runErrorRef.current || formatAguiError(err)
         setError(message)
         setStatusLabel(null)
         setLiveSteps((prev) =>
@@ -547,6 +559,7 @@ export function useAguiRun() {
       setIsResuming(true)
       setIsRunning(true)
       setError(null)
+      runErrorRef.current = null
       setPendingApproval(null)
       pendingApprovalRef.current = null
       setStatusLabel(
@@ -628,8 +641,13 @@ export function useAguiRun() {
             toolArgsRef,
             liveMessagesRef,
             resultRef,
+            runErrorRef,
           })
         )
+
+        if (runErrorRef.current) {
+          throw new Error(runErrorRef.current)
+        }
 
         const nested = (runResult.result || {}) as {
           conversation_id?: string
@@ -665,7 +683,7 @@ export function useAguiRun() {
         }
         return final
       } catch (err) {
-        const message = formatAguiError(err)
+        const message = runErrorRef.current || formatAguiError(err)
         setError(message)
         setStatusLabel(null)
         throw new Error(message)
@@ -748,6 +766,7 @@ type SubscriberDeps = {
   toolArgsRef: MutableRefObject<Record<string, string>>
   liveMessagesRef: MutableRefObject<ChatMessage[]>
   resultRef: MutableRefObject<RunResult | null>
+  runErrorRef: MutableRefObject<string | null>
 }
 
 function buildAguiSubscriber(deps: SubscriberDeps) {
@@ -769,6 +788,7 @@ function buildAguiSubscriber(deps: SubscriberDeps) {
     toolArgsRef,
     liveMessagesRef,
     resultRef,
+    runErrorRef,
   } = deps
 
   return {
@@ -886,6 +906,28 @@ function buildAguiSubscriber(deps: SubscriberDeps) {
     }: {
       event: { name: string; value: unknown }
     }) => {
+      if (event.name === "run_meta") {
+        const value = (event.value || {}) as {
+          conversation_id?: string
+          created?: boolean
+          document_ids?: string[]
+        }
+        const conversationId = String(value.conversation_id || "").trim()
+        if (conversationId) {
+          resultRef.current = {
+            conversationId,
+            created:
+              typeof value.created === "boolean"
+                ? value.created
+                : Boolean(resultRef.current?.created),
+            charts: resultRef.current?.charts || [],
+            documentIds: Array.isArray(value.document_ids)
+              ? value.document_ids.map(String)
+              : resultRef.current?.documentIds,
+          }
+        }
+        return
+      }
       if (event.name === "step_progress") {
         const value = (event.value || {}) as {
           step?: string
@@ -1106,11 +1148,15 @@ function buildAguiSubscriber(deps: SubscriberDeps) {
       setStatusLabel(null)
     },
     onRunErrorEvent: ({ event }: { event: { message?: string } }) => {
-      setError(event.message || "Analysis failed")
+      const message = event.message || "Analysis failed"
+      runErrorRef.current = message
+      setError(message)
       setStatusLabel(null)
     },
     onRunFailed: ({ error: runError }: { error: { message?: string } }) => {
-      setError(runError.message || "Analysis failed")
+      const message = runError.message || "Analysis failed"
+      runErrorRef.current = message
+      setError(message)
       setStatusLabel(null)
     },
   }
