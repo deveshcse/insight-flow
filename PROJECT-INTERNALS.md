@@ -459,7 +459,7 @@ If the sample LLM is over budget or errors, STEP 0 keeps **detector ranges** (do
 
 **`prep_profile` additions:** `analysis_status`, `data_handling`, `usable_row_ranges`, `ignored_row_ranges`, `needs_user_confirm`, `assumptions`, `file_profile_findings`. `data_quality_report` still nested for agent compatibility (`summary` / `implicit_filters` / `excluded_by_default` derived from the verdict).
 
-**Pandas sandbox (`pandas_explorer`):** LLM-written code runs with restricted builtins against named frames. Explorer self-repair capped at `EXPLORER_MAX_RETRIES` (default **1**). Critic does **not** bounce the explorer on hard failures by default (`CRITIC_MAX_REVISIONS=0`) — no structural re-profile / retry theater. AST lint still rejects DataFrame boolean context.
+**Pandas sandbox (`pandas_explorer`):** LLM-written code runs with restricted builtins against named frames. Explorer self-repair capped at `EXPLORER_MAX_RETRIES` (default **1**). Critic does **not** bounce the explorer on hard failures by default (`CRITIC_MAX_REVISIONS=0`) — no structural re-profile / retry theater. AST lint still rejects DataFrame boolean context. Result previews go through `connectors/jsonable.to_jsonable` so numpy scalars (`np.float64`, etc.) become Python builtins before PostgresSaver msgpack checkpointing.
 
 **DuckDB `CsvConnector`:** Implemented with sqlglot validation for read-only SQL, but **not wired into the live LangGraph CSV path**. Live analysis uses the pandas explorer.
 
@@ -622,6 +622,7 @@ Side modules (not separate graph nodes, but part of the agent system):
 | `agents/intent.py` | Deterministic chat intent (`suggest_questions` vs `analysis`) |
 | `agents/question_similarity.py` | Help suggestions avoid near-duplicate asks |
 | `connectors/pandas_explorer.py` | Load DF + sandboxed exec + boolean-context AST lint |
+| `connectors/jsonable.py` | Coerce numpy/pandas scalars → builtins for checkpoint/JSON safety |
 | `connectors/llm_file_profile.py` | Full-file markdown Documents → LLM usability verdict |
 | `connectors/quality/` | Legacy DQ detect → diagnose → act (opt-in / tests) |
 
@@ -694,7 +695,7 @@ sequenceDiagram
 
 **Retry last ask:** On `RunError` / failed ask, `useChatAsk` keeps the last question + documents and shows `AskRetryBanner` above the composer (`Retry` re-runs the same ask; dismiss clears the banner). No automatic LLM provider retries. AG-UI emits early `CustomEvent(run_meta)` with `conversation_id` after prepare so failures still surface the real provider error (not “No conversation id”).
 
-**LLM model dropdown:** `GET /analysis/llm-options` returns providers/models with configured API keys. Chat shell `LlmModelSelect` persists choice in `localStorage` (`insightflow.llm`) and sends `llm_provider` / `llm_model` in AG-UI `forwardedProps`. Server applies a request-scoped override via `app.llm.runtime` (re-set inside thread-pool graph/synth workers).
+**LLM model dropdown:** `GET /analysis/llm-options` returns providers/models with configured API keys (Google catalog includes `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-2.5-flash`). Chat shell `LlmModelSelect` persists choice in `localStorage` (`insightflow.llm`) and sends `llm_provider` / `llm_model` in AG-UI `forwardedProps`. Server applies a request-scoped override via `app.llm.runtime` (re-set inside thread-pool graph/synth workers).
 
 Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE generator so the event loop stays responsive.
 

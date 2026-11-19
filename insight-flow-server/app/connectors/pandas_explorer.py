@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from langsmith import traceable
 
+from app.connectors.jsonable import to_jsonable
 from app.observability.tracing import redact_trace_inputs
 
 FORBIDDEN_NODES = (
@@ -210,7 +211,7 @@ def chart_spec(
     x_key = str(reset.columns[0])
     y_keys = [str(c) for c in reset.columns[1:]]
     rows = reset.where(pd.notnull(reset), None).to_dict(orient="records")
-    data = [{str(k): _jsonable(v) for k, v in row.items()} for row in rows][:50]
+    data = [{str(k): to_jsonable(v) for k, v in row.items()} for row in rows][:50]
 
     payload: dict[str, Any] = {
         "type": chart_type,
@@ -345,7 +346,9 @@ def _to_preview(value: Any) -> Any:
             "type": "dataframe",
             "columns": list(sample.columns.astype(str)),
             "row_count": int(len(value)),
-            "rows": [{str(k): _jsonable(v) for k, v in row.items()} for row in rows],
+            "rows": [
+                {str(k): to_jsonable(v) for k, v in row.items()} for row in rows
+            ],
             "truncated": truncated,
         }
     if isinstance(value, pd.Series):
@@ -356,7 +359,7 @@ def _to_preview(value: Any) -> Any:
             "name": str(value.name) if value.name is not None else None,
             "row_count": int(len(value)),
             "rows": [
-                {"index": _jsonable(idx), "value": _jsonable(val)}
+                {"index": to_jsonable(idx), "value": to_jsonable(val)}
                 for idx, val in sample.items()
             ],
             "truncated": truncated,
@@ -367,31 +370,14 @@ def _to_preview(value: Any) -> Any:
         return {
             "type": "list",
             "row_count": len(items),
-            "rows": [_jsonable(item) for item in items[:MAX_RESULT_ROWS]],
+            "rows": [to_jsonable(item) for item in items[:MAX_RESULT_ROWS]],
             "truncated": truncated,
         }
     if _is_chart_dict(value):
-        return {"type": "chart", "chart": _jsonable(value)}
+        return {"type": "chart", "chart": to_jsonable(value)}
     if isinstance(value, dict):
-        return {"type": "dict", "value": {str(k): _jsonable(v) for k, v in value.items()}}
-    return {"type": "scalar", "value": _jsonable(value)}
-
-
-def _jsonable(value: Any) -> Any:
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, dict):
-        return {str(k): _jsonable(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(item) for item in value]
-    if hasattr(value, "item"):
-        try:
-            return value.item()
-        except Exception:  # noqa: BLE001
-            pass
-    if hasattr(value, "isoformat"):
-        try:
-            return value.isoformat()
-        except Exception:  # noqa: BLE001
-            return str(value)
-    return str(value)
+        return {
+            "type": "dict",
+            "value": {str(k): to_jsonable(v) for k, v in value.items()},
+        }
+    return {"type": "scalar", "value": to_jsonable(value)}

@@ -14,6 +14,12 @@ _llm_model: ContextVar[str | None] = ContextVar("llm_model", default=None)
 # Static allowlist — only options with configured API keys are returned to the UI.
 _CATALOG: list[dict[str, str]] = [
     {
+        "id": "google:gemini-3.5-flash-lite",
+        "provider": "google",
+        "model": "gemini-3.5-flash-lite",
+        "label": "Gemini 3.5 Flash Lite",
+    },
+    {
         "id": "google:gemini-3.1-flash-lite",
         "provider": "google",
         "model": "gemini-3.1-flash-lite",

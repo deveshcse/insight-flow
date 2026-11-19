@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 from app.connectors.quality.pipeline import format_quality_summary
@@ -156,23 +155,9 @@ def detect_long_format(columns: list[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 def jsonable(value: Any) -> Any:
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, (np.integer,)):
-        return int(value)
-    if isinstance(value, (np.floating,)):
-        return float(value)
-    if hasattr(value, "isoformat"):
-        try:
-            return value.isoformat()
-        except Exception:  # noqa: BLE001
-            return str(value)
-    if hasattr(value, "item"):
-        try:
-            return value.item()
-        except Exception:  # noqa: BLE001
-            pass
-    return str(value)
+    from app.connectors.jsonable import to_jsonable
+
+    return to_jsonable(value)
 
 
 # Back-compat aliases used by column_profiler / older imports.
