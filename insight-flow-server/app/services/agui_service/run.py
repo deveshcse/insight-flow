@@ -16,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.intent import classify_question_intent
 from app.llm.runtime import llm_override_scope
 from app.models.user import User
+from app.repositories.conversation_memory import find_reusable_answer
+from app.services.agui_service.chat_path import stream_conversational_path
 from app.services.agui_service.context import AguiRunContext
 from app.services.agui_service.finalize import (
     stream_gate_cancelled,
@@ -28,6 +30,7 @@ from app.services.agui_service.parse import (
     resume_command_value,
 )
 from app.services.agui_service.prepare import prepare_new_ask, prepare_resume
+from app.services.agui_service.reuse_path import stream_reuse_path
 from app.services.agui_service.steps import StepTracker
 from app.services.agui_service.suggest_path import stream_suggestion_path
 from app.services.agui_service.synthesizer import stream_synthesizer
@@ -138,8 +141,22 @@ async def stream_agui_run(
                     )
                 )
                 yield encode(_emit_run_meta(ctx))
-                if classify_question_intent(ctx.question) == "suggest_questions":
+                intent = classify_question_intent(ctx.question)
+                if intent == "conversational":
+                    async for chunk in stream_conversational_path(ctx):
+                        yield chunk
+                    return
+                if intent == "suggest_questions":
                     async for chunk in stream_suggestion_path(ctx):
+                        yield chunk
+                    return
+                prior = await find_reusable_answer(
+                    ctx.session,
+                    conversation_id=ctx.conversation.id,
+                    question=ctx.question,
+                )
+                if prior:
+                    async for chunk in stream_reuse_path(ctx, prior):
                         yield chunk
                     return
                 for chunk in tracker.start(

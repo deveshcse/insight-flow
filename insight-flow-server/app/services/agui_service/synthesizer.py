@@ -42,6 +42,8 @@ async def stream_synthesizer(ctx: AguiRunContext) -> AsyncIterator[str]:
     message_id = str(uuid4())
     yield encode(TextMessageStartEvent(message_id=message_id, role="assistant"))
     synth_queue: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue()
+    # Follow-ups omit the STEP 0 preamble unless status is blocked/partial.
+    final_state["include_data_handling"] = bool(ctx.include_data_handling)
 
     def _enqueue(item: tuple[str, Any] | None) -> None:
         loop.call_soon_threadsafe(synth_queue.put_nowait, item)

@@ -13,3 +13,19 @@ def test_analysis_intent() -> None:
     assert classify_question_intent("What is the total amount?") == "analysis"
     assert classify_question_intent("top 5 customers by sales") == "analysis"
     assert classify_question_intent("") == "analysis"
+    assert (
+        classify_question_intent(
+            "What is the total sales amount for each Gender?"
+        )
+        == "analysis"
+    )
+
+
+def test_conversational_intent() -> None:
+    assert classify_question_intent("hi") == "conversational"
+    assert classify_question_intent("hello") == "conversational"
+    assert classify_question_intent("fuck you") == "conversational"
+    assert classify_question_intent("i dont know") == "conversational"
+    assert classify_question_intent("idk") == "conversational"
+    assert classify_question_intent("thanks") == "conversational"
+    assert classify_question_intent("what can you do") == "conversational"

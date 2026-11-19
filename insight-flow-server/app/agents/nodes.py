@@ -817,6 +817,9 @@ def _synthesizer_messages(state: CsvQAState) -> list[BaseMessage]:
                     "data_handling": state.get("data_handling")
                     or _active_profile(state).get("data_handling")
                     or "",
+                    "include_data_handling": bool(
+                        state.get("include_data_handling", True)
+                    ),
                     "data_quality_report": (
                         _active_profile(state).get("data_quality_report") or {}
                     ),

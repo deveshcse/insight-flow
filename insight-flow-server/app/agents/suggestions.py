@@ -129,6 +129,17 @@ def _invoke_follow_up(
     )
 
 
+def _append_current_ask(asked: list[str], current: str) -> list[str]:
+    """Add the live user ask to the denylist without embedding self-compare."""
+    text = (current or "").strip()
+    if not text:
+        return asked
+    key = text.casefold()
+    if any(item.casefold() == key for item in asked):
+        return asked
+    return [*asked, text]
+
+
 def suggest_follow_up(
     *,
     filename: str,
@@ -138,9 +149,7 @@ def suggest_follow_up(
     asked: list[str] | None = None,
 ) -> dict[str, str] | None:
     asked_list = [q.strip() for q in (asked or []) if q and str(q).strip()]
-    current = question.strip()
-    if current and not is_duplicate_question(current, asked_list):
-        asked_list = [*asked_list, current]
+    asked_list = _append_current_ask(asked_list, question)
 
     llm = get_chat_model(temperature=0.4)
     structured = llm.with_structured_output(FollowUpSuggestion)

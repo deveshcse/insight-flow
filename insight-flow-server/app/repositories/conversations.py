@@ -164,28 +164,9 @@ async def add_message(
 async def list_asked_questions(
     session: AsyncSession, *, conversation_id: UUID
 ) -> list[str]:
-    """Prior user questions + previously suggested follow-ups for this thread."""
-    result = await session.execute(
-        select(ConversationMessage)
-        .where(ConversationMessage.conversation_id == conversation_id)
-        .order_by(ConversationMessage.created_at.asc())
+    """Prior analytical asks + follow-ups (skips conversational chitchat)."""
+    from app.repositories.conversation_memory import (
+        list_asked_questions as _list_asked,
     )
-    asked: list[str] = []
-    seen: set[str] = set()
-    for message in result.scalars().all():
-        candidates: list[str] = []
-        if message.role == "user" and (message.content or "").strip():
-            candidates.append(message.content.strip())
-        elif message.role == "assistant" and isinstance(message.meta, dict):
-            next_question = message.meta.get("next_question")
-            if isinstance(next_question, dict):
-                question = str(next_question.get("question") or "").strip()
-                if question:
-                    candidates.append(question)
-        for item in candidates:
-            key = item.casefold()
-            if key in seen:
-                continue
-            seen.add(key)
-            asked.append(item)
-    return asked
+
+    return await _list_asked(session, conversation_id=conversation_id)

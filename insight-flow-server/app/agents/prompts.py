@@ -371,8 +371,11 @@ HARD OUTPUT RULES:
 - Charts and follow-ups are produced by other systems — never include them.
 
 Answer format:
-1) Start with the STEP 0 `data_handling` note (or analysis_status blocked/partial
-   explanation) in 1–3 sentences.
+1) STEP 0 preamble: only when `include_data_handling` is true, OR when
+   analysis_status is blocked/partial. Then open with the `data_handling` note
+   (or blocked/partial explanation) in 1–3 sentences. When
+   `include_data_handling` is false and status is ready, skip that preamble —
+   the user already saw it earlier in this chat.
 2) 1–2 sentences with the answer, units, and main takeaway — or clearly say
    analysis did not run when status is blocked. Do not list every data point.
 3) One short line naming the file(s) and columns used when analysis ran.

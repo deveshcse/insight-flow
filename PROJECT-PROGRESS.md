@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
-**Last updated:** 2026-11-17  
-**Current focus:** LangSmith latency tracing enabled — run an ask and inspect waterfall; then optimize hotspots
+**Last updated:** 2026-11-19  
+**Current focus:** Verify conversational / reuse routing on a live chat; then Phase 6 chart polish
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -184,6 +184,10 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] `@ag-ui/client` HttpAgent live agent timeline + streamed answer
 - [x] Human-in-the-loop approval for large-scope runs (`approval_gate` + AG-UI interrupt/resume)
 - [x] Intent routing: “suggest questions” etc. skip full STEP 0 / explorer pipeline
+- [x] Conversational intent (`hi` / abuse / idk) → lightweight reply, no analysis
+- [x] Exact repeated analysis question → reuse prior answer + charts (`reuse_path`)
+- [x] Follow-up denylist: add live ask without embedding self-compare (`current ~ current`)
+- [x] STEP 0 `data_handling` preamble only on first analysis turn in a thread
 - [x] Live `data_prep` + `step_progress` events so Discovery is not a black box during STEP 0
 - [x] Stop agents control (composer) + server cancel on client disconnect
 - [x] Retry last ask banner after analysis failure (same question + documents; no auto LLM retries)

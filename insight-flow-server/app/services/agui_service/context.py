@@ -36,6 +36,7 @@ class AguiRunContext:
     conversation_id: UUID | None = None
     question: str = ""
     asked_questions: list[str] = field(default_factory=list)
+    include_data_handling: bool = True
     created_new: bool = False
     final_state: dict[str, Any] = field(default_factory=dict)
     merged_ui_state: dict[str, Any] = field(default_factory=dict)

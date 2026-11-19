@@ -571,7 +571,7 @@ flowchart LR
 | **approval_gate** | No | Estimate rows; attach warnings to HITL payload; `interrupt()` when over threshold |
 | **csv_explorer** | Yes (structured `PandasAnalysis`) | Write pandas → sandbox (AST lint + up to `EXPLORER_MAX_RETRIES` self-repair). Does **not** re-profile structure |
 | **critic** | Yes (structured `CriticVerdict`) | Verify vs question + STEP 0 report; default **no** explorer bounce on hard fail |
-| **synthesizer** | Yes (prose stream) | Lead with `data_handling`; answer or blocked disclosure; charts; follow-up |
+| **synthesizer** | Yes (prose stream) | Lead with `data_handling` on first analysis / blocked-partial; later ready answers skip preamble; charts; follow-up |
 
 Node-by-node handoff:
 
@@ -620,8 +620,9 @@ Side modules (not separate graph nodes, but part of the agent system):
 | `agents/chart_rules.py` | Prefer rule-based chart specs from tabular `query_result` |
 | `agents/chart_rules_util.py` | Chart type helpers (pie for small categorical totals) |
 | `agents/suggestions.py` | Starter / follow-up question suggestions from a profile |
-| `agents/intent.py` | Deterministic chat intent (`suggest_questions` vs `analysis`) |
-| `agents/question_similarity.py` | Help suggestions avoid near-duplicate asks |
+| `agents/intent.py` | Deterministic chat intent (`suggest_questions` / `conversational` / `analysis`) |
+| `agents/question_similarity.py` | Help suggestions avoid near-duplicate asks (candidates only — never self-compare the live ask) |
+| `repositories/conversation_memory.py` | Asked denylist (skips chitchat), prior-answer reuse lookup, STEP 0 preamble flag |
 | `connectors/pandas_explorer.py` | Load DF + sandboxed exec + boolean-context AST lint |
 | `connectors/jsonable.py` | Coerce numpy/pandas scalars → builtins for checkpoint/JSON safety |
 | `connectors/llm_file_profile.py` | Full-file markdown Documents → LLM usability verdict |
@@ -648,8 +649,12 @@ sequenceDiagram
 
   UI->>AG: RunAgentInput + Bearer
   AG-->>UI: RunStarted
-  alt suggest_questions intent
+  alt conversational intent
+    AG-->>UI: short synthesizer reply (no prep / pandas)
+  else suggest_questions intent
     AG-->>UI: discovery + synthesizer (lightweight, saved profiles)
+  else repeated analysis question
+    AG-->>UI: replay prior answer + charts (reuse_path)
   else analysis intent
     AG-->>UI: StepStarted(data_prep) + step_progress
     AG->>G: stream_csv_qa (STEP 0 then nodes)
@@ -682,7 +687,7 @@ sequenceDiagram
 
 **Prepare data sheet:** `document-column-review-sheet` + `useColumnReview` / `ColumnReviewFileContext` / `ColumnReviewColumnCard` — structure STEP 0 + column descriptions, **About this file** (`user_context`), per-column empty-fill policies, read-only ignore summary (no Data tab / no per-row toggles).
 
-**Package layout (`app/services/agui_service/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `suggest_path.py`, `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.services.agui_service import stream_agui_run`.
+**Package layout (`app/services/agui_service/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `chat_path.py` (conversational), `suggest_path.py`, `reuse_path.py` (repeat-question replay), `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.services.agui_service import stream_agui_run`.
 
 **Client package layout (`features/analysis/hooks/agui/`):** same ≤200-line rule — `types.ts`, `helpers.ts`, `create-http-agent.ts`, `run-ask.ts` / `settle-ask-result.ts`, `run-resume.ts`, `seed-conversation-cache.ts`, `build-agui-subscriber.ts` + `subscriber-steps-tools.ts` / `subscriber-custom.ts` / `subscriber-lifecycle.ts`. Public import stays `useAguiRun` from `hooks/use-agui-run`.
 
@@ -690,7 +695,12 @@ sequenceDiagram
 
 **Client reset:** `useChatAsk` resets the live timeline only when `conversationId` changes (HITL pending kept via ref). Clearing `pendingApproval` at resume start must not wipe in-flight steps.
 
-**Suggestion-only path:** `classify_question_intent` (`agents/intent.py`) detects asks like “suggest questions” / “what should I ask” and skips STEP 0 + planner/explorer/critic. Uses saved column profiles → short discovery + synthesizer answer listing starter questions.
+**Intent routing (`agents/intent.py` → `run.py`):**
+- **`conversational`** — greetings, abuse, “idk”, short non-data blurbs → `chat_path` (fixed short reply; no STEP 0 / planner / explorer).
+- **`suggest_questions`** — “suggest questions” / “what should I ask” → `suggest_path` (saved profiles → starter list; no full graph).
+- **`analysis`** — default. Before the graph, `find_reusable_answer` replays a prior non-lightweight assistant answer when the user repeats the same analytical question (`reuse_path`). Otherwise full prep + LangGraph.
+- Follow-up denylist adds the live ask by exact text only; embedding duplicate checks apply to **suggested candidates**, not `current ~ current`.
+- Synthesizer STEP 0 `data_handling` preamble runs on the **first** analysis answer in a thread (`include_data_handling`); later ready-status answers skip it (blocked/partial still disclose).
 
 **Stop agents:** Composer shows a Stop control while a run is live (`useAguiRun.abort` → `HttpAgent.abortRun`). Server watches `request.is_disconnected` and a `cancel_event` to halt `stream_csv_qa` between prep/nodes and persist a short “Stopped” assistant note.
 
@@ -726,7 +736,12 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 
 **Short-term graph memory:** LangGraph checkpointer keyed by `conversation.thread_id` (Postgres preferred; MemorySaver fallback). Powers HITL interrupt/resume across the AG-UI round-trip.
 
-**Not yet built:** long-term user preference memory (`memories` / `user_settings`).
+**Thread memory helpers (`repositories/conversation_memory.py`):**
+- `list_asked_questions` — denylist for follow-up chips; **excludes** conversational user turns
+- `find_reusable_answer` — exact normalized match to an earlier analysis ask → replay answer + charts
+- `has_prior_analysis` — drives `include_data_handling` so STEP 0 caveats are not repeated every turn
+
+**Not yet built:** long-term user preference memory (`memories` / `user_settings`); cross-question result caching beyond exact-question reuse (each new analytical ask still runs planner/explorer).
 
 ---
 
@@ -949,7 +964,8 @@ flowchart TB
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
 | Chart specs + Recharts | Deploy + production cookie/CORS hardening |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
-| Intent routing (suggestion-only skips full graph) + live `data_prep` / `step_progress` | |
+| Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
+| Follow-up denylist without self-compare; STEP 0 preamble only on first analysis turn | |
 | Stop agents (composer Stop + server cancel on disconnect) | |
 | LangGraph checkpointer (Postgres / Memory) | |
 | LangSmith tracing hooks (`LANGSMITH_*`, `@traceable` on prep/sandbox/synth) | AgentTrace UI step durations; OpenTelemetry collector export |

@@ -7,6 +7,7 @@ from uuid import uuid4
 from fastapi import HTTPException, status
 
 from app.repositories import conversations as conversation_repo
+from app.repositories.conversation_memory import has_prior_analysis
 from app.services.agui_service.context import AguiRunContext
 from app.services.agui_service.parse import latest_user_text
 from app.services.analysis_service import _title_from_question
@@ -67,6 +68,11 @@ async def prepare_new_ask(ctx: AguiRunContext) -> None:
     ctx.asked_questions = await conversation_repo.list_asked_questions(
         ctx.session, conversation_id=conversation.id
     )
+    ctx.include_data_handling = not await has_prior_analysis(
+        ctx.session,
+        conversation_id=conversation.id,
+        exclude_question=question,
+    )
     ctx.thread_id = conversation.thread_id
 
 
@@ -91,5 +97,10 @@ async def prepare_resume(ctx: AguiRunContext) -> None:
     ctx.question = latest_user_text(ctx.input_data.messages) or ""
     ctx.asked_questions = await conversation_repo.list_asked_questions(
         ctx.session, conversation_id=conversation.id
+    )
+    ctx.include_data_handling = not await has_prior_analysis(
+        ctx.session,
+        conversation_id=conversation.id,
+        exclude_question=ctx.question,
     )
     ctx.created_new = False
