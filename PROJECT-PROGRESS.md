@@ -23,7 +23,7 @@ Related specs:
 | LangGraph multi-agent | CSV path working; multi-file frames + citations |
 | Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
-| Deploy + polish | Backend Docker image + compose done; host deploy still open |
+| Deploy + polish | API + web Docker images + compose done; host deploy still open |
 
 ---
 
@@ -34,10 +34,10 @@ Related specs:
 cd insight-flow-server
 uv run dev
 
-# Or API in Docker (from repo root; binds :8000)
-docker compose up --build api
+# Full stack in Docker (from repo root; :8000 + :3000)
+docker compose up --build
 
-# Web
+# Web (local Node alternative)
 cd insight-flow-client
 npm run dev
 ```
@@ -210,7 +210,8 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Auth + isolation automated/manual acceptance tests
 - [ ] Synthetic demo dataset + scripted demo path
 - [ ] Root README (setup, env, run, migrate)
-- [ ] Deploy frontend (e.g. Vercel)
+- [x] Frontend Dockerfile (Next standalone, Node 24) + compose `web` service
+- [ ] Deploy frontend (Vercel or container host)
 - [x] Backend Dockerfile + root `docker-compose.yml` (uv Python 3.13 image; optional `RUN_MIGRATIONS`)
 - [ ] Deploy backend image to a container free tier
 - [ ] Production env secrets (JWT, Supabase, Resend, LLM keys)

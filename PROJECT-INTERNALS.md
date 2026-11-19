@@ -160,12 +160,14 @@ flowchart TB
 ```
 insight-flow/
 ├── .env / .env.example          # shared secrets (server loads these)
-├── docker-compose.yml           # backend API container (build + run)
+├── docker-compose.yml           # api + web containers (build + run)
 ├── project-plan.md
 ├── project-auth-plan.md
 ├── PROJECT-PROGRESS.md
 ├── PROJECT-INTERNALS.md         # this file
 ├── insight-flow-client/         # Next.js 16 App Router
+│   ├── Dockerfile               # standalone Next.js image (Node 24)
+│   └── .dockerignore
 └── insight-flow-server/         # FastAPI + LangGraph (uv, Python ≥3.13)
     ├── Dockerfile               # production-style API image (uv + Python 3.13)
     ├── docker-entrypoint.sh     # optional RUN_MIGRATIONS=true → alembic upgrade
@@ -212,7 +214,7 @@ Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO
 | FastAPI + Uvicorn | Async API, OpenAPI docs |
 | SQLAlchemy 2 async + asyncpg | App DB access |
 | Alembic + psycopg | Migrations (sync) |
-| Docker (uv Python 3.13 image) | Backend container for local/deploy (`Dockerfile` + root `docker-compose.yml`) |
+| Docker (uv Python 3.13 image) | Backend container (`insight-flow-server/Dockerfile`) |
 | PyJWT + Argon2 | Access JWT + password hashing |
 | pandas | Profiling + analysis |
 | LangGraph + langchain-* | Multi-agent orchestration |
@@ -223,7 +225,8 @@ Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO
 
 | Tech | Why |
 |------|-----|
-| Next.js 16 + React 19 | App Router UI |
+| Next.js 16 + React 19 | App Router UI (`output: "standalone"` for Docker) |
+| Docker (Node 24 Alpine) | Frontend container (`insight-flow-client/Dockerfile` + root compose `web`) |
 | TanStack Query | Server-state cache |
 | Axios (`withCredentials`) | REST + cookie refresh |
 | Zustand | In-memory access token |
@@ -1017,7 +1020,7 @@ flowchart TB
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
 | Chart specs + Recharts | Production cookie/CORS hardening on real deploy hosts |
-| Backend Docker image + compose (`insight-flow-server/Dockerfile`, root `docker-compose.yml`) | Frontend container / free-tier host wiring |
+| Backend + frontend Docker images + compose (`api` / `web`) | Free-tier host deploy + production cookie/CORS domains |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
@@ -1074,20 +1077,23 @@ uv sync
 uv run alembic upgrade head
 uv run dev
 
-# API via Docker (from repo root; uses root .env)
-# Compose forces API_HOST=0.0.0.0 inside the container.
-docker compose up --build api
+# Full stack via Docker (from repo root; uses root .env)
+docker compose up --build
+# API only: docker compose up --build api
 # Migrate: docker compose run --rm api alembic upgrade head
 # Or auto-migrate on start: RUN_MIGRATIONS=true docker compose up --build api
 
-# Web — http://localhost:3000
+# Web — local Node (alternative to compose `web`)
 cd insight-flow-client
 npm install
 # ensure .env.local has NEXT_PUBLIC_API_URL=http://localhost:8000
 npm run dev
 ```
 
-**Docker notes:** image is `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`; runs as non-root `appuser`; healthcheck hits `/health`; logs volume `api-logs` → `/app/logs`. Host `.env` `API_HOST=127.0.0.1` is fine for `uv run dev`; compose overrides host bind for the container.
+**Docker notes:**
+- **API:** `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`; non-root `appuser`; `/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`.
+- **Web:** Node 24 Alpine standalone (`output: "standalone"`); bake `NEXT_PUBLIC_APP_URL` / `NEXT_PUBLIC_API_URL` as **build args** (browser-facing `localhost` URLs, not docker-internal hostnames). Compose `web` waits for API healthy; publishes `:3000`.
+
 Minimum env to actually answer questions:
 
 - `JWT_SECRET`
