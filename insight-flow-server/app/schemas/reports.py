@@ -13,6 +13,7 @@ class ReportItemCreate(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     question: str | None = Field(default=None, max_length=4000)
     chart: dict[str, Any]
+    explorer_code: str | None = Field(default=None, max_length=100_000)
     conversation_id: UUID | None = None
     message_id: UUID | None = None
 
@@ -30,6 +31,7 @@ class ReportItemPublic(BaseModel):
     question: str | None = None
     show_question: bool = False
     chart: dict[str, Any]
+    explorer_code: str | None = None
     conversation_id: UUID | None = None
     message_id: UUID | None = None
     created_at: datetime

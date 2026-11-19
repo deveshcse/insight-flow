@@ -1,9 +1,21 @@
 "use client"
 
-import { LoaderCircleIcon, Trash2Icon } from "lucide-react"
+import { ChevronRightIcon, LoaderCircleIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import {
+  CodeBlock,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
+} from "@/components/ui/code-block"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { ChartBody } from "@/features/analysis/components/analysis-chart-body"
 import { parseCharts } from "@/features/analysis/lib/chart-spec"
 import { useReportMutations } from "@/features/reports/hooks/use-reports"
@@ -18,6 +30,7 @@ export function ReportItemCard({ reportId, item }: ReportItemCardProps) {
   const { removeItem } = useReportMutations()
   const chart = parseCharts([item.chart])[0]
   const removing = removeItem.isPending
+  const code = (item.explorer_code || "").trim()
 
   const remove = () => {
     removeItem.mutate(
@@ -77,6 +90,23 @@ export function ReportItemCard({ reportId, item }: ReportItemCardProps) {
       ) : (
         <p className="text-sm text-muted-foreground">Chart unavailable.</p>
       )}
+      {code ? (
+        <Collapsible className="mt-3">
+          <CollapsibleTrigger className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground [&[data-state=open]>svg]:rotate-90">
+            <ChevronRightIcon className="size-3.5 transition-transform" />
+            Verification code
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-2">
+            <CodeBlock size="sm">
+              <CodeBlockHeader>
+                <CodeBlockTitle>pandas</CodeBlockTitle>
+                <CodeBlockCopyButton value={code} />
+              </CodeBlockHeader>
+              <CodeBlockContent wrap>{code}</CodeBlockContent>
+            </CodeBlock>
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
     </div>
   )
 }

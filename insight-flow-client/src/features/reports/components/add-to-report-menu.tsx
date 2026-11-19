@@ -25,6 +25,7 @@ type AddToReportMenuProps = {
   question?: string | null
   conversationId?: string | null
   messageId?: string | null
+  explorerCode?: string | null
   disabled?: boolean
 }
 
@@ -33,6 +34,7 @@ export function AddToReportMenu({
   question,
   conversationId,
   messageId,
+  explorerCode,
   disabled = false,
 }: AddToReportMenuProps) {
   const router = useRouter()
@@ -53,6 +55,7 @@ export function AddToReportMenu({
           title: resolveChartReportTitle(chart, question),
           question: question || null,
           chart,
+          explorer_code: explorerCode?.trim() || null,
           conversation_id: conversationId || null,
           message_id: messageId || null,
         },

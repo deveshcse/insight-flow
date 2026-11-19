@@ -96,6 +96,7 @@ export function ChatThread({
                     question={priorUserQuestion(messages, index)}
                     conversationId={conversationId}
                     messageId={message.id}
+                    explorerCode={message.toolCode}
                     enableAddToReport={!isRunning}
                   />
                 ) : (

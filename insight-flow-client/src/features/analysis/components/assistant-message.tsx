@@ -20,6 +20,7 @@ type AssistantMessageProps = {
   question?: string | null
   conversationId?: string | null
   messageId?: string | null
+  explorerCode?: string | null
   enableAddToReport?: boolean
 }
 
@@ -30,6 +31,7 @@ export function AssistantMessage({
   question,
   conversationId,
   messageId,
+  explorerCode,
   enableAddToReport = false,
 }: AssistantMessageProps) {
   return (
@@ -67,6 +69,7 @@ export function AssistantMessage({
                 question={question}
                 conversationId={conversationId}
                 messageId={messageId}
+                explorerCode={explorerCode}
                 enableAddToReport={enableAddToReport}
               />
             ) : null}
@@ -76,6 +79,7 @@ export function AssistantMessage({
                 className="mt-3 opacity-90"
                 question={question}
                 conversationId={conversationId}
+                explorerCode={explorerCode}
                 enableAddToReport={false}
               />
             ) : null}

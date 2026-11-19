@@ -107,16 +107,21 @@ export function createLifecycleHandlers(deps: SubscriberDeps) {
         created?: boolean
         charts?: unknown
         next_question?: unknown
+        explorer_code?: unknown
       }
       const charts = parseCharts(nested.charts)
       const followUp =
         parseSuggestedQuestion(nested.next_question) ||
         nextQuestionRef.current
+      const explorerCode =
+        typeof nested.explorer_code === "string"
+          ? nested.explorer_code.trim()
+          : ""
       if (followUp) {
         nextQuestionRef.current = followUp
         setLiveNextQuestion(followUp)
       }
-      if (charts.length || followUp) {
+      if (charts.length || followUp || explorerCode) {
         if (charts.length) {
           chartsRef.current = charts
           setLiveCharts(charts)
@@ -128,6 +133,7 @@ export function createLifecycleHandlers(deps: SubscriberDeps) {
               ...next[i],
               charts: charts.length ? charts : next[i].charts,
               nextQuestion: followUp ?? next[i].nextQuestion,
+              toolCode: explorerCode || next[i].toolCode || null,
             }
             break
           }

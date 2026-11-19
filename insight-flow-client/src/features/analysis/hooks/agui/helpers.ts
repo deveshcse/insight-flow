@@ -63,6 +63,7 @@ export function toConversationMessage(
   const meta: Record<string, unknown> = {}
   if (message.charts?.length) meta.charts = message.charts
   if (message.nextQuestion) meta.next_question = message.nextQuestion
+  if (message.toolCode?.trim()) meta.explorer_code = message.toolCode.trim()
   return {
     id: message.id,
     role: message.role,

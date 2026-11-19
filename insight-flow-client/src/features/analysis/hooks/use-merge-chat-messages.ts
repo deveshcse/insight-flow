@@ -22,15 +22,23 @@ export function useMergeChatMessages(
       ? []
       : conversationMessages
           .filter((m) => m.role === "user" || m.role === "assistant")
-          .map((m) => ({
-            id: m.id,
-            role: m.role as "user" | "assistant",
-            content: m.content,
-            charts:
-              m.role === "assistant" ? chartsFromMeta(m.meta) : undefined,
-            nextQuestion:
-              m.role === "assistant" ? nextQuestionFromMeta(m.meta) : null,
-          }))
+          .map((m) => {
+            const code =
+              m.role === "assistant" &&
+              typeof m.meta?.explorer_code === "string"
+                ? m.meta.explorer_code.trim() || null
+                : null
+            return {
+              id: m.id,
+              role: m.role as "user" | "assistant",
+              content: m.content,
+              charts:
+                m.role === "assistant" ? chartsFromMeta(m.meta) : undefined,
+              nextQuestion:
+                m.role === "assistant" ? nextQuestionFromMeta(m.meta) : null,
+              toolCode: code,
+            }
+          })
 
     if (!conversationId) return liveMessages
     if (liveMessages.length === 0) return historyMessages

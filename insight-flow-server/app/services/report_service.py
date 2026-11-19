@@ -112,6 +112,7 @@ async def add_item(
         title=payload.title,
         question=payload.question,
         chart=payload.chart,
+        explorer_code=payload.explorer_code,
         conversation_id=payload.conversation_id,
         message_id=payload.message_id,
     )

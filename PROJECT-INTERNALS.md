@@ -773,7 +773,7 @@ Resolution order (`chart_rules` / synthesizer path):
 
 Type pick (`chart_rules_util.pick_chart_type`): temporal x → `line`; small categorical part-to-whole (2–6 rows, one metric, e.g. Gender / “each …”) → `pie` with `name_key`/`value_key`; otherwise `bar`.
 
-Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question into a user-owned report. Report page shows the question (larger/darker) above the chart title, then the chart.
+Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question + explorer `explorer_code` into a user-owned report. Report page shows the question (larger/darker) above the chart title, then the chart, with collapsible **Verification code**.
 
 ### Suggestions
 
@@ -853,6 +853,7 @@ erDiagram
     text question
     bool show_question
     jsonb chart
+    text explorer_code
     uuid conversation_id FK
     uuid message_id FK
   }
@@ -868,6 +869,8 @@ Alembic migration chain (high level):
 6. conversation_documents (multi-CSV attachments)  
 7. document_columns.empty_fill_strategy / empty_fill_value  
 8. reports + report_items  
+9. report_items.explorer_code  
+
 
 
 ---
@@ -918,7 +921,8 @@ flowchart TB
 1. Assistant answer includes a chart → **Add to Report** on the chart card  
 2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items`  
 3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
-4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name; body is charts only (question above each chart title)  
+4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name; body is charts (question above title) + collapsible verification code  
+
 
 
 5. Remove item or delete report from the report page (no confirm)

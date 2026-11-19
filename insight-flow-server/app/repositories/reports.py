@@ -64,10 +64,12 @@ async def add_item(
     title: str,
     question: str | None,
     chart: dict[str, Any],
+    explorer_code: str | None = None,
     conversation_id: UUID | None = None,
     message_id: UUID | None = None,
 ) -> ReportItem:
     position = await next_item_position(session, report_id=report.id)
+    code = (explorer_code or "").strip() or None
     item = ReportItem(
         id=uuid4(),
         report_id=report.id,
@@ -76,6 +78,7 @@ async def add_item(
         question=(question or "").strip() or None,
         show_question=False,
         chart=chart,
+        explorer_code=code,
         conversation_id=conversation_id,
         message_id=message_id,
     )

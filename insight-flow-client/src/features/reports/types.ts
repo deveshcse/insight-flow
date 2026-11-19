@@ -16,6 +16,7 @@ export type ReportItem = {
   question: string | null
   show_question: boolean
   chart: ChartSpec
+  explorer_code: string | null
   conversation_id: string | null
   message_id: string | null
   created_at: string
@@ -37,6 +38,7 @@ export type ReportItemCreatePayload = {
   title: string
   question?: string | null
   chart: ChartSpec
+  explorer_code?: string | null
   conversation_id?: string | null
   message_id?: string | null
 }

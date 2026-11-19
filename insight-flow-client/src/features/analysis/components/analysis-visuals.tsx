@@ -11,6 +11,7 @@ type AnalysisVisualsProps = {
   question?: string | null
   conversationId?: string | null
   messageId?: string | null
+  explorerCode?: string | null
   enableAddToReport?: boolean
 }
 
@@ -20,6 +21,7 @@ export function AnalysisVisuals({
   question,
   conversationId,
   messageId,
+  explorerCode,
   enableAddToReport = false,
 }: AnalysisVisualsProps) {
   if (!charts.length) return null
@@ -33,6 +35,7 @@ export function AnalysisVisuals({
           question={question}
           conversationId={conversationId}
           messageId={messageId}
+          explorerCode={explorerCode}
           enableAddToReport={enableAddToReport}
         />
       ))}
@@ -45,12 +48,14 @@ function ChartCard({
   question,
   conversationId,
   messageId,
+  explorerCode,
   enableAddToReport,
 }: {
   chart: ChartSpec
   question?: string | null
   conversationId?: string | null
   messageId?: string | null
+  explorerCode?: string | null
   enableAddToReport?: boolean
 }) {
   return (
@@ -67,6 +72,7 @@ function ChartCard({
             question={question}
             conversationId={conversationId}
             messageId={messageId}
+            explorerCode={explorerCode}
           />
         ) : null}
       </div>
