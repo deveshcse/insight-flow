@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.models.document import Document
 from app.models.user import User
 from app.repositories import documents as document_repo
+from app.connectors.empty_fill import normalize_empty_fill_strategy
 from app.schemas.documents import (
     DocumentColumnDraft,
     DocumentColumnPublic,
@@ -18,11 +19,8 @@ from app.schemas.documents import (
     DocumentDownloadResponse,
     DocumentProfile,
     DocumentPublic,
-    DocumentRowPublic,
-    DocumentRowsResponse,
     PrepareColumnsResponse,
     SaveColumnsRequest,
-    SaveFileProfileRequest,
 )
 from app.services import storage_service
 from app.services.column_profiler import profile_csv_for_columns
@@ -98,6 +96,10 @@ def _column_dicts_for_analysis(doc: Document) -> list[dict[str, Any]]:
             "sample_values": col.sample_values or [],
             "is_ignored": col.is_ignored,
             "ignore_reason": col.ignore_reason,
+            "empty_fill_strategy": normalize_empty_fill_strategy(
+                getattr(col, "empty_fill_strategy", None)
+            ),
+            "empty_fill_value": getattr(col, "empty_fill_value", None),
         }
         for col in _loaded_columns(doc)
     ]
@@ -210,13 +212,34 @@ async def prepare_columns(
         )
 
     content = storage_service.download_bytes(doc.storage_path)
+    prior_profile = doc.profile if isinstance(doc.profile, dict) else {}
+    prior_context = str(prior_profile.get("user_context") or "").strip() or None
+    prior_fills = {
+        str(col.original_name): {
+            "empty_fill_strategy": normalize_empty_fill_strategy(
+                getattr(col, "empty_fill_strategy", None)
+            ),
+            "empty_fill_value": getattr(col, "empty_fill_value", None),
+        }
+        for col in _loaded_columns(doc)
+    }
     try:
         from app.connectors.llm_file_profile import cacheable_file_profile
         from app.connectors.structure_profile import profile_file_structure
 
         # STEP 0: detectors + small LLM sample → rules → ranges (cached).
-        file_verdict = profile_file_structure(content, filename=doc.filename)
-        columns, profile = profile_csv_for_columns(content, filename=doc.filename)
+        file_verdict = profile_file_structure(
+            content,
+            filename=doc.filename,
+            user_context=prior_context,
+        )
+        columns, profile = profile_csv_for_columns(
+            content,
+            filename=doc.filename,
+            user_context=prior_context,
+        )
+        if prior_context:
+            profile["user_context"] = prior_context
         profile["file_profile"] = cacheable_file_profile(file_verdict)
         if file_verdict.get("rules") is not None:
             profile["file_profile"]["rules"] = file_verdict.get("rules")
@@ -273,6 +296,12 @@ async def prepare_columns(
             sample_values=list(c.get("sample_values") or []),
             is_ignored=bool(c.get("is_ignored")),
             ignore_reason=c.get("ignore_reason"),
+            empty_fill_strategy=prior_fills.get(str(c["original_name"]), {}).get(
+                "empty_fill_strategy", "leave"
+            ),
+            empty_fill_value=prior_fills.get(str(c["original_name"]), {}).get(
+                "empty_fill_value"
+            ),
         )
         for c in columns
     ]
@@ -331,6 +360,12 @@ async def save_columns(
             doc.profile.get("file_profile"), dict
         ):
             profile_dict["file_profile"] = dict(doc.profile["file_profile"])
+        # Persist analyst notes (empty string clears).
+        if payload.profile.user_context is not None:
+            text = str(payload.profile.user_context).strip()
+            profile_dict["user_context"] = text or None
+        elif isinstance(doc.profile, dict) and doc.profile.get("user_context"):
+            profile_dict["user_context"] = doc.profile.get("user_context")
 
     doc = await document_repo.replace_columns(
         session,
@@ -369,171 +404,6 @@ async def get_download(
     )
 
 
-async def list_document_rows(
-    session: AsyncSession,
-    *,
-    user: User,
-    document_id: UUID,
-    offset: int = 0,
-    limit: int = 100,
-    status_filter: str = "all",
-) -> DocumentRowsResponse:
-    """Paginated raw rows with keep/ignore status from cached file_profile."""
-    from app.connectors.llm_file_profile import (
-        cached_file_profile_from_document_profile,
-        load_csv_as_text_table,
-    )
-    from app.connectors.structure_profile import row_in_ranges
-
-    doc = await _owned_document(session, user_id=user.id, document_id=document_id)
-    if (doc.file_type or "").lower() not in COLUMN_REVIEW_TYPES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Row review is currently only supported for CSV files",
-        )
-
-    filter_key = str(status_filter or "all").strip().lower()
-    if filter_key not in {"all", "keep", "ignore"}:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="status must be one of: all, keep, ignore",
-        )
-
-    content = storage_service.download_bytes(doc.storage_path)
-    header, data = load_csv_as_text_table(content)
-    total = len(data)
-    profile = doc.profile if isinstance(doc.profile, dict) else {}
-    fp = cached_file_profile_from_document_profile(profile) or {}
-    ignored = list(fp.get("ignored_row_ranges") or [])
-    usable = list(fp.get("usable_row_ranges") or [])
-    if not usable and not ignored and total:
-        # No structure profile yet — treat all as keep.
-        usable = [{"start": 0, "end": total}]
-
-    def _is_ignore(idx: int) -> bool:
-        return bool(
-            row_in_ranges(idx, ignored)
-            or (usable and not row_in_ranges(idx, usable))
-        )
-
-    # Build keep/ignore membership once so counts and ?status= pagination agree
-    # (summing usable/ignored ranges alone can hide gaps when ignored is empty).
-    ignore_flags = [_is_ignore(idx) for idx in range(total)] if total else []
-    ignored_n = sum(1 for flag in ignore_flags if flag)
-    kept = max(0, total - ignored_n)
-
-    start = max(0, int(offset))
-    page_size = max(1, min(int(limit), 500))
-
-    if filter_key == "all":
-        end = min(total, start + page_size)
-        page_indices = list(range(start, end))
-        page_total = total
-    else:
-        want_ignore = filter_key == "ignore"
-        matching = [
-            idx for idx, flag in enumerate(ignore_flags) if flag is want_ignore
-        ]
-        page_total = len(matching)
-        page_indices = matching[start : start + page_size]
-
-    rows: list[DocumentRowPublic] = []
-    for idx in page_indices:
-        is_ignore = bool(ignore_flags[idx]) if idx < len(ignore_flags) else _is_ignore(idx)
-        values = {
-            header[c_i] if c_i < len(header) else f"col_{c_i}": (
-                data[idx][c_i] if c_i < len(data[idx]) else ""
-            )
-            for c_i in range(len(header))
-        }
-        rows.append(
-            DocumentRowPublic(
-                row_index=idx,
-                status="ignore" if is_ignore else "keep",
-                values=values,
-            )
-        )
-
-    return DocumentRowsResponse(
-        document_id=doc.id,
-        filename=doc.filename,
-        columns=header,
-        total_rows=page_total,
-        offset=start,
-        limit=page_size,
-        kept=kept,
-        ignored=ignored_n,
-        status_filter=filter_key,  # type: ignore[arg-type]
-        file_row_count=total,
-        analysis_status=fp.get("analysis_status"),
-        data_handling=fp.get("data_handling"),
-        rows=rows,
-    )
-
-
-async def save_file_profile(
-    session: AsyncSession,
-    *,
-    user: User,
-    document_id: UUID,
-    payload: SaveFileProfileRequest,
-) -> DocumentPublic:
-    """Update cached STEP 0 ranges after user edits in the data table."""
-    from app.connectors.llm_file_profile import (
-        cacheable_file_profile,
-        merge_ranges,
-    )
-
-    doc = await _owned_document(session, user_id=user.id, document_id=document_id)
-    now = datetime.now(UTC)
-    base = dict(doc.profile) if isinstance(doc.profile, dict) else {}
-    prev = dict(base.get("file_profile") or {}) if isinstance(base.get("file_profile"), dict) else {}
-
-    usable = merge_ranges(list(payload.usable_row_ranges or []))
-    ignored = merge_ranges(list(payload.ignored_row_ranges or []))
-    status = payload.analysis_status
-    if status is None:
-        if not usable:
-            status = "blocked"
-        elif ignored:
-            status = "partial"
-        else:
-            status = "ready"
-
-    next_fp = cacheable_file_profile(
-        {
-            **prev,
-            "analysis_status": status,
-            "usable_row_ranges": usable,
-            "ignored_row_ranges": ignored,
-            "data_handling": (
-                payload.data_handling
-                or prev.get("data_handling")
-                or f"Data handling: user-reviewed ranges; status={status}."
-            ),
-            "needs_user_confirm": (
-                bool(payload.needs_user_confirm)
-                if payload.needs_user_confirm is not None
-                else False
-            ),
-            "assumptions": list(prev.get("assumptions") or [])
-            + ["user edited keep/ignore ranges in data table"],
-            "rows_before": prev.get("rows_before"),
-            "rows_after": sum(r["end"] - r["start"] for r in usable),
-        }
-    )
-    base["file_profile"] = next_fp
-    doc = await document_repo.update_profile(
-        session, doc, profile=base, profiled_at=now
-    )
-    await session.commit()
-    doc = await document_repo.get_for_user(
-        session, document_id=doc.id, user_id=user.id
-    )
-    assert doc is not None
-    return _to_public(doc)
-
-
 async def delete_document(
     session: AsyncSession, *, user: User, document_id: UUID
 ) -> None:
@@ -546,6 +416,10 @@ async def delete_document(
 
 def _save_item_to_dict(item: DocumentColumnSaveItem) -> dict[str, Any]:
     display = item.display_name.strip() or item.original_name
+    strategy = normalize_empty_fill_strategy(item.empty_fill_strategy)
+    fill_value = item.empty_fill_value
+    if strategy != "constant":
+        fill_value = None
     return {
         "position": item.position,
         "original_name": item.original_name,
@@ -560,6 +434,8 @@ def _save_item_to_dict(item: DocumentColumnSaveItem) -> dict[str, Any]:
         "ignore_reason": item.ignore_reason
         if item.is_ignored
         else None,
+        "empty_fill_strategy": "leave" if item.is_ignored else strategy,
+        "empty_fill_value": None if item.is_ignored else fill_value,
     }
 
 

@@ -88,6 +88,10 @@ class DocumentColumn(Base):
     sample_values: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
     is_ignored: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     ignore_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    empty_fill_strategy: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="leave"
+    )
+    empty_fill_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

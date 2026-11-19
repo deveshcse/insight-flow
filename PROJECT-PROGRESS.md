@@ -136,17 +136,17 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] LangGraph shared state (`CsvQAState`)
 - [x] Discovery + Planner + **CSV Explorer (pandas)** + Synthesizer (SQL analyst removed from CSV path)
 - [x] Data Analyst instructions: STEP 0 prep/profile + critical rules in agent prompts
-- [x] STEP 0 LLM full-file profile (`llm_file_profile`: markdown Documents → `ready`/`partial`/`blocked`; graph short-circuit; fail closed; no structural retry loops)
-- [x] STEP 0 runs at column-review (`prepare-columns`), cached on `documents.profile.file_profile`, reused on ask (no re-scan per question)
-- [x] Structure STEP 0: detectors + sample LLM rules (no full-file dump); Data tab TanStack Table for keep/ignore review
-- [x] Data tab bidirectional infinite scroll (useInfiniteQuery + TanStack Virtual; scroll down/up + page jump; no Prev/Next buttons)
+- [x] Structure STEP 0 (detectors + ≤48-row sample LLM → `ready`/`partial`/`blocked`; graph short-circuit; fail closed)
+- [x] STEP 0 runs at prepare-columns, cached on `documents.profile.file_profile`, reused on ask (no re-scan per question)
+- [x] Structure STEP 0 never dumps the full CSV to an LLM; no per-row keep/ignore UI (Data tab removed)
+- [x] Prepare sheet: per-file `user_context` textarea + read-only ignore summary
+- [x] Per-column empty-fill policies (`leave`/`constant`/`mean`/`median`/`mode`/`zero`/`empty_string`) applied at prep
 - [x] STEP 0 marks exact duplicate rows + duplicate blocks as ignore (detector-only, no LLM)
 - [x] STEP 0 marks type-violating rows as ignore (date/numeric definition vs wrong/empty/N/A/- cells; no LLM)
 - [x] Blank/sparse rows ignored; mostly-empty columns (≥70% blank/N/A/-) auto-ignored at column review
-- [x] Data tab All / Keep / Ignored row filter (`GET /rows?status=`)
 - [x] Legacy heuristic quality pipeline kept opt-in (`RUN_LEGACY_QUALITY_PIPELINE`) for tests / fallback
 - [x] Explorer sandbox self-repair (`EXPLORER_MAX_RETRIES`, default 1) + AST lint for DataFrame boolean context; critic revisions default off
-- [x] Quality / file-profile unit tests (`tests/quality/`, including markdown full-file helpers)
+- [x] Quality / empty-fill / structure unit tests (`tests/quality/`)
 - [x] Restricted pandas execution for uploads (`pandas_explorer`; `pd`/`np`/`re`, no plotting)
 - [x] Conversations table (`user_id`, `thread_id`) + `/analysis` APIs
 - [x] Authenticated ownership checks on ask/conversation/AG-UI routes

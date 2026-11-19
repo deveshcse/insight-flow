@@ -16,6 +16,11 @@ class ColumnProfile(BaseModel):
     sample_values: list[Any] = Field(default_factory=list)
 
 
+EmptyFillStrategy = Literal[
+    "leave", "constant", "mean", "median", "mode", "zero", "empty_string"
+]
+
+
 class DocumentProfile(BaseModel):
     format: str = "csv"
     row_count: int
@@ -27,7 +32,9 @@ class DocumentProfile(BaseModel):
     columns: list[ColumnProfile] = Field(default_factory=list)
     sample_rows: list[dict[str, Any]] = Field(default_factory=list)
     profile_text: str | None = None
-    # Cached STEP 0 LLM full-file verdict (set during prepare-columns).
+    # Analyst notes from column review (business meaning, join keys, quirks).
+    user_context: str | None = None
+    # Cached STEP 0 structure verdict (set during prepare-columns).
     file_profile: dict[str, Any] | None = None
 
 
@@ -44,6 +51,8 @@ class DocumentColumnPublic(BaseModel):
     sample_values: list[Any] = Field(default_factory=list)
     is_ignored: bool = False
     ignore_reason: str | None = None
+    empty_fill_strategy: EmptyFillStrategy = "leave"
+    empty_fill_value: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -62,6 +71,8 @@ class DocumentColumnDraft(BaseModel):
     sample_values: list[Any] = Field(default_factory=list)
     is_ignored: bool = False
     ignore_reason: str | None = None
+    empty_fill_strategy: EmptyFillStrategy = "leave"
+    empty_fill_value: str | None = None
 
 
 class PrepareColumnsResponse(BaseModel):
@@ -83,6 +94,8 @@ class DocumentColumnSaveItem(BaseModel):
     sample_values: list[Any] = Field(default_factory=list)
     is_ignored: bool = False
     ignore_reason: str | None = None
+    empty_fill_strategy: EmptyFillStrategy = "leave"
+    empty_fill_value: str | None = None
 
 
 class SaveColumnsRequest(BaseModel):
@@ -109,36 +122,3 @@ class DocumentDownloadResponse(BaseModel):
     filename: str
     download_url: str
     expires_in_seconds: int = Field(default=60)
-
-
-class DocumentRowPublic(BaseModel):
-    row_index: int
-    status: Literal["keep", "ignore"]
-    values: dict[str, Any] = Field(default_factory=dict)
-
-
-class DocumentRowsResponse(BaseModel):
-    document_id: UUID
-    filename: str
-    columns: list[str]
-    total_rows: int
-    offset: int
-    limit: int
-    kept: int
-    ignored: int
-    # all | keep | ignore — total_rows is the filtered match count when not all.
-    status_filter: Literal["all", "keep", "ignore"] = "all"
-    file_row_count: int | None = None
-    analysis_status: str | None = None
-    data_handling: str | None = None
-    rows: list[DocumentRowPublic] = Field(default_factory=list)
-
-
-class SaveFileProfileRequest(BaseModel):
-    """Persist user-edited keep/ignore ranges from the data review table."""
-
-    usable_row_ranges: list[dict[str, int]] = Field(default_factory=list)
-    ignored_row_ranges: list[dict[str, int]] = Field(default_factory=list)
-    analysis_status: Literal["ready", "partial", "blocked"] | None = None
-    data_handling: str | None = None
-    needs_user_confirm: bool | None = None

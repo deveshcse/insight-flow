@@ -80,6 +80,8 @@ async def replace_columns(
             sample_values=list(item.get("sample_values") or []),
             is_ignored=bool(item.get("is_ignored")),
             ignore_reason=item.get("ignore_reason"),
+            empty_fill_strategy=str(item.get("empty_fill_strategy") or "leave"),
+            empty_fill_value=item.get("empty_fill_value"),
         )
         for item in columns
     ]

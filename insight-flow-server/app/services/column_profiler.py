@@ -26,10 +26,11 @@ SAMPLE_VALUES_PER_COLUMN = 8
 MOSTLY_EMPTY_COLUMN_FRAC = 0.7
 
 COLUMN_DESCRIBE_SYSTEM = """You profile CSV columns for a data analyst.
-Given column stats and sample rows, write a short plain-language description
-(1 sentence, under 20 words) of what each column means.
+Given column stats and sample rows (and optional user_context about the file),
+write a short plain-language description (1 sentence, under 20 words) of what
+each column means. Prefer user_context when it clarifies business meaning.
 For unnamed or unclear headers, also suggest a concise snake_case or Title Case display_name.
-Do not invent business facts that are not supported by the samples.
+Do not invent business facts that are not supported by the samples or user_context.
 Return one entry per column, keyed by the exact original_name provided."""
 
 
@@ -231,6 +232,7 @@ def enrich_columns_with_llm(
     *,
     sample_rows: list[dict[str, Any]],
     filename: str,
+    user_context: str | None = None,
 ) -> list[dict[str, Any]]:
     """Attach LLM descriptions (and optional display_name suggestions)."""
     payload_columns = [
@@ -246,22 +248,21 @@ def enrich_columns_with_llm(
         }
         for c in columns
     ]
+    payload: dict[str, Any] = {
+        "filename": filename,
+        "columns": payload_columns,
+        "sample_rows": sample_rows[:SAMPLE_ROWS],
+    }
+    context = str(user_context or "").strip()
+    if context:
+        payload["user_context"] = context[:4_000]
     llm = get_chat_model(temperature=0.2)
     structured = llm.with_structured_output(ColumnDescriptionBatch)
     try:
         batch: ColumnDescriptionBatch = structured.invoke(
             [
                 SystemMessage(content=COLUMN_DESCRIBE_SYSTEM),
-                HumanMessage(
-                    content=json.dumps(
-                        {
-                            "filename": filename,
-                            "columns": payload_columns,
-                            "sample_rows": sample_rows[:SAMPLE_ROWS],
-                        },
-                        default=str,
-                    )
-                ),
+                HumanMessage(content=json.dumps(payload, default=str)),
             ]
         )
     except Exception:  # noqa: BLE001
@@ -293,7 +294,10 @@ def enrich_columns_with_llm(
 
 
 def profile_csv_for_columns(
-    csv_bytes: bytes, *, filename: str
+    csv_bytes: bytes,
+    *,
+    filename: str,
+    user_context: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     from io import BytesIO
 
@@ -303,5 +307,9 @@ def profile_csv_for_columns(
         columns,
         sample_rows=profile.get("sample_rows") or [],
         filename=filename,
+        user_context=user_context,
     )
+    context = str(user_context or "").strip()
+    if context:
+        profile["user_context"] = context
     return columns, profile

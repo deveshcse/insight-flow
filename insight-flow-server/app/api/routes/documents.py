@@ -10,10 +10,8 @@ from app.schemas.documents import (
     DocumentColumnPublic,
     DocumentDownloadResponse,
     DocumentPublic,
-    DocumentRowsResponse,
     PrepareColumnsResponse,
     SaveColumnsRequest,
-    SaveFileProfileRequest,
 )
 from app.services import document_service
 
@@ -96,37 +94,6 @@ async def list_columns(
 ) -> list[DocumentColumnPublic]:
     return await document_service.list_columns(
         session, user=current_user, document_id=document_id
-    )
-
-
-@router.get("/{document_id}/rows", response_model=DocumentRowsResponse)
-async def list_document_rows(
-    document_id: UUID,
-    offset: int = 0,
-    limit: int = 100,
-    status: str = "all",
-    session: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-) -> DocumentRowsResponse:
-    return await document_service.list_document_rows(
-        session,
-        user=current_user,
-        document_id=document_id,
-        offset=offset,
-        limit=limit,
-        status_filter=status,
-    )
-
-
-@router.put("/{document_id}/file-profile", response_model=DocumentPublic)
-async def save_file_profile(
-    document_id: UUID,
-    payload: SaveFileProfileRequest,
-    session: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-) -> DocumentPublic:
-    return await document_service.save_file_profile(
-        session, user=current_user, document_id=document_id, payload=payload
     )
 
 

@@ -237,6 +237,7 @@ def _llm_refine(
     total_rows: int,
     signals: list[QualitySignal],
     sample_rows: list[dict[str, Any]],
+    user_context: str | None = None,
 ) -> dict[str, Any] | None:
     """Sample LLM. Over budget → drop rows only; then skip if still too large."""
     from app.llm.provider import get_chat_model
@@ -244,7 +245,7 @@ def _llm_refine(
     settings = get_settings()
     max_chars = max(2_000, int(settings.file_profile_max_prompt_chars))
     rows = list(sample_rows)
-    payload = {
+    payload: dict[str, Any] = {
         "filename": filename,
         "header": header,
         "total_data_rows": total_rows,
@@ -262,6 +263,9 @@ def _llm_refine(
         ],
         "sample_rows": rows,
     }
+    context = str(user_context or "").strip()
+    if context:
+        payload["user_context"] = context[:4_000]
     body = json.dumps(payload, default=str)
     while len(STRUCTURE_SAMPLE_SYSTEM) + len(body) > max_chars and len(rows) > 8:
         rows = rows[: max(8, len(rows) // 2)]
@@ -336,6 +340,7 @@ def profile_file_structure(
     *,
     filename: str = "upload.csv",
     use_llm: bool | None = None,
+    user_context: str | None = None,
 ) -> dict[str, Any]:
     """Detector-first structure verdict; optional tiny LLM sample for rules."""
     settings = get_settings()
@@ -412,6 +417,7 @@ def profile_file_structure(
             total_rows=total_rows,
             signals=signals,
             sample_rows=sample,
+            user_context=user_context,
         )
         if llm_meta:
             assumptions.append(

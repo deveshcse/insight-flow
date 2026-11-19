@@ -71,6 +71,7 @@ def frames_catalog(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 ),
                 "warnings": profile.get("warnings") or [],
                 "notes": profile.get("notes") or [],
+                "user_context": profile.get("user_context") or "",
                 "long_format": profile.get("long_format"),
                 "columns": profile.get("columns") or [],
                 "sample_rows": (profile.get("sample_rows") or [])[:3],

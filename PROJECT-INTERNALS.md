@@ -176,7 +176,7 @@ insight-flow/
 | `models/` | SQLAlchemy ORM |
 | `schemas/` | Pydantic request/response DTOs |
 | `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions |
-| `connectors/` | CSV prep, **llm_file_profile** (full-file markdown → LLM verdict, cached at prepare-columns), optional legacy **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
+| `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
 | `tests/quality/` | File-profile + legacy DQ unit/property/regression tests |
 | `llm/` | Chat model factory (Google / Groq / OpenRouter via OpenAI-compatible API) |
 | `core/` | Settings, JWT/password, cookies, deps, Supabase client, **file logging** (`logging_setup` → `logs/insight-flow.log`) |
@@ -389,43 +389,43 @@ Ownership is enforced on every document and analysis route: User B cannot read U
 
 ## 9. CSV profiling & prep
 
-Column-review **LLM full-file gate** (STEP 0) is cached on the document; ask-time reuses it. Heuristic detectors are **not** the live usability authority — file shapes vary too much.
+**Core rule:** The LLM never receives the full CSV. It sees profile JSON, optional `user_context`, column metadata, and small samples; agents emit pandas/numpy against in-memory frames. Quality uses detectors + samples + human prep choices — not a spreadsheet browser.
+
+Column-review **structure STEP 0** is cached on the document; ask-time reuses it. There is **no full-file Data tab** and **no per-row user keep/ignore UI**.
 
 ### A) Upload-time / column-review profile (`prepare-columns`)
 
-`POST /documents/{id}/prepare-columns` (column review sheet) now runs **both**:
+`POST /documents/{id}/prepare-columns` (Prepare data sheet) runs **both**:
 
-1. **STEP 0** `structure_profile.profile_file_structure` — detectors on the full frame (exact duplicates, duplicate blocks, and rows that violate a column’s dominant date/numeric type; no LLM required) + optional LLM on ≤48 sample rows (full cell/column content; over `FILE_PROFILE_MAX_PROMPT_CHARS` drops rows only, then skips LLM) → **rules** → `usable`/`ignored` ranges, cached as `documents.profile.file_profile` (never dumps the whole CSV to an LLM)
-2. **Column drafts** `column_profiler.profile_csv_for_columns` (sample rows + LLM descriptions; auto-ignores Unnamed / entirely empty / **mostly empty ≥70% blank/N/A/-** columns)
+1. **STEP 0** `structure_profile.profile_file_structure` — detectors on the full frame (exact duplicates, duplicate blocks, type-violating rows; no LLM required) + optional LLM on ≤48 sample rows (over `FILE_PROFILE_MAX_PROMPT_CHARS` drops rows only, then skips LLM; may include prior `user_context`) → **rules** → `usable`/`ignored` ranges, cached as `documents.profile.file_profile`
+2. **Column drafts** `column_profiler.profile_csv_for_columns` (sample rows + LLM descriptions + optional `user_context`; auto-ignores Unnamed / entirely empty / **mostly empty ≥70% blank/N/A/-** columns)
 
-Auto-save via `PUT /columns` persists `file_profile` and **invalidates** the Data-tab rows query so keep/ignore refreshes after Re-run. **Data tab** (`GET /documents/{id}/rows?status=all|keep|ignore`, TanStack Table + Virtual, bidirectional infinite scroll) filters/highlights ignore rows; kept/ignored counts use the same membership mask as `?status=` (including usable gaps). The client also filters by effective keep/ignore (clears local overrides on filter change) so Ignored never shows Keep-checked rows. `PUT /documents/{id}/file-profile` saves user toggles. Plain decimals (`1.00`) count as numeric, not dates, for type-violation ignores. Ask-time analysis **reuses** the cache.
+Auto-save via `PUT /columns` persists `file_profile`, `user_context`, and per-column empty-fill policies. The sheet shows a **read-only** structure summary (ignored-row count / findings) — not a row grid. Plain decimals (`1.00`) count as numeric, not dates, for type-violation ignores. Ask-time analysis **reuses** the cache.
 
 Lightweight summary stored on `documents.profile`:
 
-- row/column counts  
-- dtypes, nulls, uniques  
-- sample values / sample rows  
+- row/column counts, dtypes, nulls, uniques, sample values / sample rows  
+- `user_context` — analyst notes from the Prepare sheet (business meaning, join keys, quirks)  
+- `file_profile` — cached STEP 0 usable/ignored ranges  
 
-Used for UI summary and starter suggestions. (Live upload may still set `profile=None` until prepare-columns / re-profile.)
+Used for UI summary, agent prompts, and starter suggestions. (Live upload may still set `profile=None` until prepare-columns / re-profile.)
 
 ### B) Column configure (prepare + save)
 
-`POST /documents/{id}/prepare-columns` drafts columns; `PUT /documents/{id}/columns` persists them and sets `columns_configured_at`. The review sheet auto-saves after prepare so the file is immediately attachable.
+`POST /documents/{id}/prepare-columns` drafts columns; `PUT /documents/{id}/columns` persists them and sets `columns_configured_at`. Editable fields: display name, description, ignore, **`empty_fill_strategy`** (`leave` | `constant` | `mean` | `median` | `mode` | `zero` | `empty_string`) + optional `empty_fill_value`. Re-run keep prior `user_context` and fill policies. The sheet auto-saves after prepare so the file is immediately attachable.
+
+**Multi-file:** each CSV is prepared independently (own STEP 0, notes, fills). On ask, frames stay separate (`df`, `df_orders`, …); the explorer may join/merge in code. Review remains one file at a time.
 
 ### C) Analysis-time STEP 0 (`csv_prep.prepare_csv_bytes`)
 
-Preferentially uses **`documents.profile.file_profile`** from column review. If missing, runs `profile_file_structure` (detectors + optional sample LLM). Ask path downloads CSV bytes only to **slice/prep**. **No DataFrames in `CsvQAState`**.
+Preferentially uses **`documents.profile.file_profile`** from column review. If missing, runs `profile_file_structure` (detectors + optional sample LLM + `user_context`). Ask path downloads CSV bytes only to **slice/prep**. **No DataFrames in `CsvQAState`**.
 
 Order of work:
 
-1. Resolve verdict: cached `file_profile` if present, else `structure_profile`:
-   - Parse CSV as text → DataFrame
-   - Detectors (`repeated_header`, empty/null/type-signature windows, **exact duplicate rows**, **duplicate blocks**, **type-violating rows** when a column’s dominant type is date/numeric — including empty/`N/A`/`-` cells, …) → ignore ranges (no LLM required)
-   - Optional LLM on ≤48 sample rows (full content; row-count budget only; skipped if still over prompt budget or API fails) → extra `ignore_row_range` rules
-   - Merge rules → `analysis_status` (`ready` | `partial` | `blocked`)
+1. Resolve verdict: cached `file_profile` if present, else `structure_profile` (detectors + optional ≤48-row sample LLM → `ready` | `partial` | `blocked`)
 2. Deterministically slice to usable ranges (empty frame when `blocked`)
-3. Light prep: column config, strip, optional numeric/date coerce **only if not blocked**
-4. Build `prep_profile` / `profile_text` + `data_quality_report` mapped from the verdict
+3. Light prep: column config (drop ignored / rename), strip, optional numeric/date coerce, then **`empty_fill` policies** — **only if not blocked**
+4. Build `prep_profile` / `profile_text` (includes `USER CONTEXT`) + `data_quality_report` mapped from the verdict
 
 Legacy `connectors/quality/` detect→diagnose→act remains in-tree for tests / opt-in via `RUN_LEGACY_QUALITY_PIPELINE=true` — **off by default**.
 
@@ -677,7 +677,7 @@ sequenceDiagram
 
 **Timeline order in `AgentTrace` (analysis path):** `data_prep` (apply cached STEP 0 `file_profile`, or live scan if missing) → discovery → (stop if blocked) → planner → approval_gate → csv_explorer → `pandas_analyze` tool row(s) → critic → synthesizer.
 
-**Column review sheet:** prepare-columns runs structure STEP 0 + column descriptions; **Data** tab is split under `document-data-review-*` + `useDocumentDataReview` (≤200 lines/file): TanStack Table + Virtual infinite scroll, All/Keep/Ignored (`?status=` + client effective-status filter), page jump, keep/ignore highlighting, save via `/file-profile`.
+**Prepare data sheet:** `document-column-review-sheet` + `useColumnReview` / `ColumnReviewFileContext` / `ColumnReviewColumnCard` — structure STEP 0 + column descriptions, **About this file** (`user_context`), per-column empty-fill policies, read-only ignore summary (no Data tab / no per-row toggles).
 
 **Package layout (`app/services/agui_service/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `suggest_path.py`, `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.services.agui_service import stream_agui_run`.
 
@@ -813,6 +813,7 @@ Alembic migration chain (high level):
 4. conversations + conversation_messages  
 5. document_columns + columns_configured_at  
 6. conversation_documents (multi-CSV attachments)  
+7. document_columns.empty_fill_strategy / empty_fill_value  
 
 ---
 
@@ -823,7 +824,8 @@ Alembic migration chain (high level):
 | Health | GET | `/health` | No |
 | Auth | POST | `/auth/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password` | Mixed |
 | Auth | GET | `/auth/me` | Bearer |
-| Docs | POST/GET/DELETE | `/documents`, `/documents/{id}`, `.../download`, `.../profile` | Bearer |
+| Docs | POST/GET/DELETE | `/documents`, `/documents/{id}`, `.../download` | Bearer |
+| Docs | POST/PUT/GET | `/documents/{id}/prepare-columns`, `.../columns` | Bearer |
 | Analysis | POST | `/analysis/ask` | Bearer |
 | Analysis | POST | `/analysis/agui` (SSE) | Bearer |
 | Analysis | POST | `/analysis/suggestions` | Bearer |
@@ -928,7 +930,8 @@ flowchart TB
 | CSV upload, profile, ownership APIs | Excel/PDF deep ingestion |
 | Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
 | LangGraph CSV path (discovery→planner→approval→explorer→critic→synth, multi-frame; blocked short-circuit) | Live DuckDB SQL path / user MySQL/Postgres connectors |
-| **STEP 0 LLM full-file profile** (markdown Documents → `ready` / `partial` / `blocked`) | Richer HITL cards for ambiguous block choice; Excel/PDF full-file profile |
+| Structure STEP 0 (detectors + ≤48-row sample LLM; cached `file_profile`) | Richer HITL cards for ambiguous block choice; Excel/PDF structure profile |
+| Prepare sheet: `user_context` + per-column empty-fill (prep-time) | Automatic join-key / ER UI across multi-CSV |
 | Summary-row policy (statistical confirm; keep “Total … Ltd”-style entities) | |
 | Critic verification + DQ-aware checks + one explorer revision | Dedicated reports CRUD |
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
@@ -962,15 +965,15 @@ Use this as a spoken outline.
 
 ### Level 3 — Data plane
 
-> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row that includes a JSON profile for CSVs. Column review runs STEP 0 (full-file LLM usability scan) plus column descriptions, then auto-saves — including cached `profile.file_profile`. A conversation can attach many CSVs; on ask we download each selected file and **reuse** the cached verdict (live STEP 0 only if missing), slice usable rows, then hand named DataFrames plus `data_handling` to the graph. Heuristic detectors are not the live gate — file shapes vary too much. Blocked files fail closed without planner/explorer retries.
+> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row that includes a JSON profile for CSVs. Prepare-data review runs structure STEP 0 (detectors + small sample LLM — never a full-file dump) plus column descriptions, captures analyst `user_context` and empty-cell fill policies, then auto-saves including cached `profile.file_profile`. A conversation can attach many CSVs; each file is prepared independently. On ask we download each selected file, **reuse** the cached verdict, slice usable rows, apply fills, then hand named DataFrames plus `data_handling` / `user_context` to the graph. Blocked files fail closed without planner/explorer retries.
 
 ### Level 4 — Agents
 
-> “Agents” here are specialized LangGraph nodes sharing `CsvQAState`, not autonomous peers. STEP 0 feeds the entire CSV as markdown Documents to an LLM that returns `ready` / `partial` / `blocked` — heuristics do not own that call. Flow: discovery publishes the verdict → if blocked, jump to synthesizer; else planner → approval_gate (HITL when large) → csv_explorer (sandbox, minimal self-repair) → critic (fail closed, no structural retry) → synthesizer (leads with `data_handling`). Coordination is the graph + checkpointer, not agents debating. AG-UI streams synthesizer outside the graph; resume uses AG-UI `resume[]` + LangGraph `Command`.
+> “Agents” here are specialized LangGraph nodes sharing `CsvQAState`, not autonomous peers. The LLM is the brain: it sees profiles + notes + samples, and the explorer writes sandboxed pandas/numpy against in-memory frames — not raw CSV dumps. Flow: discovery publishes the STEP 0 verdict → if blocked, jump to synthesizer; else planner → approval_gate (HITL when large) → csv_explorer (sandbox, minimal self-repair) → critic → synthesizer. Multi-file asks keep separate aliases; joins happen in generated code. Coordination is the graph + checkpointer. AG-UI streams synthesizer outside the graph; resume uses AG-UI `resume[]` + LangGraph `Command`.
 
 ### Level 5 — Frontend experience
 
-> ChatShell is a thin orchestrator: attachments (`useChatAttachments`), ask/HITL (`useChatAsk` → `useAguiRun`), merged messages, and `ChatThread` / composer. A conversation can attach many CSVs; each ask sends `document_ids` and the agent cites which file(s)/columns it used.
+> ChatShell is a thin orchestrator: attachments (`useChatAttachments`), ask/HITL (`useChatAsk` → `useAguiRun`), merged messages, and `ChatThread` / composer. Prepare sheet is analyst prep (context + columns + fills), not a full-table browser. A conversation can attach many CSVs; each ask sends `document_ids` and the agent cites which file(s)/columns it used.
 
 ### Level 6 — Tradeoffs / honesty
 

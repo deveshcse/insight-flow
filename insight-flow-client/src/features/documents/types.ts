@@ -33,9 +33,20 @@ export type DocumentProfile = {
   columns: ColumnProfile[]
   sample_rows: Record<string, unknown>[]
   profile_text?: string | null
-  /** Cached STEP 0 full-file usability verdict (set during prepare-columns). */
+  /** Analyst notes from column review (business meaning, join keys, quirks). */
+  user_context?: string | null
+  /** Cached STEP 0 structure verdict (set during prepare-columns). */
   file_profile?: FileProfileVerdict | null
 }
+
+export type EmptyFillStrategy =
+  | "leave"
+  | "constant"
+  | "mean"
+  | "median"
+  | "mode"
+  | "zero"
+  | "empty_string"
 
 export type DocumentColumn = {
   id?: string | null
@@ -50,6 +61,8 @@ export type DocumentColumn = {
   sample_values: unknown[]
   is_ignored: boolean
   ignore_reason: string | null
+  empty_fill_strategy?: EmptyFillStrategy
+  empty_fill_value?: string | null
 }
 
 export type Document = {
@@ -74,36 +87,4 @@ export type PrepareColumnsResponse = {
 export type SaveColumnsRequest = {
   columns: DocumentColumn[]
   profile?: DocumentProfile | null
-}
-
-export type DocumentRow = {
-  row_index: number
-  status: "keep" | "ignore"
-  values: Record<string, unknown>
-}
-
-export type DocumentRowStatusFilter = "all" | "keep" | "ignore"
-
-export type DocumentRowsResponse = {
-  document_id: string
-  filename: string
-  columns: string[]
-  total_rows: number
-  offset: number
-  limit: number
-  kept: number
-  ignored: number
-  status_filter?: DocumentRowStatusFilter
-  file_row_count?: number | null
-  analysis_status?: string | null
-  data_handling?: string | null
-  rows: DocumentRow[]
-}
-
-export type SaveFileProfileRequest = {
-  usable_row_ranges: { start: number; end: number }[]
-  ignored_row_ranges: { start: number; end: number }[]
-  analysis_status?: "ready" | "partial" | "blocked" | null
-  data_handling?: string | null
-  needs_user_confirm?: boolean | null
 }
