@@ -75,21 +75,23 @@ export function ReportItemCard({
             </p>
           ) : null}
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7 shrink-0 gap-1.5 text-xs text-destructive hover:text-destructive"
-          disabled={removing}
-          onClick={remove}
-        >
-          {removing ? (
-            <LoaderCircleIcon className="size-3.5 animate-spin" />
-          ) : (
-            <Trash2Icon className="size-3.5" />
-          )}
-          {removing ? "Removing…" : "Remove"}
-        </Button>
+        {presentation ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 gap-1.5 text-xs text-destructive hover:text-destructive"
+            disabled={removing}
+            onClick={remove}
+          >
+            {removing ? (
+              <LoaderCircleIcon className="size-3.5 animate-spin" />
+            ) : (
+              <Trash2Icon className="size-3.5" />
+            )}
+            {removing ? "Removing…" : "Remove"}
+          </Button>
+        )}
       </div>
       {chart ? (
         <ChartBody

@@ -777,7 +777,7 @@ Resolution order (`chart_rules` / synthesizer path):
 
 Type pick (`chart_rules_util.pick_chart_type`): temporal x → `line`; small categorical part-to-whole (2–6 rows, one metric, e.g. Gender / “each …”) → `pie` with `name_key`/`value_key`; otherwise `bar`.
 
-Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question + explorer `explorer_code` into a user-owned report. Report page (`ReportShell`) defaults to **page view** (scrollable stack). **Slide view** (`ReportSlideView`) presents one `ReportItemCard` at a time with footer controls and arrow-key navigation; entering slide mode calls `useSidebar().setOpen(false)` / `setOpenMobile(false)`. Each item shows the question (larger/darker) above the chart title, then the chart, with collapsible **Verification code**.
+Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question + explorer `explorer_code` into a user-owned report. Report page (`ReportShell`) defaults to **page view** (scrollable stack). **Slide view** (`ReportSlideView`) presents one `ReportItemCard` at a time with footer controls and arrow-key navigation; entering slide mode calls `useSidebar().setOpen(false)` / `setOpenMobile(false)` and hides the item **Remove** control; switching back to page mode restores the sidebar with `setOpen(true)`. Each item shows the question (larger/darker) above the chart title, then the chart, with collapsible **Verification code**.
 
 ### Suggestions
 

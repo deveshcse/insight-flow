@@ -38,6 +38,8 @@ export function ReportShell({ reportId }: ReportShellProps) {
     if (mode === "slide") {
       setOpen(false)
       setOpenMobile(false)
+    } else {
+      setOpen(true)
     }
   }
 
