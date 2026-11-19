@@ -139,6 +139,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Structure STEP 0 (detectors + ≤48-row sample LLM → `ready`/`partial`/`blocked`; graph short-circuit; fail closed)
 - [x] STEP 0 runs at prepare-columns, cached on `documents.profile.file_profile`, reused on ask (no re-scan per question)
 - [x] Structure STEP 0 never dumps the full CSV to an LLM; no per-row keep/ignore UI (Data tab removed)
+- [x] LLM input TPM caps (`agents/llm_payloads.py`): slim `frames_catalog`, truncated code/result/DQ/asked denylist in planner/explorer/critic/synth/suggestions
 - [x] Prepare sheet: per-file `user_context` textarea + read-only ignore summary
 - [x] Per-column empty-fill policies (only when column has empties; categorical **Other**; `leave`/`constant`/`mean`/`median`/`mode`/`zero`/`empty_string`/`other`) applied at prep
 - [x] STEP 0 marks exact duplicate rows + duplicate blocks as ignore (detector-only, no LLM)
