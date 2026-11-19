@@ -191,7 +191,7 @@ insight-flow/
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
-| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `captureReportChartImages` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
+| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages (`/app`, `/app/c/:id`, `/app/reports/:id`; `/app/reports` redirects to `/app`) |
 | Shared UI | `components/` | Sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives (`alert-dialog`) |
 
