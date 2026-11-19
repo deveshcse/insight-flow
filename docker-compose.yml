@@ -1,6 +1,8 @@
-# Local / deploy helper for the FastAPI backend.
+# Local stack for InsightFlow API + web.
 # Usage (from repo root):
+#   docker compose up --build
 #   docker compose up --build api
+#   docker compose up --build web
 #   docker compose run --rm api alembic upgrade head
 services:
   api:
@@ -28,6 +30,34 @@ services:
           "python",
           "-c",
           "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./insight-flow-client
+      dockerfile: Dockerfile
+      args:
+        # Browser-facing origins (not docker-internal hostnames)
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    image: insight-flow-web:local
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
       interval: 30s
       timeout: 5s
