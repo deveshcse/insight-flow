@@ -1,9 +1,15 @@
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import quote_plus
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.db_url import (
+    build_database_url,
+    to_asyncpg_url,
+    to_psycopg_url,
+    uses_transaction_pooler,
+)
 
 # Repo root: insight-flow/ (parent of insight-flow-server/)
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -148,43 +154,45 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
-    def _database_url_from_parts(self) -> str:
-        if not (self.db_user and self.db_password and self.db_host and self.db_name):
-            return ""
-        password = quote_plus(self.db_password)
-        return (
-            f"postgresql://{self.db_user}:{password}"
-            f"@{self.db_host}:{self.db_port}/{self.db_name}?sslmode=require"
+    def _database_url_from_parts(self, *, port: int | None = None) -> str:
+        return build_database_url(
+            user=self.db_user,
+            password=self.db_password,
+            host=self.db_host,
+            port=self.db_port if port is None else port,
+            name=self.db_name,
         )
 
     @property
     def resolved_database_url(self) -> str:
-        """Prefer explicit DATABASE_URL; otherwise build from split DB_* vars."""
+        """App/runtime URL — prefer pooled (`DB_PORT=6543` or `DATABASE_URL`)."""
         if self.database_url.strip():
             return self.database_url.strip()
         return self._database_url_from_parts()
 
     @property
+    def resolved_database_url_direct(self) -> str:
+        """Direct Postgres for Alembic + LangGraph checkpointer (not PgBouncer)."""
+        if self.database_url_direct.strip():
+            return self.database_url_direct.strip()
+        # Pooler on :6543 → same host :5432; otherwise same as runtime URL.
+        if self.db_port == 6543 and self.db_host:
+            return self._database_url_from_parts(port=5432)
+        return self.resolved_database_url
+
+    @property
+    def uses_transaction_pooler(self) -> bool:
+        return uses_transaction_pooler(self.resolved_database_url)
+
+    @property
     def sync_database_url(self) -> str:
-        """Sync URL for Alembic (psycopg v3)."""
-        url = self.resolved_database_url
-        if url.startswith("postgres://"):
-            url = url.replace("postgres://", "postgresql://", 1)
-        if url.startswith("postgresql://") and "+psycopg" not in url:
-            url = url.replace("postgresql://", "postgresql+psycopg://", 1)
-        return url
+        """Sync URL for Alembic (psycopg v3) — always direct when available."""
+        return to_psycopg_url(self.resolved_database_url_direct)
 
     @property
     def sqlalchemy_database_url(self) -> str:
-        """Normalize Supabase/Postgres URLs for SQLAlchemy async (asyncpg)."""
-        url = self.resolved_database_url
-        if url.startswith("postgres://"):
-            url = url.replace("postgres://", "postgresql://", 1)
-        if url.startswith("postgresql://"):
-            url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
-        # asyncpg expects `ssl=` rather than libpq's `sslmode=`
-        url = url.replace("sslmode=", "ssl=")
-        return url
+        """Async SQLAlchemy URL (asyncpg) for the API session pool."""
+        return to_asyncpg_url(self.resolved_database_url)
 
 
 @lru_cache

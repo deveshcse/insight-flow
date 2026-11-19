@@ -151,6 +151,8 @@ flowchart TB
 
 **Important design choice:** Supabase is used for **Postgres + Storage only**. Auth is **custom FastAPI** (JWT access + DB-backed refresh). Supabase Auth is not used.
 
+**Postgres connections:** the FastAPI SQLAlchemy pool uses the **Supabase transaction pooler** (`DB_HOST` + `DB_PORT=6543`, or `DATABASE_URL`) with asyncpg `statement_cache_size=0`. **Alembic** and the **LangGraph `PostgresSaver` checkpointer** use a **direct** URL (`DATABASE_URL_DIRECT`, or the same host on `:5432` when `DB_PORT=6543`) because PgBouncer transaction mode breaks prepared statements / long-lived sessions. Helpers live in `app/core/db_url.py`.
+
 ---
 
 ## 3. Monorepo layout
@@ -1079,7 +1081,7 @@ npm run dev
 Minimum env to actually answer questions:
 
 - `JWT_SECRET`
-- DB vars / `DATABASE_URL`
+- DB vars / `DATABASE_URL` — prefer `DB_PORT=6543` (transaction pooler) for the API; Alembic/checkpointer auto-use `:5432` (or set `DATABASE_URL_DIRECT`)
 - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET`
 - `GOOGLE_API_KEY` or `GROQ_API_KEY`
 - `NEXT_PUBLIC_API_URL=http://localhost:8000` (use `localhost`, not `127.0.0.1`, for cookie same-site with the Next app)

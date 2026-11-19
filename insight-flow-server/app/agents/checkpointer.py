@@ -18,9 +18,10 @@ _postgres_pool: Any | None = None
 
 
 def _postgres_conninfo() -> str:
-    """Libpq-style URL for langgraph-checkpoint-postgres (psycopg)."""
+    """Libpq URL for PostgresSaver — direct DB (not transaction pooler)."""
     settings = get_settings()
-    url = settings.resolved_database_url.strip()
+    # Prepared statements / long sessions need direct :5432, not PgBouncer :6543.
+    url = settings.resolved_database_url_direct.strip()
     if not url:
         return ""
     if url.startswith("postgres://"):
