@@ -21,7 +21,7 @@ Related specs:
 | File ingestion / profiling | CSV done (Excel/PDF later) |
 | DB connectors (user MySQL/Postgres) | Deferred until CSV Q&A works |
 | LangGraph multi-agent | CSV path working; multi-file frames + citations |
-| Charts / reports | Chart specs + Recharts renderer started |
+| Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
 | Deploy + polish | Not started |
 
@@ -168,8 +168,9 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Visualization via synthesizer → chart spec JSON (no backend plotting)
 - [x] Report writer answer text (synthesizer)
 - [x] Recharts dynamic renderer (`AnalysisVisuals`)
-- [ ] `reports` table + user-owned CRUD
-- [ ] Frontend reports view
+- [x] `reports` / `report_items` tables + user-owned CRUD (`/reports`)
+- [x] Frontend reports sidebar + `/app/reports` / `/app/reports/[id]`
+- [x] Add to Report on chat charts (create/pick → immediate add; question toggle on report page)
 
 **Done when:** question → answer + chart + short report.
 

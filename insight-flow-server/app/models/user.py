@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from app.models.document import Document
     from app.models.password_reset import PasswordResetToken
     from app.models.refresh_token import RefreshToken
+    from app.models.report import Report
 
 
 class User(Base):
@@ -48,4 +49,7 @@ class User(Base):
     )
     conversations: Mapped[list[Conversation]] = relationship(
         "Conversation", back_populates="user", cascade="all, delete-orphan"
+    )
+    reports: Mapped[list[Report]] = relationship(
+        "Report", back_populates="user", cascade="all, delete-orphan"
     )

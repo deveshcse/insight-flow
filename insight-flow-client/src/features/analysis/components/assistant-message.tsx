@@ -17,12 +17,20 @@ type AssistantMessageProps = {
   content: string
   charts?: ChartSpec[]
   streaming?: boolean
+  question?: string | null
+  conversationId?: string | null
+  messageId?: string | null
+  enableAddToReport?: boolean
 }
 
 export function AssistantMessage({
   content,
   charts = [],
   streaming = false,
+  question,
+  conversationId,
+  messageId,
+  enableAddToReport = false,
 }: AssistantMessageProps) {
   return (
     <Message align="start">
@@ -53,10 +61,23 @@ export function AssistantMessage({
               </p>
             ) : null}
             {!streaming && charts.length > 0 ? (
-              <AnalysisVisuals charts={charts} className="mt-3" />
+              <AnalysisVisuals
+                charts={charts}
+                className="mt-3"
+                question={question}
+                conversationId={conversationId}
+                messageId={messageId}
+                enableAddToReport={enableAddToReport}
+              />
             ) : null}
             {streaming && charts.length > 0 ? (
-              <AnalysisVisuals charts={charts} className="mt-3 opacity-90" />
+              <AnalysisVisuals
+                charts={charts}
+                className="mt-3 opacity-90"
+                question={question}
+                conversationId={conversationId}
+                enableAddToReport={false}
+              />
             ) : null}
           </BubbleContent>
         </Bubble>

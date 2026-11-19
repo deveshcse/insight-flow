@@ -132,6 +132,7 @@ export function ChatShell({
             pendingApproval={pendingApproval}
             approvalBusy={isResuming}
             followUp={followUp}
+            conversationId={conversationId}
             onApprove={() => void approve(true)}
             onCancelApproval={() => void approve(false)}
             onSuggestion={onSuggestion}

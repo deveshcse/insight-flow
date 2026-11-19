@@ -189,8 +189,9 @@ insight-flow/
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
-| App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages |
-| Shared UI | `components/` | Sidebar, prompt composer, shadcn primitives |
+| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI |
+| App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages (`/app`, `/app/c/:id`, `/app/reports`, `/app/reports/:id`) |
+| Shared UI | `components/` | Sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 
@@ -265,6 +266,8 @@ Boot (`main.py`):
 ```mermaid
 flowchart TB
   Page["app/(dashboard)/app/..."] --> ChatShell
+  Page --> ReportPages["/app/reports + /app/reports/:id"]
+  ReportPages --> ReportShell
   ChatShell --> Composer[PromptComposer]
   ChatShell --> Thread[ChatThread / ChatEmptyState]
   ChatShell --> useChatAsk
@@ -275,6 +278,9 @@ flowchart TB
   useChatAttachments --> useDocuments
   Thread --> Trace[AgentTrace]
   Thread --> Messages[User/AssistantMessage]
+  Messages --> AddToReport[AddToReportMenu]
+  AddToReport --> ReportsAPI["REST /reports"]
+  ReportShell --> ReportsAPI
   useAguiRun --> EnsureToken["ensureAccessToken()"]
   EnsureToken --> SharedRefresh["refreshAccessToken single-flight"]
   useAguiRun --> HttpAgent["HttpAgent → /analysis/agui"]
@@ -294,6 +300,7 @@ flowchart TB
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
+| Reports | Sidebar `NavReports` → `/app/reports/:id`; chat charts use **Add to Report** (create/pick → immediate add) |
 
 ---
 
@@ -766,7 +773,7 @@ Resolution order (`chart_rules` / synthesizer path):
 
 Type pick (`chart_rules_util.pick_chart_type`): temporal x → `line`; small categorical part-to-whole (2–6 rows, one metric, e.g. Gender / “each …”) → `pie` with `name_key`/`value_key`; otherwise `bar`.
 
-Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table).
+Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question into a user-owned report (`show_question` defaults false; toggle on the report page).
 
 ### Suggestions
 
@@ -785,10 +792,12 @@ erDiagram
   users ||--o{ password_reset_tokens : has
   users ||--o{ documents : owns
   users ||--o{ conversations : owns
+  users ||--o{ reports : owns
   documents ||--o{ conversations : "last_active"
   conversations ||--o{ conversation_documents : attaches
   documents ||--o{ conversation_documents : attached_to
   conversations ||--o{ conversation_messages : contains
+  reports ||--o{ report_items : contains
 
   users {
     uuid id PK
@@ -829,6 +838,24 @@ erDiagram
     text content
     jsonb meta
   }
+
+  reports {
+    uuid id PK
+    uuid user_id FK
+    string title
+  }
+
+  report_items {
+    uuid id PK
+    uuid report_id FK
+    int position
+    string title
+    text question
+    bool show_question
+    jsonb chart
+    uuid conversation_id FK
+    uuid message_id FK
+  }
 ```
 
 Alembic migration chain (high level):
@@ -840,6 +867,8 @@ Alembic migration chain (high level):
 5. document_columns + columns_configured_at  
 6. conversation_documents (multi-CSV attachments)  
 7. document_columns.empty_fill_strategy / empty_fill_value  
+8. reports + report_items  
+
 
 ---
 
@@ -857,6 +886,10 @@ Alembic migration chain (high level):
 | Analysis | GET | `/analysis/llm-options` | Bearer |
 | Analysis | POST | `/analysis/suggestions` | Bearer |
 | Analysis | GET | `/analysis/conversations`, `/analysis/conversations/{id}` | Bearer |
+| Reports | GET/POST | `/reports` | Bearer |
+| Reports | GET/DELETE | `/reports/{id}` | Bearer |
+| Reports | POST | `/reports/{id}/items` | Bearer |
+| Reports | PATCH/DELETE | `/reports/{id}/items/{item_id}` | Bearer |
 
 Interactive docs: `http://127.0.0.1:8000/docs`
 
@@ -879,6 +912,14 @@ flowchart TB
   I --> J["Streamed answer cites file/columns + charts"]
   J --> K["Navigate /app/c/:conversationId"]
 ```
+
+### Journey A2 — Add chart to report
+
+1. Assistant answer includes a chart → **Add to Report** on the chart card  
+2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items`  
+3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
+4. Sidebar **Reports** → `/app/reports/{id}` shows chart title + chart; associated question hidden until toggled  
+5. Remove item or delete report from the report page (no confirm)
 
 ### Journey B — Refresh page mid-session
 
@@ -960,9 +1001,10 @@ flowchart TB
 | Structure STEP 0 (detectors + ≤48-row sample LLM; cached `file_profile`) | Richer HITL cards for ambiguous block choice; Excel/PDF structure profile |
 | Prepare sheet: `user_context` + per-column empty-fill (prep-time) | Automatic join-key / ER UI across multi-CSV |
 | Summary-row policy (statistical confirm; keep “Total … Ltd”-style entities) | |
-| Critic verification + DQ-aware checks + one explorer revision | Dedicated reports CRUD |
+| Critic verification + DQ-aware checks + one explorer revision | |
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
 | Chart specs + Recharts | Deploy + production cookie/CORS hardening |
+| User reports CRUD + Add to Report (chart snapshot + question toggle) | Report item drag-reorder / export |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
 | Follow-up denylist without self-compare; STEP 0 preamble only on first analysis turn | |

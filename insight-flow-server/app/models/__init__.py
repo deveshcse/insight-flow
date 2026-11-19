@@ -6,6 +6,7 @@ from app.models.conversation import (
 from app.models.document import Document, DocumentColumn
 from app.models.password_reset import PasswordResetToken
 from app.models.refresh_token import RefreshToken
+from app.models.report import Report, ReportItem
 from app.models.user import User
 
 __all__ = [
@@ -17,4 +18,6 @@ __all__ = [
     "Conversation",
     "ConversationDocument",
     "ConversationMessage",
+    "Report",
+    "ReportItem",
 ]

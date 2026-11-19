@@ -4,6 +4,7 @@ import Link from "next/link"
 import { PlusIcon, TerminalIcon } from "lucide-react"
 
 import { NavConversations } from "@/components/nav-conversations"
+import { NavReports } from "@/components/nav-reports"
 import { NavUser } from "@/components/nav-user"
 import { Button } from "@/components/ui/button"
 import {
@@ -53,6 +54,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </Button>
       </SidebarHeader>
       <SidebarContent>
+        <NavReports />
         <NavConversations />
       </SidebarContent>
       <SidebarFooter>

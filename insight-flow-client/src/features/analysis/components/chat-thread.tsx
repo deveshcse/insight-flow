@@ -36,9 +36,22 @@ type ChatThreadProps = {
   pendingApproval?: HitlApproval | null
   approvalBusy?: boolean
   followUp: SuggestedQuestion | null
+  conversationId?: string | null
   onApprove: () => void
   onCancelApproval: () => void
   onSuggestion: (suggestion: SuggestedQuestion) => void
+}
+
+function priorUserQuestion(
+  messages: ChatMessage[],
+  assistantIndex: number
+): string | null {
+  for (let i = assistantIndex - 1; i >= 0; i -= 1) {
+    if (messages[i]?.role === "user") {
+      return messages[i].content || null
+    }
+  }
+  return null
 }
 
 export function ChatThread({
@@ -54,10 +67,14 @@ export function ChatThread({
   pendingApproval,
   approvalBusy,
   followUp,
+  conversationId,
   onApprove,
   onCancelApproval,
   onSuggestion,
 }: ChatThreadProps) {
+  const liveQuestion =
+    [...messages].reverse().find((m) => m.role === "user")?.content || null
+
   return (
     <MessageScrollerProvider>
       <MessageScroller className="h-full">
@@ -76,6 +93,10 @@ export function ChatThread({
                   <AssistantMessage
                     content={message.content}
                     charts={message.charts}
+                    question={priorUserQuestion(messages, index)}
+                    conversationId={conversationId}
+                    messageId={message.id}
+                    enableAddToReport={!isRunning}
                   />
                 ) : (
                   <UserMessage content={message.content} />
@@ -105,6 +126,8 @@ export function ChatThread({
                   content={streamingText}
                   charts={liveCharts}
                   streaming
+                  question={liveQuestion}
+                  conversationId={conversationId}
                 />
               </MessageScrollerItem>
             ) : null}
