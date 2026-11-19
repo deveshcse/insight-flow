@@ -688,11 +688,16 @@ export function useAguiRun() {
     syncLiveMessages([...liveMessagesRef.current, stopped])
   }, [syncLiveMessages])
 
+  const clearError = useCallback(() => {
+    setError(null)
+  }, [])
+
   return {
     run,
     resolveApproval,
     abort,
     resetLive,
+    clearError,
     isRunning,
     isResuming,
     pendingApproval,

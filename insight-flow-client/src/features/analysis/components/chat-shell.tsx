@@ -3,6 +3,7 @@
 import { PromptComposer } from "@/components/prompt-composer"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { AskRetryBanner } from "@/features/analysis/components/ask-retry-banner"
 import {
   ChatEmptyState,
   ChatThread,
@@ -39,6 +40,11 @@ export function ChatShell({
     liveNextQuestion,
     streamingText,
     statusLabel,
+    error,
+    canRetry,
+    retryQuestion,
+    retryAsk,
+    dismissRetry,
   } = useChatAsk(conversationId)
 
   const messages = useMergeChatMessages(
@@ -129,6 +135,15 @@ export function ChatShell({
 
       <div className="absolute inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 backdrop-blur">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
+          {canRetry && retryQuestion ? (
+            <AskRetryBanner
+              question={retryQuestion}
+              error={error}
+              busy={isRunning}
+              onRetry={() => void retryAsk()}
+              onDismiss={dismissRetry}
+            />
+          ) : null}
           {!isEmpty && !isRunning && showStarters && starters.length > 0 ? (
             <SuggestedQuestions
               title="Or try one of these"

@@ -186,6 +186,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Intent routing: “suggest questions” etc. skip full STEP 0 / explorer pipeline
 - [x] Live `data_prep` + `step_progress` events so Discovery is not a black box during STEP 0
 - [x] Stop agents control (composer) + server cancel on client disconnect
+- [x] Retry last ask banner after analysis failure (same question + documents; no auto LLM retries)
 - [ ] CopilotKit UI kit (optional later; custom composer kept)
 
 **Done when:** follow-up questions keep context; UI shows live agent steps.

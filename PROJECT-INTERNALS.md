@@ -689,6 +689,8 @@ sequenceDiagram
 
 **Stop agents:** Composer shows a Stop control while a run is live (`useAguiRun.abort` → `HttpAgent.abortRun`). Server watches `request.is_disconnected` and a `cancel_event` to halt `stream_csv_qa` between prep/nodes and persist a short “Stopped” assistant note.
 
+**Retry last ask:** On `RunError` / failed ask, `useChatAsk` keeps the last question + documents and shows `AskRetryBanner` above the composer (`Retry` re-runs the same ask; dismiss clears the banner). No automatic LLM provider retries.
+
 Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE generator so the event loop stays responsive.
 
 ---

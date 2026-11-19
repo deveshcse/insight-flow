@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
@@ -8,13 +8,18 @@ import { useAguiRun } from "@/features/analysis/hooks/use-agui-run"
 import type { SuggestedQuestion } from "@/features/analysis/types"
 import type { Document } from "@/features/documents/types"
 
+type AskPayload = { question: string; documents: Document[] }
+
 /** Ask / HITL resume wiring on top of useAguiRun. */
 export function useChatAsk(conversationId: string | null) {
   const router = useRouter()
   const agui = useAguiRun()
-  const { run, resolveApproval, resetLive, error, pendingApproval } = agui
+  const { run, resolveApproval, resetLive, error, clearError, pendingApproval } =
+    agui
   const pendingApprovalRef = useRef(pendingApproval)
   pendingApprovalRef.current = pendingApproval
+  const lastAskRef = useRef<AskPayload | null>(null)
+  const [retryPayload, setRetryPayload] = useState<AskPayload | null>(null)
 
   // Reset live timeline only when switching conversations — not when HITL
   // approval is cleared at the start of resume (that used to wipe in-flight UI
@@ -28,14 +33,21 @@ export function useChatAsk(conversationId: string | null) {
       return
     }
     resetLive()
+    setRetryPayload(null)
+    lastAskRef.current = null
   }, [conversationId, resetLive])
 
   useEffect(() => {
-    if (error) toast.error(error)
+    if (!error) return
+    toast.error(error)
+    if (lastAskRef.current) setRetryPayload(lastAskRef.current)
   }, [error])
 
   const ask = useCallback(
-    async (payload: { question: string; documents: Document[] }) => {
+    async (payload: AskPayload) => {
+      lastAskRef.current = payload
+      setRetryPayload(null)
+      clearError()
       try {
         const documentIds = payload.documents.map((d) => d.id)
         const result = await run({
@@ -57,11 +69,23 @@ export function useChatAsk(conversationId: string | null) {
           resetLive()
         }
       } catch {
-        // useAguiRun sets error; toast effect handles it.
+        // useAguiRun sets error; toast + retry banner handle it.
+        if (lastAskRef.current) setRetryPayload(lastAskRef.current)
       }
     },
-    [conversationId, resetLive, router, run]
+    [clearError, conversationId, resetLive, router, run]
   )
+
+  const retryAsk = useCallback(async () => {
+    const payload = retryPayload || lastAskRef.current
+    if (!payload) return
+    await ask(payload)
+  }, [ask, retryPayload])
+
+  const dismissRetry = useCallback(() => {
+    setRetryPayload(null)
+    clearError()
+  }, [clearError])
 
   const approve = useCallback(
     async (approved: boolean) => {
@@ -94,5 +118,14 @@ export function useChatAsk(conversationId: string | null) {
     [ask]
   )
 
-  return { ...agui, ask, approve, askSuggestion }
+  return {
+    ...agui,
+    ask,
+    approve,
+    askSuggestion,
+    retryAsk,
+    dismissRetry,
+    canRetry: Boolean(retryPayload) && !agui.isRunning,
+    retryQuestion: retryPayload?.question ?? null,
+  }
 }
