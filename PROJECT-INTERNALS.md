@@ -191,7 +191,7 @@ insight-flow/
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
-| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide toggle; slide collapses sidebar) |
+| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar) |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages (`/app`, `/app/c/:id`, `/app/reports/:id`; `/app/reports` redirects to `/app`) |
 | Shared UI | `components/` | Sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives |
 
@@ -777,7 +777,7 @@ Resolution order (`chart_rules` / synthesizer path):
 
 Type pick (`chart_rules_util.pick_chart_type`): temporal x → `line`; small categorical part-to-whole (2–6 rows, one metric, e.g. Gender / “each …”) → `pie` with `name_key`/`value_key`; otherwise `bar`.
 
-Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question + explorer `explorer_code` into a user-owned report. Report page (`ReportShell`) defaults to **page view** (scrollable stack). **Slide view** (`ReportSlideView`) presents one `ReportItemCard` at a time with footer controls and arrow-key navigation; entering slide mode calls `useSidebar().setOpen(false)` / `setOpenMobile(false)` and hides the item **Remove** control; switching back to page mode restores the sidebar with `setOpen(true)`. Each item shows the question (larger/darker) above the chart title, then the chart, with collapsible **Verification code**.
+Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question + explorer `explorer_code` into a user-owned report. Report page (`ReportShell`) defaults to **page view** (scrollable stack). **Slide view** (`ReportSlideView`) presents one `ReportItemCard` at a time with footer controls and arrow-key navigation. View mode + slide index live in `useReportUiStore` (Zustand). `ReportViewPanels` keeps page + slide trees mounted (absolute stack + opacity crossfade) so mode switches do not remount Recharts. Mode changes call `withInstantSidebar` (`data-sidebar-instant` disables the sidebar width tween for one paint) then `setOpen(false|true)`. Slide mode hides **Remove**. Each item shows the question (larger/darker) above the chart title, then the chart, with collapsible **Verification code**.
 
 ### Suggestions
 

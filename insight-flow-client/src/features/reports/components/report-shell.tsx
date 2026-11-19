@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { LoaderCircleIcon, Trash2Icon } from "lucide-react"
@@ -9,17 +9,18 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
-import { ReportItemCard } from "@/features/reports/components/report-item-card"
 import { ReportLoading } from "@/features/reports/components/report-loading"
-import { ReportSlideView } from "@/features/reports/components/report-slide-view"
-import {
-  ReportViewToggle,
-  type ReportViewMode,
-} from "@/features/reports/components/report-view-toggle"
+import { ReportViewPanels } from "@/features/reports/components/report-view-panels"
+import { ReportViewToggle } from "@/features/reports/components/report-view-toggle"
 import {
   useReport,
   useReportMutations,
 } from "@/features/reports/hooks/use-reports"
+import { withInstantSidebar } from "@/features/reports/lib/sync-sidebar"
+import {
+  useReportUiStore,
+  type ReportViewMode,
+} from "@/features/reports/store"
 
 type ReportShellProps = {
   reportId: string
@@ -30,17 +31,25 @@ export function ReportShell({ reportId }: ReportShellProps) {
   const { setOpen, setOpenMobile } = useSidebar()
   const { data, isLoading, isError, isFetching } = useReport(reportId)
   const { removeReport } = useReportMutations()
-  const [viewMode, setViewMode] = useState<ReportViewMode>("page")
+  const viewMode = useReportUiStore((s) => s.viewMode)
+  const setViewMode = useReportUiStore((s) => s.setViewMode)
+  const resetForReport = useReportUiStore((s) => s.resetForReport)
   const deleting = removeReport.isPending
+
+  useEffect(() => {
+    resetForReport()
+  }, [reportId, resetForReport])
 
   const onViewModeChange = (mode: ReportViewMode) => {
     setViewMode(mode)
-    if (mode === "slide") {
-      setOpen(false)
-      setOpenMobile(false)
-    } else {
-      setOpen(true)
-    }
+    withInstantSidebar(() => {
+      if (mode === "slide") {
+        setOpen(false)
+        setOpenMobile(false)
+      } else {
+        setOpen(true)
+      }
+    })
   }
 
   const onDelete = async () => {
@@ -76,10 +85,7 @@ export function ReportShell({ reportId }: ReportShellProps) {
           ) : null}
         </div>
         {hasItems ? (
-          <ReportViewToggle
-            mode={viewMode}
-            onModeChange={onViewModeChange}
-          />
+          <ReportViewToggle mode={viewMode} onModeChange={onViewModeChange} />
         ) : null}
         {data ? (
           <Button
@@ -100,13 +106,7 @@ export function ReportShell({ reportId }: ReportShellProps) {
         ) : null}
       </header>
 
-      <div
-        className={
-          viewMode === "slide" && hasItems
-            ? "min-h-0 flex-1 overflow-hidden"
-            : "min-h-0 flex-1 overflow-y-auto"
-        }
-      >
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {isLoading ? (
           <ReportLoading label="Loading report…" />
         ) : isError || !data ? (
@@ -122,14 +122,12 @@ export function ReportShell({ reportId }: ReportShellProps) {
             <span className="font-medium">Add to Report</span> on a chat chart
             to add one.
           </p>
-        ) : viewMode === "slide" ? (
-          <ReportSlideView reportId={reportId} items={data.items} />
         ) : (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
-            {data.items.map((item) => (
-              <ReportItemCard key={item.id} reportId={reportId} item={item} />
-            ))}
-          </div>
+          <ReportViewPanels
+            reportId={reportId}
+            items={data.items}
+            viewMode={viewMode}
+          />
         )}
       </div>
     </div>

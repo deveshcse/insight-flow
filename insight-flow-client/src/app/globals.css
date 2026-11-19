@@ -162,3 +162,9 @@
     background-position: -100% 0;
   }
 }
+
+/* Report page/slide toggle: snap sidebar width so charts don't thrash mid-tween. */
+[data-slot="sidebar-wrapper"][data-sidebar-instant] [data-slot="sidebar-gap"],
+[data-slot="sidebar-wrapper"][data-sidebar-instant] [data-slot="sidebar-container"] {
+  transition: none !important;
+}

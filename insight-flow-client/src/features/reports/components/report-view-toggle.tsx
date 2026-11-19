@@ -3,9 +3,8 @@
 import { LayoutListIcon, PresentationIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import type { ReportViewMode } from "@/features/reports/store"
 import { cn } from "@/lib/utils"
-
-export type ReportViewMode = "page" | "slide"
 
 type ReportViewToggleProps = {
   mode: ReportViewMode
