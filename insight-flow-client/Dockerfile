@@ -1,7 +1,7 @@
 # InsightFlow web — Next.js 16 standalone
 # Build args bake NEXT_PUBLIC_* into the client bundle (browser-facing URLs).
 # From repo root: docker compose up --build web
-FROM node:22-alpine AS base
+FROM node:24-alpine AS base
 
 FROM base AS deps
 RUN apk add --no-cache libc6-compat
