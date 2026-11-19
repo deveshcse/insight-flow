@@ -191,7 +191,7 @@ insight-flow/
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
-| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); delete via sidebar (`NavReportItem` + `DeleteReportDialog` name confirm) |
+| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → PDF stub; Delete → `DeleteReportDialog` name confirm) |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages (`/app`, `/app/c/:id`, `/app/reports/:id`; `/app/reports` redirects to `/app`) |
 | Shared UI | `components/` | Sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives (`alert-dialog`) |
 
@@ -302,7 +302,7 @@ flowchart TB
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
-| Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; hover trash → `DeleteReportDialog` requires typing the report name); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
+| Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ menu → Export/PDF stub + Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
 
 ---
 
@@ -926,7 +926,7 @@ flowchart TB
 2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items`  
 3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
 4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name + **Page / Slide** toggle; page view scrolls all charts (collapsible verification code); slide view shows one item at a time (prev/next + ←/→), auto-collapses the sidebar, and hides verification code; each item shows question above title  
-5. Remove a chart from the report page; delete a report from the sidebar trash icon (must type the report name in `DeleteReportDialog` to confirm; leaves `/app/reports/{id}` if that report was open)
+5. Remove a chart from the report page; sidebar report ⋯ → Delete (type report name in `DeleteReportDialog`) or Export → PDF (UI only for now); deleting the open report navigates to `/app`
 
 ### Journey B — Refresh page mid-session
 
@@ -1012,7 +1012,7 @@ flowchart TB
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
 | Chart specs + Recharts | Deploy + production cookie/CORS hardening |
-| User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar) | Report item drag-reorder / export |
+| User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export → PDF menu stub | Report PDF/other export; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
 | Follow-up denylist without self-compare; STEP 0 preamble only on first analysis turn | |
