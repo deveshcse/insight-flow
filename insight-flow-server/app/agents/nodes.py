@@ -912,7 +912,9 @@ def resolve_charts(state: CsvQAState) -> list[dict[str, Any]]:
 
     question = str(state.get("question") or "")
     result = state.get("query_result") if isinstance(state.get("query_result"), dict) else None
-    charts = charts_from_query_result(result, title=_chart_title(question))
+    charts = charts_from_query_result(
+        result, title=_chart_title(question), question=question
+    )
     if charts:
         return charts
     if not should_emit_charts(question=question, query_result=result, existing=[]):

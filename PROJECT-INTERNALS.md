@@ -618,6 +618,7 @@ Side modules (not separate graph nodes, but part of the agent system):
 |--------|------|
 | `agents/checkpointer.py` | PostgresSaver / MemorySaver singleton for interrupt resume |
 | `agents/chart_rules.py` | Prefer rule-based chart specs from tabular `query_result` |
+| `agents/chart_rules_util.py` | Chart type helpers (pie for small categorical totals) |
 | `agents/suggestions.py` | Starter / follow-up question suggestions from a profile |
 | `agents/intent.py` | Deterministic chat intent (`suggest_questions` vs `analysis`) |
 | `agents/question_similarity.py` | Help suggestions avoid near-duplicate asks |
@@ -747,6 +748,8 @@ Resolution order (`chart_rules` / synthesizer path):
 
 1. Prefer deterministic extraction from explorer `query_result` / `chart_spec(...)`  
 2. Else, if the question/result warrants viz → LLM structured `ChartsPayload` fallback  
+
+Type pick (`chart_rules_util.pick_chart_type`): temporal x → `line`; small categorical part-to-whole (2–6 rows, one metric, e.g. Gender / “each …”) → `pie` with `name_key`/`value_key`; otherwise `bar`.
 
 Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table).
 
