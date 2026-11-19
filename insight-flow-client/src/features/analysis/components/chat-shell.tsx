@@ -8,9 +8,11 @@ import {
   ChatEmptyState,
   ChatThread,
 } from "@/features/analysis/components/chat-thread"
+import { LlmModelSelect } from "@/features/analysis/components/llm-model-select"
 import { SuggestedQuestions } from "@/features/analysis/components/suggested-questions"
 import { useChatAsk } from "@/features/analysis/hooks/use-chat-ask"
 import { useChatAttachments } from "@/features/analysis/hooks/use-chat-attachments"
+import { useLlmOptions } from "@/features/analysis/hooks/use-llm-options"
 import { useMergeChatMessages } from "@/features/analysis/hooks/use-merge-chat-messages"
 import { useDocumentSuggestions } from "@/features/analysis/hooks/use-suggestions"
 
@@ -25,6 +27,11 @@ export function ChatShell({
 }: ChatShellProps) {
   const { conversation, isLoading, attachedDocuments, setAttachedDocuments } =
     useChatAttachments(conversationId)
+  const {
+    options: llmOptions,
+    choice: llmChoice,
+    setChoice: setLlmChoice,
+  } = useLlmOptions()
   const {
     ask,
     approve,
@@ -152,13 +159,31 @@ export function ChatShell({
               onSelect={onSuggestion}
             />
           ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <LlmModelSelect
+              options={llmOptions}
+              value={llmChoice}
+              disabled={isRunning || Boolean(pendingApproval)}
+              onChange={setLlmChoice}
+            />
+          </div>
           <PromptComposer
             conversationId={conversationId}
             attachedDocuments={attachedDocuments}
             isRunning={isRunning || Boolean(pendingApproval)}
             statusLabel={statusLabel}
             onDocumentsChange={setAttachedDocuments}
-            onAsk={ask}
+            onAsk={(payload) =>
+              ask({
+                ...payload,
+                ...(llmChoice
+                  ? {
+                      provider: llmChoice.provider,
+                      model: llmChoice.model,
+                    }
+                  : {}),
+              })
+            }
             onStop={() => {
               if (pendingApproval) void approve(false)
               else abort()

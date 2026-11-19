@@ -22,6 +22,7 @@ from app.agents.nodes import (
     resolve_charts,
     sanitize_answer_text,
 )
+from app.llm.runtime import llm_override_scope
 from app.services.agui_service.context import AguiRunContext
 from app.services.agui_service.persist import persist_assistant_and_finish
 from app.services.agui_service.steps import STEP_PROGRESS_DETAIL
@@ -46,50 +47,52 @@ async def stream_synthesizer(ctx: AguiRunContext) -> AsyncIterator[str]:
         loop.call_soon_threadsafe(synth_queue.put_nowait, item)
 
     def _synthesize() -> None:
-        try:
-            parts: list[str] = []
-            for delta in iter_synthesizer_answer(final_state):
-                parts.append(delta)
-                _enqueue(("token", delta))
-            answer_text = (
-                sanitize_answer_text("".join(parts)) or "No answer was produced."
-            )
-            charts = resolve_charts(final_state)
-            next_question = _follow_up(final_state, answer=answer_text)
-            detail = (
-                f"Final answer ready · {len(charts)} chart(s)"
-                if charts
-                else "Final answer ready"
-            )
-            step_rows = _append_step(
-                final_state.get("steps"),
-                agent="synthesizer",
-                status="completed",
-                detail=detail,
-            )
-            used_documents = list(final_state.get("used_documents") or [])
-            if not used_documents:
-                used_documents = resolve_used_documents(
-                    frames=list(final_state.get("frames") or []),
-                    explorer_code=final_state.get("explorer_code"),
-                    filters_used=final_state.get("filters_used"),
+        with llm_override_scope(ctx.llm_provider, ctx.llm_model):
+            try:
+                parts: list[str] = []
+                for delta in iter_synthesizer_answer(final_state):
+                    parts.append(delta)
+                    _enqueue(("token", delta))
+                answer_text = (
+                    sanitize_answer_text("".join(parts))
+                    or "No answer was produced."
                 )
-            _enqueue(
-                (
-                    "done",
-                    {
-                        "answer": answer_text,
-                        "charts": charts,
-                        "next_question": next_question,
-                        "steps": step_rows,
-                        "used_documents": used_documents,
-                    },
+                charts = resolve_charts(final_state)
+                next_question = _follow_up(final_state, answer=answer_text)
+                detail = (
+                    f"Final answer ready · {len(charts)} chart(s)"
+                    if charts
+                    else "Final answer ready"
                 )
-            )
-        except Exception as exc:  # noqa: BLE001
-            _enqueue(("error", str(exc) or exc.__class__.__name__))
-        finally:
-            _enqueue(None)
+                step_rows = _append_step(
+                    final_state.get("steps"),
+                    agent="synthesizer",
+                    status="completed",
+                    detail=detail,
+                )
+                used_documents = list(final_state.get("used_documents") or [])
+                if not used_documents:
+                    used_documents = resolve_used_documents(
+                        frames=list(final_state.get("frames") or []),
+                        explorer_code=final_state.get("explorer_code"),
+                        filters_used=final_state.get("filters_used"),
+                    )
+                _enqueue(
+                    (
+                        "done",
+                        {
+                            "answer": answer_text,
+                            "charts": charts,
+                            "next_question": next_question,
+                            "steps": step_rows,
+                            "used_documents": used_documents,
+                        },
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001
+                _enqueue(("error", str(exc) or exc.__class__.__name__))
+            finally:
+                _enqueue(None)
 
     synth_producer = loop.run_in_executor(None, _synthesize)
     answer = "No answer was produced."

@@ -691,6 +691,8 @@ sequenceDiagram
 
 **Retry last ask:** On `RunError` / failed ask, `useChatAsk` keeps the last question + documents and shows `AskRetryBanner` above the composer (`Retry` re-runs the same ask; dismiss clears the banner). No automatic LLM provider retries.
 
+**LLM model dropdown:** `GET /analysis/llm-options` returns providers/models with configured API keys. Chat shell `LlmModelSelect` persists choice in `localStorage` (`insightflow.llm`) and sends `llm_provider` / `llm_model` in AG-UI `forwardedProps`. Server applies a request-scoped override via `app.llm.runtime` (re-set inside thread-pool graph/synth workers).
+
 Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE generator so the event loop stays responsive.
 
 ---
@@ -830,6 +832,7 @@ Alembic migration chain (high level):
 | Docs | POST/PUT/GET | `/documents/{id}/prepare-columns`, `.../columns` | Bearer |
 | Analysis | POST | `/analysis/ask` | Bearer |
 | Analysis | POST | `/analysis/agui` (SSE) | Bearer |
+| Analysis | GET | `/analysis/llm-options` | Bearer |
 | Analysis | POST | `/analysis/suggestions` | Bearer |
 | Analysis | GET | `/analysis/conversations`, `/analysis/conversations/{id}` | Bearer |
 

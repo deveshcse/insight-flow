@@ -15,9 +15,19 @@ def get_chat_model(
     model: str | None = None,
     temperature: float = 0.1,
 ) -> BaseChatModel:
+    from app.llm.runtime import get_override
+
     settings = settings or get_settings()
-    chosen = (provider or settings.default_llm_provider or "google").strip().lower()
-    model_name = (model or settings.default_llm_model or "").strip()
+    override_provider, override_model = get_override()
+    chosen = (
+        provider
+        or override_provider
+        or settings.default_llm_provider
+        or "google"
+    ).strip().lower()
+    model_name = (
+        model or override_model or settings.default_llm_model or ""
+    ).strip()
 
     if chosen in {"google", "gemini"}:
         if not settings.google_api_key.strip():

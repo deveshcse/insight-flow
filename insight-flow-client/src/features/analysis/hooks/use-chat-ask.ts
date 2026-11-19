@@ -5,10 +5,16 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { useAguiRun } from "@/features/analysis/hooks/use-agui-run"
+import { readLlmPreference } from "@/features/analysis/lib/llm-preference"
 import type { SuggestedQuestion } from "@/features/analysis/types"
 import type { Document } from "@/features/documents/types"
 
-type AskPayload = { question: string; documents: Document[] }
+type AskPayload = {
+  question: string
+  documents: Document[]
+  provider?: string
+  model?: string
+}
 
 /** Ask / HITL resume wiring on top of useAguiRun. */
 export function useChatAsk(conversationId: string | null) {
@@ -45,16 +51,22 @@ export function useChatAsk(conversationId: string | null) {
 
   const ask = useCallback(
     async (payload: AskPayload) => {
-      lastAskRef.current = payload
+      lastAskRef.current = {
+        question: payload.question,
+        documents: payload.documents,
+      }
       setRetryPayload(null)
       clearError()
       try {
         const documentIds = payload.documents.map((d) => d.id)
+        const preferred = readLlmPreference()
         const result = await run({
           question: payload.question,
           documentIds,
           documentId: documentIds[0],
           conversationId,
+          llmProvider: payload.provider || preferred?.provider,
+          llmModel: payload.model || preferred?.model,
         })
         if (!result.conversationId) return
         if (result.interrupted) {
@@ -79,7 +91,13 @@ export function useChatAsk(conversationId: string | null) {
   const retryAsk = useCallback(async () => {
     const payload = retryPayload || lastAskRef.current
     if (!payload) return
-    await ask(payload)
+    const preferred = readLlmPreference()
+    await ask({
+      question: payload.question,
+      documents: payload.documents,
+      provider: preferred?.provider,
+      model: preferred?.model,
+    })
   }, [ask, retryPayload])
 
   const dismissRetry = useCallback(() => {
@@ -113,7 +131,13 @@ export function useChatAsk(conversationId: string | null) {
         toast.error("Attach at least one configured CSV first.")
         return
       }
-      await ask({ question: suggestion.question, documents: configured })
+      const preferred = readLlmPreference()
+      await ask({
+        question: suggestion.question,
+        documents: configured,
+        provider: preferred?.provider,
+        model: preferred?.model,
+      })
     },
     [ask]
   )

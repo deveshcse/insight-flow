@@ -42,6 +42,9 @@ class AguiRunContext:
     interrupt_payload: dict[str, Any] | None = None
     # Set when a helper already emitted RunFinished (e.g. user stop).
     run_completed: bool = False
+    # Optional per-ask LLM override from forwardedProps.
+    llm_provider: str | None = None
+    llm_model: str | None = None
 
     @property
     def document_ids(self) -> list[str]:

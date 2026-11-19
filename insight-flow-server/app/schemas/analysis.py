@@ -45,6 +45,20 @@ class SuggestionsResponse(BaseModel):
     suggestions: list[SuggestedQuestionPublic] = Field(default_factory=list)
 
 
+class LlmOptionPublic(BaseModel):
+    id: str
+    provider: str
+    model: str
+    label: str
+
+
+class LlmOptionsResponse(BaseModel):
+    default_id: str | None = None
+    default_provider: str
+    default_model: str
+    options: list[LlmOptionPublic] = Field(default_factory=list)
+
+
 class AgentStepPublic(BaseModel):
     agent: str
     status: str

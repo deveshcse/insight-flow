@@ -5,6 +5,7 @@ import type {
   AskResponse,
   Conversation,
   ConversationDetail,
+  LlmOptionsResponse,
   SuggestionsResponse,
 } from "@/features/analysis/types"
 
@@ -33,6 +34,13 @@ export async function fetchSuggestions(
   const { data } = await apiClient.post<SuggestionsResponse>(
     "/analysis/suggestions",
     { document_id: documentId }
+  )
+  return data
+}
+
+export async function fetchLlmOptions(): Promise<LlmOptionsResponse> {
+  const { data } = await apiClient.get<LlmOptionsResponse>(
+    "/analysis/llm-options"
   )
   return data
 }

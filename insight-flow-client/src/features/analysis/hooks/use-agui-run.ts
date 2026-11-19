@@ -15,6 +15,7 @@ import { v4 as uuidv4 } from "uuid"
 import { env } from "@/config/env"
 import { analysisKeys } from "@/features/analysis/api/query-keys"
 import { parseCharts } from "@/features/analysis/lib/chart-spec"
+import { readLlmPreference } from "@/features/analysis/lib/llm-preference"
 import { ensureAccessToken } from "@/features/auth/lib/refresh-access-token"
 import type {
   ChartSpec,
@@ -33,6 +34,8 @@ type RunArgs = {
   documentId?: string
   documentIds: string[]
   conversationId?: string | null
+  llmProvider?: string | null
+  llmModel?: string | null
 }
 
 type RunResult = {
@@ -146,6 +149,8 @@ export function useAguiRun() {
   const pendingApprovalRef = useRef<HitlApproval | null>(null)
   const questionRef = useRef("")
   const documentIdsRef = useRef<string[]>([])
+  const llmProviderRef = useRef<string | null>(null)
+  const llmModelRef = useRef<string | null>(null)
 
   const syncLiveMessages = useCallback((messages: ChatMessage[]) => {
     liveMessagesRef.current = messages
@@ -292,6 +297,8 @@ export function useAguiRun() {
       documentId,
       documentIds,
       conversationId,
+      llmProvider,
+      llmModel,
     }: RunArgs): Promise<RunResult> => {
       // AG-UI uses HttpAgent (not apiClient), so refresh proactively before SSE.
       const token = await ensureAccessToken()
@@ -306,6 +313,11 @@ export function useAguiRun() {
       if (!ids.length) {
         throw new Error("Select at least one CSV document")
       }
+
+      const preferred = readLlmPreference()
+      const provider =
+        (llmProvider || preferred?.provider || "").trim() || null
+      const model = (llmModel || preferred?.model || "").trim() || null
 
       setIsRunning(true)
       setError(null)
@@ -326,6 +338,8 @@ export function useAguiRun() {
       toolArgsRef.current = {}
       questionRef.current = question
       documentIdsRef.current = ids
+      llmProviderRef.current = provider
+      llmModelRef.current = model
       resultRef.current = {
         conversationId: conversationId || "",
         created: !conversationId,
@@ -367,6 +381,8 @@ export function useAguiRun() {
               document_id: ids[0],
               document_ids: ids,
               conversation_id: conversationId || null,
+              llm_provider: provider,
+              llm_model: model,
             },
           },
           buildAguiSubscriber({
@@ -590,6 +606,8 @@ export function useAguiRun() {
               document_id: ids[0],
               document_ids: ids,
               conversation_id: conversationId,
+              llm_provider: llmProviderRef.current,
+              llm_model: llmModelRef.current,
             },
           },
           buildAguiSubscriber({

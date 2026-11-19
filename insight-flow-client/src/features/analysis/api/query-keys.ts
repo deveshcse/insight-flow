@@ -5,4 +5,5 @@ export const analysisKeys = {
     [...analysisKeys.conversations(), id] as const,
   suggestions: (documentId: string) =>
     [...analysisKeys.all, "suggestions", documentId] as const,
+  llmOptions: () => [...analysisKeys.all, "llm-options"] as const,
 }

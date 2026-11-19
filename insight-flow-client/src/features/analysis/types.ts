@@ -78,6 +78,20 @@ export type SuggestionsResponse = {
   suggestions: SuggestedQuestion[]
 }
 
+export type LlmOption = {
+  id: string
+  provider: string
+  model: string
+  label: string
+}
+
+export type LlmOptionsResponse = {
+  default_id: string | null
+  default_provider: string
+  default_model: string
+  options: LlmOption[]
+}
+
 export type ChatMessage = {
   id: string
   role: "user" | "assistant" | "system"

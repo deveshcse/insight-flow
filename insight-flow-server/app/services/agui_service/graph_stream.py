@@ -18,6 +18,7 @@ from ag_ui.core import (
 from fastapi import Request
 
 from app.agents.graph import stream_csv_qa
+from app.llm.runtime import llm_override_scope
 from app.services.agui_service.context import AguiRunContext
 from app.services.agui_service.steps import STEP_PROGRESS_DETAIL, next_pipeline_step
 from app.services.agui_service.stopped import emit_stopped
@@ -98,31 +99,33 @@ async def stream_graph_updates(ctx: AguiRunContext) -> AsyncIterator[str]:
         loop.call_soon_threadsafe(queue.put_nowait, item)
 
     def _produce() -> None:
-        try:
-            for item in stream_csv_qa(
-                question=ctx.question or " ",
-                frames=ctx.frame_inputs,
-                asked_questions=ctx.asked_questions,
-                include_synthesizer=False,
-                thread_id=ctx.thread_id,
-                auto_approve_hitl=False,
-                resume=ctx.resume_value,
-                cancel_event=ctx.cancel_event,
-                trace_metadata={
-                    "conversation_id": str(ctx.conversation.id),
-                    "run_id": ctx.run_id,
-                    "document_ids": ctx.document_ids,
-                    "path": "agui",
-                },
-            ):
-                if ctx.cancel_event.is_set():
-                    _enqueue(("__cancelled__", {"detail": "Stopped by user"}))
-                    break
-                _enqueue(item)
-        except Exception as exc:  # noqa: BLE001
-            _enqueue(("__error__", {"error": str(exc)}))
-        finally:
-            _enqueue(None)
+        # Thread pool does not inherit async-task contextvars — re-apply override.
+        with llm_override_scope(ctx.llm_provider, ctx.llm_model):
+            try:
+                for item in stream_csv_qa(
+                    question=ctx.question or " ",
+                    frames=ctx.frame_inputs,
+                    asked_questions=ctx.asked_questions,
+                    include_synthesizer=False,
+                    thread_id=ctx.thread_id,
+                    auto_approve_hitl=False,
+                    resume=ctx.resume_value,
+                    cancel_event=ctx.cancel_event,
+                    trace_metadata={
+                        "conversation_id": str(ctx.conversation.id),
+                        "run_id": ctx.run_id,
+                        "document_ids": ctx.document_ids,
+                        "path": "agui",
+                    },
+                ):
+                    if ctx.cancel_event.is_set():
+                        _enqueue(("__cancelled__", {"detail": "Stopped by user"}))
+                        break
+                    _enqueue(item)
+            except Exception as exc:  # noqa: BLE001
+                _enqueue(("__error__", {"error": str(exc)}))
+            finally:
+                _enqueue(None)
 
     producer = loop.run_in_executor(None, _produce)
 
