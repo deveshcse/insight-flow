@@ -412,7 +412,7 @@ Used for UI summary, agent prompts, and starter suggestions. (Live upload may st
 
 ### B) Column configure (prepare + save)
 
-`POST /documents/{id}/prepare-columns` drafts columns; `PUT /documents/{id}/columns` persists them and sets `columns_configured_at`. Editable fields: display name, description, ignore, **`empty_fill_strategy`** (`leave` | `constant` | `mean` | `median` | `mode` | `zero` | `empty_string`) + optional `empty_fill_value`. Re-run keep prior `user_context` and fill policies. The sheet auto-saves after prepare so the file is immediately attachable.
+`POST /documents/{id}/prepare-columns` drafts columns; `PUT /documents/{id}/columns` persists them and sets `columns_configured_at`. Editable fields: display name, description, ignore, and (only when `null_count > 0`) **`empty_fill_strategy`** (`leave` | `constant` | `mean` | `median` | `mode` | `zero` | `empty_string` | `other`) + optional `empty_fill_value`. Categorical/text columns offer **Other (new category)** → fill blanks with `"Other"`. Re-run keep prior `user_context` and fill policies. The sheet auto-saves after prepare so the file is immediately attachable.
 
 **Multi-file:** each CSV is prepared independently (own STEP 0, notes, fills). On ask, frames stay separate (`df`, `df_orders`, …); the explorer may join/merge in code. Review remains one file at a time.
 

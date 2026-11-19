@@ -39,6 +39,21 @@ def test_apply_mean_and_constant_fills() -> None:
     assert any("label" in n for n in notes)
 
 
+def test_other_fill_adds_categorical_label() -> None:
+    work = pd.DataFrame({"region": ["east", None, "west"]})
+    config = [
+        {
+            "position": 0,
+            "original_name": "region",
+            "display_name": "region",
+            "empty_fill_strategy": "other",
+        }
+    ]
+    filled, notes = apply_empty_fills(work, config, [])
+    assert filled["region"].iloc[1] == "Other"
+    assert any("other" in n for n in notes)
+
+
 def test_ignored_columns_skip_fill() -> None:
     work = pd.DataFrame({"amount": [1.0, None]})
     config = [

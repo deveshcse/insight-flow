@@ -7,9 +7,19 @@ from typing import Any
 import pandas as pd
 
 EMPTY_FILL_STRATEGIES = frozenset(
-    {"leave", "constant", "mean", "median", "mode", "zero", "empty_string"}
+    {
+        "leave",
+        "constant",
+        "mean",
+        "median",
+        "mode",
+        "zero",
+        "empty_string",
+        "other",
+    }
 )
 NUMERIC_ONLY_STRATEGIES = frozenset({"mean", "median", "zero"})
+CATEGORICAL_OTHER_LABEL = "Other"
 
 
 def normalize_empty_fill_strategy(raw: Any) -> str:
@@ -70,6 +80,11 @@ def _fill_series(
 ) -> pd.Series:
     if strategy == "empty_string":
         return series.astype("string").fillna("")
+
+    if strategy == "other":
+        if pd.api.types.is_numeric_dtype(series):
+            raise ValueError("other fill is for categorical/text columns")
+        return series.astype("string").fillna(CATEGORICAL_OTHER_LABEL)
 
     if strategy == "zero":
         if not pd.api.types.is_numeric_dtype(series):

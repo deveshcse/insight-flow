@@ -5,46 +5,26 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { fillOptionsFor } from "@/features/documents/components/column-review-fill-options"
 import type {
   DocumentColumn,
   EmptyFillStrategy,
 } from "@/features/documents/types"
 import { cn } from "@/lib/utils"
 
-const FILL_OPTIONS: { value: EmptyFillStrategy; label: string; numeric?: boolean }[] =
-  [
-    { value: "leave", label: "Leave empty (NaN)" },
-    { value: "constant", label: "Constant value" },
-    { value: "mean", label: "Mean", numeric: true },
-    { value: "median", label: "Median", numeric: true },
-    { value: "mode", label: "Mode (most common)" },
-    { value: "zero", label: "Zero", numeric: true },
-    { value: "empty_string", label: "Empty string" },
-  ]
-
 type ColumnReviewColumnCardProps = {
   column: DocumentColumn
   onChange: (patch: Partial<DocumentColumn>) => void
-}
-
-function isNumericColumn(column: DocumentColumn) {
-  const dtype = (column.dtype || "").toLowerCase()
-  const role = (column.role || "").toLowerCase()
-  return (
-    role === "number" ||
-    dtype.includes("int") ||
-    dtype.includes("float") ||
-    dtype.includes("number") ||
-    dtype.includes("double")
-  )
 }
 
 export function ColumnReviewColumnCard({
   column,
   onChange,
 }: ColumnReviewColumnCardProps) {
-  const numeric = isNumericColumn(column)
   const strategy = column.empty_fill_strategy || "leave"
+  const hasEmptyCells = column.null_count > 0
+  const showFillControls = !column.is_ignored && hasEmptyCells
+  const options = fillOptionsFor(column)
 
   return (
     <li
@@ -66,7 +46,7 @@ export function ColumnReviewColumnCard({
         ) : (
           <Badge>Used</Badge>
         )}
-        {column.null_count > 0 ? (
+        {hasEmptyCells ? (
           <Badge variant="outline">{column.null_count} empty</Badge>
         ) : null}
       </div>
@@ -119,14 +99,18 @@ export function ColumnReviewColumnCard({
         />
       </div>
 
-      {!column.is_ignored ? (
+      {showFillControls ? (
         <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
           <div className="min-w-0 space-y-1.5">
             <Label htmlFor={`fill-${column.position}`}>Empty cells</Label>
             <select
               id={`fill-${column.position}`}
               className="border-input bg-background h-9 w-full min-w-0 rounded-md border px-3 text-sm"
-              value={strategy}
+              value={
+                options.some((opt) => opt.value === strategy)
+                  ? strategy
+                  : "leave"
+              }
               onChange={(event) => {
                 const next = event.target.value as EmptyFillStrategy
                 onChange({
@@ -136,13 +120,11 @@ export function ColumnReviewColumnCard({
                 })
               }}
             >
-              {FILL_OPTIONS.filter((opt) => !opt.numeric || numeric).map(
-                (opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                )
-              )}
+              {options.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </select>
           </div>
           {strategy === "constant" ? (
@@ -162,7 +144,9 @@ export function ColumnReviewColumnCard({
             </div>
           ) : null}
         </div>
-      ) : (
+      ) : null}
+
+      {column.is_ignored ? (
         <div className="mt-3 min-w-0 space-y-1.5">
           <Label htmlFor={`reason-${column.position}`}>Ignore reason</Label>
           <Textarea
@@ -175,7 +159,7 @@ export function ColumnReviewColumnCard({
             }
           />
         </div>
-      )}
+      ) : null}
 
       {column.sample_values?.length ? (
         <p className="mt-2 truncate text-xs text-muted-foreground">

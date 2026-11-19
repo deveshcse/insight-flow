@@ -140,7 +140,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] STEP 0 runs at prepare-columns, cached on `documents.profile.file_profile`, reused on ask (no re-scan per question)
 - [x] Structure STEP 0 never dumps the full CSV to an LLM; no per-row keep/ignore UI (Data tab removed)
 - [x] Prepare sheet: per-file `user_context` textarea + read-only ignore summary
-- [x] Per-column empty-fill policies (`leave`/`constant`/`mean`/`median`/`mode`/`zero`/`empty_string`) applied at prep
+- [x] Per-column empty-fill policies (only when column has empties; categorical **Other**; `leave`/`constant`/`mean`/`median`/`mode`/`zero`/`empty_string`/`other`) applied at prep
 - [x] STEP 0 marks exact duplicate rows + duplicate blocks as ignore (detector-only, no LLM)
 - [x] STEP 0 marks type-violating rows as ignore (date/numeric definition vs wrong/empty/N/A/- cells; no LLM)
 - [x] Blank/sparse rows ignored; mostly-empty columns (≥70% blank/N/A/-) auto-ignored at column review

@@ -17,7 +17,14 @@ class ColumnProfile(BaseModel):
 
 
 EmptyFillStrategy = Literal[
-    "leave", "constant", "mean", "median", "mode", "zero", "empty_string"
+    "leave",
+    "constant",
+    "mean",
+    "median",
+    "mode",
+    "zero",
+    "empty_string",
+    "other",
 ]
 
 

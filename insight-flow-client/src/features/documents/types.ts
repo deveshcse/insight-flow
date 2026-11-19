@@ -47,6 +47,7 @@ export type EmptyFillStrategy =
   | "mode"
   | "zero"
   | "empty_string"
+  | "other"
 
 export type DocumentColumn = {
   id?: string | null
