@@ -1,0 +1,62 @@
+---
+description: Readable, meaningful names for files, symbols, and APIs
+alwaysApply: true
+---
+
+# Naming conventions (readable & meaningful)
+
+Every name a reader encounters — **files, folders, variables, functions, classes, types, props, hooks, routes, env keys, DB columns, LangGraph nodes** — must make its role obvious without guessing.
+
+## Principles
+
+1. **Say what it is and why it exists.** Prefer `frames_catalog` / `slim_query_result` over `data` / `helper` / `utils2`.
+2. **Read aloud test.** If you cannot explain the symbol from its name alone, rename it.
+3. **Match domain language.** Use product/domain terms already in the codebase (`document`, `prep_profile`, `critic`, `hitl`) — do not invent parallel jargon.
+4. **Be specific, not long.** Specificity beats brevity; verbosity without meaning is still bad (`processDataForThingStuff`).
+5. **Booleans read as yes/no.** `isBlocked`, `hasExplorerCode`, `shouldEmitCharts` — not `flag`, `status`, `check`.
+6. **Functions are verbs; values/types are nouns.** `resolve_used_documents`, `truncate_text` vs `AgentStep`, `query_result`.
+7. **Avoid opaque abbreviations** unless they are project-standard (`dq` only next to `data_quality`, `id`/`url`/`llm` OK). No `tmp`, `obj`, `res`, `val`, `fn`, `data2`.
+8. **One concept per name.** Do not reuse `result`, `item`, or `handler` for unrelated things in the same scope — disambiguate (`query_result`, `report_item`, `agui_event_handler`).
+
+## Files & folders
+
+- Prefer **kebab-case** for TS/TSX files (`add-to-report-menu.tsx`, `use-chat-ask.ts`).
+- Prefer **snake_case** for Python modules (`llm_payloads.py`, `conversation_memory.py`).
+- Name files after the **main export or responsibility**, not after a vague layer (`helpers.ts`, `misc.py`, `stuff.tsx`).
+
+```text
+❌ data.ts / utils.py / handle.ts / temp.tsx
+✅ frames-catalog.ts / slim-query-result.ts / use-document-data-review.ts
+```
+
+## Examples
+
+```typescript
+// ❌ BAD
+const d = await get(id);
+const flag = x > 0;
+function run(a: any) { return a.r; }
+
+// ✅ GOOD
+const document = await fetchOwnedDocument(documentId);
+const hasRows = rowCount > 0;
+function buildFramesCatalog(frames: FrameMeta[]) { return slimFrames(frames); }
+```
+
+```python
+# ❌ BAD
+def do(x): ...
+res = n(state)
+tmp = s.get("q")
+
+# ✅ GOOD
+def slim_query_result(result: dict) -> dict: ...
+catalog = frames_catalog(frame_metas)
+question = state.get("question")
+```
+
+## When renaming or adding
+
+- New symbols must be understandable **in isolation** (PR review / future you).
+- If a name is inherited and wrong, **rename on touch** in the same change when safe; do not spread the bad name further.
+- Comments must not paper over bad names — fix the name instead.
