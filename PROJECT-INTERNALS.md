@@ -191,9 +191,9 @@ insight-flow/
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
-| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar) |
+| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); delete via sidebar (`NavReportItem` + `DeleteReportDialog` name confirm) |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages (`/app`, `/app/c/:id`, `/app/reports/:id`; `/app/reports` redirects to `/app`) |
-| Shared UI | `components/` | Sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives |
+| Shared UI | `components/` | Sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives (`alert-dialog`) |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 
@@ -302,7 +302,7 @@ flowchart TB
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
-| Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
+| Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; hover trash → `DeleteReportDialog` requires typing the report name); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
 
 ---
 
@@ -926,10 +926,7 @@ flowchart TB
 2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items`  
 3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
 4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name + **Page / Slide** toggle; page view scrolls all charts; slide view shows one item at a time (prev/next + ←/→) and auto-collapses the sidebar; each item shows question above title + collapsible verification code  
-
-
-
-5. Remove item or delete report from the report page (no confirm)
+5. Remove a chart from the report page; delete a report from the sidebar trash icon (must type the report name in `DeleteReportDialog` to confirm; leaves `/app/reports/{id}` if that report was open)
 
 ### Journey B — Refresh page mid-session
 

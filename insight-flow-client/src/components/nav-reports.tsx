@@ -1,14 +1,8 @@
 "use client"
 
 import { useState } from "react"
-import Link from "next/link"
-import { usePathname, useRouter } from "next/navigation"
-import {
-  ChevronRightIcon,
-  FileBarChartIcon,
-  LoaderCircleIcon,
-  PlusIcon,
-} from "lucide-react"
+import { useRouter } from "next/navigation"
+import { ChevronRightIcon, LoaderCircleIcon, PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -28,9 +22,9 @@ import {
   SidebarGroupAction,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
+import { NavReportItem } from "@/features/reports/components/nav-report-item"
 import {
   useReportMutations,
   useReports,
@@ -38,7 +32,6 @@ import {
 import { cn } from "@/lib/utils"
 
 export function NavReports() {
-  const pathname = usePathname()
   const router = useRouter()
   const [open, setOpen] = useState(true)
   const [createOpen, setCreateOpen] = useState(false)
@@ -145,24 +138,9 @@ export function NavReports() {
                 </span>
               </SidebarMenuItem>
             ) : (
-              reports.map((report) => {
-                const href = `/app/reports/${report.id}`
-                const active = pathname === href
-                return (
-                  <SidebarMenuItem key={report.id}>
-                    <SidebarMenuButton
-                      asChild
-                      isActive={active}
-                      tooltip={report.title}
-                    >
-                      <Link href={href}>
-                        <FileBarChartIcon />
-                        <span className="truncate">{report.title}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                )
-              })
+              reports.map((report) => (
+                <NavReportItem key={report.id} report={report} />
+              ))
             )}
           </SidebarMenu>
         </CollapsibleContent>

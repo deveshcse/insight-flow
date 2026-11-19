@@ -2,9 +2,7 @@
 
 import { useEffect } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { LoaderCircleIcon, Trash2Icon } from "lucide-react"
-import { toast } from "sonner"
+import { LoaderCircleIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
@@ -12,10 +10,7 @@ import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import { ReportLoading } from "@/features/reports/components/report-loading"
 import { ReportViewPanels } from "@/features/reports/components/report-view-panels"
 import { ReportViewToggle } from "@/features/reports/components/report-view-toggle"
-import {
-  useReport,
-  useReportMutations,
-} from "@/features/reports/hooks/use-reports"
+import { useReport } from "@/features/reports/hooks/use-reports"
 import { withInstantSidebar } from "@/features/reports/lib/sync-sidebar"
 import {
   useReportUiStore,
@@ -27,14 +22,11 @@ type ReportShellProps = {
 }
 
 export function ReportShell({ reportId }: ReportShellProps) {
-  const router = useRouter()
   const { setOpen, setOpenMobile } = useSidebar()
   const { data, isLoading, isError, isFetching } = useReport(reportId)
-  const { removeReport } = useReportMutations()
   const viewMode = useReportUiStore((s) => s.viewMode)
   const setViewMode = useReportUiStore((s) => s.setViewMode)
   const resetForReport = useReportUiStore((s) => s.resetForReport)
-  const deleting = removeReport.isPending
 
   useEffect(() => {
     resetForReport()
@@ -50,16 +42,6 @@ export function ReportShell({ reportId }: ReportShellProps) {
         setOpen(true)
       }
     })
-  }
-
-  const onDelete = async () => {
-    try {
-      await removeReport.mutateAsync(reportId)
-      toast.success("Report deleted")
-      router.push("/app")
-    } catch {
-      toast.error("Could not delete report")
-    }
   }
 
   const title = data?.title || "Report"
@@ -86,23 +68,6 @@ export function ReportShell({ reportId }: ReportShellProps) {
         </div>
         {hasItems ? (
           <ReportViewToggle mode={viewMode} onModeChange={onViewModeChange} />
-        ) : null}
-        {data ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-8 shrink-0 gap-1.5 text-destructive hover:text-destructive"
-            disabled={deleting}
-            onClick={() => void onDelete()}
-          >
-            {deleting ? (
-              <LoaderCircleIcon className="size-3.5 animate-spin" />
-            ) : (
-              <Trash2Icon className="size-3.5" />
-            )}
-            {deleting ? "Deleting…" : "Delete"}
-          </Button>
         ) : null}
       </header>
 
