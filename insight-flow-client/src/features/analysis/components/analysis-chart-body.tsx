@@ -10,7 +10,13 @@ import type { ChartSpec } from "@/features/analysis/types"
 import { cn } from "@/lib/utils"
 
 /** Renders chart or table body (no card chrome / title). */
-export function ChartBody({ chart }: { chart: ChartSpec }) {
+export function ChartBody({
+  chart,
+  className,
+}: {
+  chart: ChartSpec
+  className?: string
+}) {
   const pointCount = chart.data?.length || 0
   const crowded = pointCount > 6
 
@@ -19,7 +25,7 @@ export function ChartBody({ chart }: { chart: ChartSpec }) {
   }
 
   return (
-    <div className={cn("w-full", crowded ? "h-72" : "h-64")}>
+    <div className={cn("w-full", crowded ? "h-72" : "h-64", className)}>
       <ResponsiveContainer width="100%" height="100%">
         {renderChart(chart)}
       </ResponsiveContainer>

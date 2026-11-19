@@ -24,9 +24,15 @@ import type { ReportItem } from "@/features/reports/types"
 type ReportItemCardProps = {
   reportId: string
   item: ReportItem
+  /** Larger chart area for slide/deck mode. */
+  presentation?: boolean
 }
 
-export function ReportItemCard({ reportId, item }: ReportItemCardProps) {
+export function ReportItemCard({
+  reportId,
+  item,
+  presentation = false,
+}: ReportItemCardProps) {
   const { removeItem } = useReportMutations()
   const chart = parseCharts([item.chart])[0]
   const removing = removeItem.isPending
@@ -86,7 +92,10 @@ export function ReportItemCard({ reportId, item }: ReportItemCardProps) {
         </Button>
       </div>
       {chart ? (
-        <ChartBody chart={chart} />
+        <ChartBody
+          chart={chart}
+          className={presentation ? "h-[min(28rem,55vh)]" : undefined}
+        />
       ) : (
         <p className="text-sm text-muted-foreground">Chart unavailable.</p>
       )}

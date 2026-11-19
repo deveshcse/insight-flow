@@ -191,7 +191,7 @@ insight-flow/
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
-| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI |
+| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide toggle; slide collapses sidebar) |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages (`/app`, `/app/c/:id`, `/app/reports/:id`; `/app/reports` redirects to `/app`) |
 | Shared UI | `components/` | Sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives |
 
@@ -777,7 +777,7 @@ Resolution order (`chart_rules` / synthesizer path):
 
 Type pick (`chart_rules_util.pick_chart_type`): temporal x → `line`; small categorical part-to-whole (2–6 rows, one metric, e.g. Gender / “each …”) → `pie` with `name_key`/`value_key`; otherwise `bar`.
 
-Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question + explorer `explorer_code` into a user-owned report. Report page shows the question (larger/darker) above the chart title, then the chart, with collapsible **Verification code**.
+Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question + explorer `explorer_code` into a user-owned report. Report page (`ReportShell`) defaults to **page view** (scrollable stack). **Slide view** (`ReportSlideView`) presents one `ReportItemCard` at a time with footer controls and arrow-key navigation; entering slide mode calls `useSidebar().setOpen(false)` / `setOpenMobile(false)`. Each item shows the question (larger/darker) above the chart title, then the chart, with collapsible **Verification code**.
 
 ### Suggestions
 
@@ -925,7 +925,7 @@ flowchart TB
 1. Assistant answer includes a chart → **Add to Report** on the chart card  
 2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items`  
 3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
-4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name; body is charts (question above title) + collapsible verification code  
+4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name + **Page / Slide** toggle; page view scrolls all charts; slide view shows one item at a time (prev/next + ←/→) and auto-collapses the sidebar; each item shows question above title + collapsible verification code  
 
 
 
@@ -1015,7 +1015,7 @@ flowchart TB
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
 | Chart specs + Recharts | Deploy + production cookie/CORS hardening |
-| User reports CRUD + Add to Report (chart snapshot + question above title) | Report item drag-reorder / export |
+| User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar) | Report item drag-reorder / export |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
 | Follow-up denylist without self-compare; STEP 0 preamble only on first analysis turn | |

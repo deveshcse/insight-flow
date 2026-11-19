@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { LoaderCircleIcon, Trash2Icon } from "lucide-react"
@@ -7,9 +8,14 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
-import { SidebarTrigger } from "@/components/ui/sidebar"
+import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import { ReportItemCard } from "@/features/reports/components/report-item-card"
 import { ReportLoading } from "@/features/reports/components/report-loading"
+import { ReportSlideView } from "@/features/reports/components/report-slide-view"
+import {
+  ReportViewToggle,
+  type ReportViewMode,
+} from "@/features/reports/components/report-view-toggle"
 import {
   useReport,
   useReportMutations,
@@ -21,9 +27,19 @@ type ReportShellProps = {
 
 export function ReportShell({ reportId }: ReportShellProps) {
   const router = useRouter()
+  const { setOpen, setOpenMobile } = useSidebar()
   const { data, isLoading, isError, isFetching } = useReport(reportId)
   const { removeReport } = useReportMutations()
+  const [viewMode, setViewMode] = useState<ReportViewMode>("page")
   const deleting = removeReport.isPending
+
+  const onViewModeChange = (mode: ReportViewMode) => {
+    setViewMode(mode)
+    if (mode === "slide") {
+      setOpen(false)
+      setOpenMobile(false)
+    }
+  }
 
   const onDelete = async () => {
     try {
@@ -41,6 +57,7 @@ export function ReportShell({ reportId }: ReportShellProps) {
     : isError
       ? "Report"
       : title
+  const hasItems = Boolean(data && data.items.length > 0)
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
@@ -56,6 +73,12 @@ export function ReportShell({ reportId }: ReportShellProps) {
             <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
           ) : null}
         </div>
+        {hasItems ? (
+          <ReportViewToggle
+            mode={viewMode}
+            onModeChange={onViewModeChange}
+          />
+        ) : null}
         {data ? (
           <Button
             type="button"
@@ -75,7 +98,13 @@ export function ReportShell({ reportId }: ReportShellProps) {
         ) : null}
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        className={
+          viewMode === "slide" && hasItems
+            ? "min-h-0 flex-1 overflow-hidden"
+            : "min-h-0 flex-1 overflow-y-auto"
+        }
+      >
         {isLoading ? (
           <ReportLoading label="Loading report…" />
         ) : isError || !data ? (
@@ -91,6 +120,8 @@ export function ReportShell({ reportId }: ReportShellProps) {
             <span className="font-medium">Add to Report</span> on a chat chart
             to add one.
           </p>
+        ) : viewMode === "slide" ? (
+          <ReportSlideView reportId={reportId} items={data.items} />
         ) : (
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
             {data.items.map((item) => (
