@@ -101,7 +101,7 @@ export function ReportItemCard({
       ) : (
         <p className="text-sm text-muted-foreground">Chart unavailable.</p>
       )}
-      {code ? (
+      {!presentation && code ? (
         <Collapsible className="mt-3">
           <CollapsibleTrigger className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground [&[data-state=open]>svg]:rotate-90">
             <ChevronRightIcon className="size-3.5 transition-transform" />

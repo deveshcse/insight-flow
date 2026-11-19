@@ -925,7 +925,7 @@ flowchart TB
 1. Assistant answer includes a chart → **Add to Report** on the chart card  
 2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items`  
 3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
-4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name + **Page / Slide** toggle; page view scrolls all charts; slide view shows one item at a time (prev/next + ←/→) and auto-collapses the sidebar; each item shows question above title + collapsible verification code  
+4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name + **Page / Slide** toggle; page view scrolls all charts (collapsible verification code); slide view shows one item at a time (prev/next + ←/→), auto-collapses the sidebar, and hides verification code; each item shows question above title  
 5. Remove a chart from the report page; delete a report from the sidebar trash icon (must type the report name in `DeleteReportDialog` to confirm; leaves `/app/reports/{id}` if that report was open)
 
 ### Journey B — Refresh page mid-session
