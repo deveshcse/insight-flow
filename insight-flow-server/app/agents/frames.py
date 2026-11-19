@@ -47,11 +47,28 @@ def assign_aliases(filenames: list[str]) -> list[str]:
 
 
 def frames_catalog(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """JSON-friendly catalog for planner/explorer prompts."""
+    """TPM-capped catalog for planner/explorer/critic/synthesizer prompts."""
+    from app.agents.llm_payloads import (
+        DATA_HANDLING_CHARS,
+        LIST_ITEM_LIMIT,
+        PROFILE_TEXT_CHARS,
+        USER_CONTEXT_CHARS,
+        slim_columns,
+        slim_dq_report,
+        slim_sample_rows,
+        truncate_text,
+    )
+
     catalog: list[dict[str, Any]] = []
     for frame in frames:
         profile = frame.get("prep_profile") or frame.get("profile") or {}
         dq = profile.get("data_quality_report") or {}
+        if not isinstance(dq, dict):
+            dq = {}
+        handling = truncate_text(
+            profile.get("data_handling") or dq.get("data_handling") or "",
+            DATA_HANDLING_CHARS,
+        )
         catalog.append(
             {
                 "document_id": frame.get("document_id"),
@@ -60,45 +77,25 @@ def frames_catalog(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "shape": profile.get("shape"),
                 "analysis_status": profile.get("analysis_status")
                 or dq.get("analysis_status"),
-                "data_handling": profile.get("data_handling")
-                or dq.get("data_handling")
-                or "",
-                "usable_row_ranges": profile.get("usable_row_ranges") or [],
-                "ignored_row_ranges": profile.get("ignored_row_ranges") or [],
+                "data_handling": handling,
+                "usable_row_ranges": (profile.get("usable_row_ranges") or [])[:8],
+                "ignored_row_ranges": (profile.get("ignored_row_ranges") or [])[:8],
                 "needs_user_confirm": bool(
                     profile.get("needs_user_confirm")
                     or dq.get("needs_user_confirm")
                 ),
-                "warnings": profile.get("warnings") or [],
-                "notes": profile.get("notes") or [],
-                "user_context": profile.get("user_context") or "",
+                "warnings": (profile.get("warnings") or [])[:LIST_ITEM_LIMIT],
+                "notes": (profile.get("notes") or [])[:LIST_ITEM_LIMIT],
+                "user_context": truncate_text(
+                    profile.get("user_context") or "", USER_CONTEXT_CHARS
+                ),
                 "long_format": profile.get("long_format"),
-                "columns": profile.get("columns") or [],
-                "sample_rows": (profile.get("sample_rows") or [])[:3],
-                "profile_text": profile.get("profile_text"),
-                "data_quality_report": {
-                    "summary": dq.get("summary"),
-                    "issues_found": dq.get("issues_found", 0),
-                    "applied": dq.get("applied") or [],
-                    "excluded_by_default": dq.get("excluded_by_default") or [],
-                    "normalizations": dq.get("normalizations") or [],
-                    "warnings": dq.get("warnings") or [],
-                    "applied_fixes": dq.get("applied_fixes") or [],
-                    "deferred": dq.get("deferred") or [],
-                    "implicit_filters": dq.get("implicit_filters") or [],
-                    "rows_before": dq.get("rows_before"),
-                    "rows_after": dq.get("rows_after"),
-                    "analysis_status": dq.get("analysis_status")
-                    or profile.get("analysis_status"),
-                    "data_handling": dq.get("data_handling")
-                    or profile.get("data_handling"),
-                    "residual_signals": (dq.get("residual_signals") or [])[:8],
-                    "residual_signal_kinds": [
-                        s.get("kind")
-                        for s in (dq.get("residual_signals") or [])
-                        if s.get("kind")
-                    ][:12],
-                },
+                "columns": slim_columns(profile.get("columns") or []),
+                "sample_rows": slim_sample_rows(profile.get("sample_rows") or []),
+                "profile_text": truncate_text(
+                    profile.get("profile_text") or "", PROFILE_TEXT_CHARS
+                ),
+                "data_quality_report": slim_dq_report(dq),
             }
         )
     return catalog

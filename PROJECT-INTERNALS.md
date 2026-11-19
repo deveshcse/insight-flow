@@ -583,11 +583,11 @@ flowchart LR
 Node-by-node handoff:
 
 1. **discovery** — Reads `prep_profile` / `profile`, publishes `schema_columns` and a step detail like `N×M · warnings · DQ k fix(es)/d deferred — {summary}` for the AG-UI timeline.
-2. **planner** — LLM + `AnalysisPlan`. Sees frames catalog including `data_quality_report` / `profile_text`. Plans only implicit filters listed in the DQ report unless the user asked for more.
+2. **planner** — LLM + `AnalysisPlan`. Sees TPM-capped `frames_catalog` (slim columns, truncated `profile_text` / DQ). Plans only implicit filters listed in the DQ report unless the user asked for more.
 3. **approval_gate** — Deterministic scope from STEP 0 shapes; includes `data_quality_warnings` in `hitl_request`. Under threshold / auto-approve → continue. Otherwise LangGraph `interrupt`; AG-UI resume via `resume[]`.
-4. **csv_explorer** — LLM + `PandasAnalysis`. On sandbox/AST failure, retries with traceback + previous code (each attempt logged as `AgentStep`). Implicit exclusions only from DQ report; other filters must be user-requested and listed in `filters_used`.
-5. **critic** — Fails runs with unjustified exclusions, entity columns containing summary/date-like values the report warned about, totals that do not reconcile, wrong top-N size/sort. May revise explorer once.
-6. **synthesizer** — Streams prose; must state what STEP 0 cleaned/excluded and why; charts + follow-up as before.
+4. **csv_explorer** — LLM + `PandasAnalysis`. On sandbox/AST failure, retries with truncated traceback + previous code (each attempt logged as `AgentStep`). Implicit exclusions only from DQ report; other filters must be user-requested and listed in `filters_used`.
+5. **critic** — Fails runs with unjustified exclusions, entity columns containing summary/date-like values the report warned about, totals that do not reconcile, wrong top-N size/sort. May revise explorer once. Prompt uses slimmed `query_result` / code / DQ (full result stays in graph state for UI).
+6. **synthesizer** — Streams prose; must state what STEP 0 cleaned/excluded and why; charts + follow-up as before. LLM payload is likewise TPM-capped via `agents/llm_payloads.py`.
 
 ```mermaid
 sequenceDiagram
@@ -626,7 +626,9 @@ Side modules (not separate graph nodes, but part of the agent system):
 | `agents/checkpointer.py` | PostgresSaver / MemorySaver singleton for interrupt resume |
 | `agents/chart_rules.py` | Prefer rule-based chart specs from tabular `query_result` |
 | `agents/chart_rules_util.py` | Chart type helpers (pie for small categorical totals) |
-| `agents/suggestions.py` | Starter / follow-up question suggestions from a profile |
+| `agents/llm_payloads.py` | Truncate/slim catalog, DQ, code, `query_result`, asked denylist before LLM calls (input TPM) |
+| `agents/frames.py` `frames_catalog` | Builds the capped multi-file prompt catalog (not full profiles) |
+| `agents/suggestions.py` | Starter / follow-up question suggestions from a profile (slim profile + capped `already_asked`) |
 | `agents/intent.py` | Deterministic chat intent (`suggest_questions` / `conversational` / `analysis`) |
 | `agents/question_similarity.py` | Help suggestions avoid near-duplicate asks (candidates only — never self-compare the live ask) |
 | `repositories/conversation_memory.py` | Asked denylist (skips chitchat), prior-answer reuse lookup, STEP 0 preamble flag |
@@ -1009,6 +1011,7 @@ flowchart TB
 | Summary-row policy (statistical confirm; keep “Total … Ltd”-style entities) | |
 | Critic verification + DQ-aware checks + one explorer revision | |
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
+| TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
 | Chart specs + Recharts | Deploy + production cookie/CORS hardening |
 | User reports CRUD + Add to Report (chart snapshot + question above title) | Report item drag-reorder / export |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |

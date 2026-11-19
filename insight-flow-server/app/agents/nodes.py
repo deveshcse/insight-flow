@@ -15,6 +15,13 @@ from pydantic import BaseModel, Field
 
 from app.agents.chart_rules import charts_from_query_result, should_emit_charts
 from app.agents.frames import frames_catalog, resolve_used_documents
+from app.agents.llm_payloads import (
+    DATA_HANDLING_CHARS,
+    slim_code,
+    slim_dq_report,
+    slim_query_result,
+    truncate_text,
+)
 from app.agents.prompts import (
     CHART_PLANNER_SYSTEM,
     CRITIC_SYSTEM,
@@ -492,7 +499,7 @@ def csv_explorer_node(
     }
     hint = (state.get("critic_revision_hint") or "").strip()
     if hint:
-        payload["critic_feedback"] = hint
+        payload["critic_feedback"] = truncate_text(hint, 1_200)
         payload["revision_pass"] = int(state.get("critic_pass") or 0)
 
     max_retries = max(0, int(get_settings().explorer_max_retries))
@@ -556,11 +563,11 @@ def csv_explorer_node(
                 break
             payload = {
                 **payload,
-                "previous_code": last_code,
-                "sandbox_error": last_error,
+                "previous_code": slim_code(last_code),
+                "sandbox_error": truncate_text(last_error, 1_200),
                 "repair_pass": attempt + 1,
                 "repair_hint": (
-                    last_error
+                    truncate_text(last_error, 800)
                     if last_error.startswith("AST lint:")
                     else (
                         "Fix the traceback. Do not use DataFrame/Series in "
@@ -708,12 +715,17 @@ def critic_node(state: CsvQAState) -> dict[str, Any]:
                         {
                             "question": state.get("question"),
                             "plan": state.get("plan_steps") or [],
-                            "code": state.get("explorer_code"),
+                            "code": slim_code(state.get("explorer_code")),
                             "filters_used": state.get("filters_used") or [],
-                            "result": state.get("query_result") or {},
-                            "error": state.get("error") or None,
+                            "result": slim_query_result(
+                                state.get("query_result") or {}
+                            ),
+                            "error": truncate_text(
+                                state.get("error") or "", 800
+                            )
+                            or None,
                             "frames": frames_catalog(_frame_metas(state)),
-                            "data_quality_report": (
+                            "data_quality_report": slim_dq_report(
                                 _active_profile(state).get("data_quality_report")
                                 or {}
                             ),
@@ -804,23 +816,29 @@ def _synthesizer_messages(state: CsvQAState) -> list[BaseMessage]:
                     "frames": frames_catalog(frames),
                     "used_documents": used,
                     "plan": state.get("plan_steps") or [],
-                    "code": state.get("explorer_code"),
-                    "result": result,
-                    "error": state.get("error") or None,
+                    "code": slim_code(state.get("explorer_code")),
+                    "result": slim_query_result(result),
+                    "error": truncate_text(state.get("error") or "", 800)
+                    or None,
                     "critic": {
                         "ok": state.get("critic_ok"),
-                        "issues": state.get("critic_issues") or [],
-                        "notes": state.get("critic_notes") or "",
+                        "issues": (state.get("critic_issues") or [])[:12],
+                        "notes": truncate_text(
+                            state.get("critic_notes") or "", 600
+                        ),
                     },
                     "analysis_status": state.get("analysis_status")
                     or _active_profile(state).get("analysis_status"),
-                    "data_handling": state.get("data_handling")
-                    or _active_profile(state).get("data_handling")
-                    or "",
+                    "data_handling": truncate_text(
+                        state.get("data_handling")
+                        or _active_profile(state).get("data_handling")
+                        or "",
+                        DATA_HANDLING_CHARS,
+                    ),
                     "include_data_handling": bool(
                         state.get("include_data_handling", True)
                     ),
-                    "data_quality_report": (
+                    "data_quality_report": slim_dq_report(
                         _active_profile(state).get("data_quality_report") or {}
                     ),
                 },
@@ -935,8 +953,8 @@ def resolve_charts(state: CsvQAState) -> list[dict[str, Any]]:
                         {
                             "question": question,
                             "filename": state.get("filename"),
-                            "result": result,
-                            "warnings": profile.get("warnings") or [],
+                            "result": slim_query_result(result),
+                            "warnings": (profile.get("warnings") or [])[:12],
                         },
                         default=str,
                     )

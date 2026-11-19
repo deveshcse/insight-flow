@@ -8,6 +8,11 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
+from app.agents.llm_payloads import (
+    slim_asked_questions,
+    slim_profile_payload,
+    truncate_text,
+)
 from app.agents.prompts import SUGGESTIONS_SYSTEM
 from app.agents.question_similarity import is_duplicate_question
 from app.llm.provider import get_chat_model
@@ -33,28 +38,6 @@ class FollowUpSuggestion(BaseModel):
     )
 
 
-def _profile_payload(
-    *,
-    filename: str,
-    profile: dict[str, Any],
-) -> dict[str, Any]:
-    columns = profile.get("columns") or []
-    return {
-        "filename": filename,
-        "row_count": profile.get("row_count") or profile.get("shape", [None])[0],
-        "column_count": profile.get("column_count")
-        or (profile.get("shape") or [None, None])[1]
-        or len(columns),
-        "duplicate_row_count": profile.get("duplicate_row_count"),
-        "warnings": profile.get("warnings") or [],
-        "notes": profile.get("notes") or [],
-        "long_format": profile.get("long_format"),
-        "columns": columns[:40],
-        "sample_rows": (profile.get("sample_rows") or [])[:5],
-        "profile_text": profile.get("profile_text"),
-    }
-
-
 def suggest_starter_questions(
     *,
     filename: str,
@@ -70,7 +53,7 @@ def suggest_starter_questions(
                     {
                         "mode": "starter",
                         "count": 5,
-                        "profile": _profile_payload(
+                        "profile": slim_profile_payload(
                             filename=filename, profile=profile
                         ),
                     },
@@ -109,10 +92,10 @@ def _invoke_follow_up(
     payload: dict[str, Any] = {
         "mode": "follow_up",
         "count": 1,
-        "profile": _profile_payload(filename=filename, profile=profile),
+        "profile": slim_profile_payload(filename=filename, profile=profile),
         "last_question": question,
-        "last_answer": answer[:2000],
-        "already_asked": asked,
+        "last_answer": truncate_text(answer, 1_500),
+        "already_asked": slim_asked_questions(asked),
     }
     if avoid:
         payload["do_not_suggest"] = avoid
