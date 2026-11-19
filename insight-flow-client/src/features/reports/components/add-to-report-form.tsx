@@ -9,9 +9,9 @@ type AddToReportCreateFormProps = {
   newTitle: string
   onTitleChange: (value: string) => void
   busy: boolean
-  showBack: boolean
-  emptyHint: boolean
-  onBack: () => void
+  showBack?: boolean
+  emptyHint?: boolean
+  onBack?: () => void
   onSubmit: () => void
 }
 
@@ -19,8 +19,8 @@ export function AddToReportCreateForm({
   newTitle,
   onTitleChange,
   busy,
-  showBack,
-  emptyHint,
+  showBack = false,
+  emptyHint = false,
   onBack,
   onSubmit,
 }: AddToReportCreateFormProps) {
@@ -37,9 +37,15 @@ export function AddToReportCreateForm({
         placeholder="Report title"
         disabled={busy}
         autoFocus
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault()
+            onSubmit()
+          }
+        }}
       />
       <div className="flex gap-2">
-        {showBack ? (
+        {showBack && onBack ? (
           <Button
             type="button"
             variant="ghost"

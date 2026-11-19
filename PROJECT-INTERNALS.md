@@ -190,7 +190,7 @@ insight-flow/
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI |
-| App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages (`/app`, `/app/c/:id`, `/app/reports`, `/app/reports/:id`) |
+| App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages (`/app`, `/app/c/:id`, `/app/reports/:id`; `/app/reports` redirects to `/app`) |
 | Shared UI | `components/` | Sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
@@ -266,8 +266,8 @@ Boot (`main.py`):
 ```mermaid
 flowchart TB
   Page["app/(dashboard)/app/..."] --> ChatShell
-  Page --> ReportPages["/app/reports + /app/reports/:id"]
-  ReportPages --> ReportShell
+  Page --> ReportPage["/app/reports/:id"]
+  ReportPage --> ReportShell
   ChatShell --> Composer[PromptComposer]
   ChatShell --> Thread[ChatThread / ChatEmptyState]
   ChatShell --> useChatAsk
@@ -300,7 +300,7 @@ flowchart TB
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
-| Reports | Sidebar `NavReports` → `/app/reports/:id`; chat charts use **Add to Report** (create/pick → immediate add) |
+| Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
 
 ---
 
@@ -918,7 +918,8 @@ flowchart TB
 1. Assistant answer includes a chart → **Add to Report** on the chart card  
 2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items`  
 3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
-4. Sidebar **Reports** → `/app/reports/{id}` page header shows the report name (same chrome as chat); body is charts only (question above each chart title)  
+4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name; body is charts only (question above each chart title)  
+
 
 5. Remove item or delete report from the report page (no confirm)
 

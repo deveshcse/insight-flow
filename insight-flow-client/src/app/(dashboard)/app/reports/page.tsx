@@ -1,5 +1,6 @@
-import { ReportsIndex } from "@/features/reports/components/reports-index"
+import { redirect } from "next/navigation"
 
+/** Reports are opened from the sidebar; no separate index page. */
 export default function ReportsPage() {
-  return <ReportsIndex />
+  redirect("/app")
 }

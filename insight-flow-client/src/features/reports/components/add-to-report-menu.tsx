@@ -1,9 +1,8 @@
 "use client"
 
 import { useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { FilePlus2Icon, LoaderCircleIcon, PlusIcon } from "lucide-react"
+import { FilePlus2Icon, LoaderCircleIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -38,12 +37,12 @@ export function AddToReportMenu({
 }: AddToReportMenuProps) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [creating, setCreating] = useState(false)
   const [newTitle, setNewTitle] = useState("")
   const [pendingReportId, setPendingReportId] = useState<string | null>(null)
   const { data: reports = [], isLoading } = useReports(open)
   const { create, addItem } = useReportMutations()
   const busy = create.isPending || addItem.isPending
+  const hasReports = reports.length > 0
 
   const addTo = async (reportId: string, reportTitle: string) => {
     setPendingReportId(reportId)
@@ -65,7 +64,6 @@ export function AddToReportMenu({
         },
       })
       setOpen(false)
-      setCreating(false)
       setNewTitle("")
     } catch {
       toast.error("Could not add chart to report")
@@ -94,7 +92,6 @@ export function AddToReportMenu({
         if (busy) return
         setOpen(next)
         if (!next) {
-          setCreating(false)
           setNewTitle("")
           setPendingReportId(null)
         }
@@ -120,14 +117,14 @@ export function AddToReportMenu({
         <p className="text-xs font-medium text-foreground">Add to report</p>
         {isLoading ? (
           <ReportLoading label="Loading reports…" size="sm" className="py-3" />
-        ) : creating || reports.length === 0 ? (
+        ) : !hasReports ? (
           <AddToReportCreateForm
             newTitle={newTitle}
             onTitleChange={setNewTitle}
             busy={busy}
-            showBack={reports.length > 0}
-            emptyHint={reports.length === 0}
-            onBack={() => setCreating(false)}
+            showBack={false}
+            emptyHint
+            onBack={() => undefined}
             onSubmit={() => void createAndAdd()}
           />
         ) : (
@@ -151,27 +148,6 @@ export function AddToReportMenu({
                 </button>
               )
             })}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="mt-1 justify-start gap-1.5"
-              disabled={busy}
-              onClick={() => {
-                setCreating(true)
-                setNewTitle(resolveChartReportTitle(chart, question))
-              }}
-            >
-              <PlusIcon className="size-3.5" />
-              Create new report
-            </Button>
-            <Link
-              href="/app/reports"
-              className="px-2 pt-1 text-[11px] text-muted-foreground underline-offset-2 hover:underline"
-              onClick={() => setOpen(false)}
-            >
-              Manage reports
-            </Link>
           </div>
         )}
       </PopoverContent>

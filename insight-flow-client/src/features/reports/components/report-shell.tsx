@@ -29,7 +29,7 @@ export function ReportShell({ reportId }: ReportShellProps) {
     try {
       await removeReport.mutateAsync(reportId)
       toast.success("Report deleted")
-      router.push("/app/reports")
+      router.push("/app")
     } catch {
       toast.error("Could not delete report")
     }
@@ -82,7 +82,7 @@ export function ReportShell({ reportId }: ReportShellProps) {
           <div className="mx-auto w-full max-w-3xl px-4 py-10">
             <p className="text-sm text-destructive">Report not found.</p>
             <Button asChild variant="outline" size="sm" className="mt-3">
-              <Link href="/app/reports">Back to reports</Link>
+              <Link href="/app">Back to chat</Link>
             </Button>
           </div>
         ) : data.items.length === 0 ? (
