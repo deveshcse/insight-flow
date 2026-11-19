@@ -918,7 +918,7 @@ flowchart TB
 1. Assistant answer includes a chart → **Add to Report** on the chart card  
 2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items`  
 3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
-4. Sidebar **Reports** → `/app/reports/{id}` shows associated question (prominent) above chart title + chart  
+4. Sidebar **Reports** → `/app/reports/{id}` page header shows the report name (same chrome as chat); body is charts only (question above each chart title)  
 
 5. Remove item or delete report from the report page (no confirm)
 
