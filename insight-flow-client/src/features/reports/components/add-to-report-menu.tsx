@@ -7,13 +7,13 @@ import { FilePlus2Icon, LoaderCircleIcon, PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
 import type { ChartSpec } from "@/features/analysis/types"
+import { AddToReportCreateForm } from "@/features/reports/components/add-to-report-form"
 import { ReportLoading } from "@/features/reports/components/report-loading"
 import {
   useReportMutations,
@@ -43,7 +43,6 @@ export function AddToReportMenu({
   const [pendingReportId, setPendingReportId] = useState<string | null>(null)
   const { data: reports = [], isLoading } = useReports(open)
   const { create, addItem } = useReportMutations()
-
   const busy = create.isPending || addItem.isPending
 
   const addTo = async (reportId: string, reportTitle: string) => {
@@ -62,9 +61,7 @@ export function AddToReportMenu({
       toast.success(`Added to ${reportTitle}`, {
         action: {
           label: "Open",
-          onClick: () => {
-            router.push(`/app/reports/${reportId}`)
-          },
+          onClick: () => router.push(`/app/reports/${reportId}`),
         },
       })
       setOpen(false)
@@ -124,46 +121,15 @@ export function AddToReportMenu({
         {isLoading ? (
           <ReportLoading label="Loading reports…" size="sm" className="py-3" />
         ) : creating || reports.length === 0 ? (
-          <div className="flex flex-col gap-2">
-            {reports.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                No reports yet. Create one to save this chart.
-              </p>
-            ) : null}
-            <Input
-              value={newTitle}
-              onChange={(event) => setNewTitle(event.target.value)}
-              placeholder="Report title"
-              disabled={busy}
-              autoFocus
-            />
-            <div className="flex gap-2">
-              {reports.length > 0 ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="flex-1"
-                  disabled={busy}
-                  onClick={() => setCreating(false)}
-                >
-                  Back
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
-                className="flex-1 gap-1.5"
-                disabled={busy}
-                onClick={() => void createAndAdd()}
-              >
-                {busy ? (
-                  <LoaderCircleIcon className="size-3.5 animate-spin" />
-                ) : null}
-                {busy ? "Saving…" : "Create & add"}
-              </Button>
-            </div>
-          </div>
+          <AddToReportCreateForm
+            newTitle={newTitle}
+            onTitleChange={setNewTitle}
+            busy={busy}
+            showBack={reports.length > 0}
+            emptyHint={reports.length === 0}
+            onBack={() => setCreating(false)}
+            onSubmit={() => void createAndAdd()}
+          />
         ) : (
           <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">
             {reports.map((report) => {
