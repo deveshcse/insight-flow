@@ -170,7 +170,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Recharts dynamic renderer (`AnalysisVisuals`)
 - [x] `reports` / `report_items` tables + user-owned CRUD (`/reports`)
 - [x] Frontend reports sidebar + `/app/reports` / `/app/reports/[id]`
-- [x] Add to Report on chat charts (create/pick → immediate add; question toggle on report page)
+- [x] Add to Report on chat charts (create/pick → immediate add; question shown above chart title)
 
 **Done when:** question → answer + chart + short report.
 

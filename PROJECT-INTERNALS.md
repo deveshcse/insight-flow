@@ -773,7 +773,7 @@ Resolution order (`chart_rules` / synthesizer path):
 
 Type pick (`chart_rules_util.pick_chart_type`): temporal x → `line`; small categorical part-to-whole (2–6 rows, one metric, e.g. Gender / “each …”) → `pie` with `name_key`/`value_key`; otherwise `bar`.
 
-Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question into a user-owned report (`show_question` defaults false; toggle on the report page).
+Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question into a user-owned report. Report page shows the question (larger/darker) above the chart title, then the chart.
 
 ### Suggestions
 
@@ -918,7 +918,8 @@ flowchart TB
 1. Assistant answer includes a chart → **Add to Report** on the chart card  
 2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items`  
 3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
-4. Sidebar **Reports** → `/app/reports/{id}` shows chart title + chart; associated question hidden until toggled  
+4. Sidebar **Reports** → `/app/reports/{id}` shows associated question (prominent) above chart title + chart  
+
 5. Remove item or delete report from the report page (no confirm)
 
 ### Journey B — Refresh page mid-session
@@ -1004,7 +1005,7 @@ flowchart TB
 | Critic verification + DQ-aware checks + one explorer revision | |
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
 | Chart specs + Recharts | Deploy + production cookie/CORS hardening |
-| User reports CRUD + Add to Report (chart snapshot + question toggle) | Report item drag-reorder / export |
+| User reports CRUD + Add to Report (chart snapshot + question above title) | Report item drag-reorder / export |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
 | Follow-up denylist without self-compare; STEP 0 preamble only on first analysis turn | |
