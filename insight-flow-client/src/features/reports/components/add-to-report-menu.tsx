@@ -3,7 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { FilePlus2Icon, PlusIcon } from "lucide-react"
+import { FilePlus2Icon, LoaderCircleIcon, PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -14,6 +14,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import type { ChartSpec } from "@/features/analysis/types"
+import { ReportLoading } from "@/features/reports/components/report-loading"
 import {
   useReportMutations,
   useReports,
@@ -39,12 +40,14 @@ export function AddToReportMenu({
   const [open, setOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [newTitle, setNewTitle] = useState("")
+  const [pendingReportId, setPendingReportId] = useState<string | null>(null)
   const { data: reports = [], isLoading } = useReports(open)
   const { create, addItem } = useReportMutations()
 
   const busy = create.isPending || addItem.isPending
 
   const addTo = async (reportId: string, reportTitle: string) => {
+    setPendingReportId(reportId)
     try {
       await addItem.mutateAsync({
         reportId,
@@ -69,6 +72,8 @@ export function AddToReportMenu({
       setNewTitle("")
     } catch {
       toast.error("Could not add chart to report")
+    } finally {
+      setPendingReportId(null)
     }
   }
 
@@ -89,10 +94,12 @@ export function AddToReportMenu({
     <Popover
       open={open}
       onOpenChange={(next) => {
+        if (busy) return
         setOpen(next)
         if (!next) {
           setCreating(false)
           setNewTitle("")
+          setPendingReportId(null)
         }
       }}
     >
@@ -104,14 +111,18 @@ export function AddToReportMenu({
           className="h-7 shrink-0 gap-1.5 text-xs"
           disabled={disabled || busy}
         >
-          <FilePlus2Icon className="size-3.5" />
-          Add to Report
+          {busy ? (
+            <LoaderCircleIcon className="size-3.5 animate-spin" />
+          ) : (
+            <FilePlus2Icon className="size-3.5" />
+          )}
+          {busy ? "Saving…" : "Add to Report"}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 gap-2 p-3">
         <p className="text-xs font-medium text-foreground">Add to report</p>
         {isLoading ? (
-          <p className="text-xs text-muted-foreground">Loading…</p>
+          <ReportLoading label="Loading reports…" size="sm" className="py-3" />
         ) : creating || reports.length === 0 ? (
           <div className="flex flex-col gap-2">
             {reports.length === 0 ? (
@@ -142,31 +153,38 @@ export function AddToReportMenu({
               <Button
                 type="button"
                 size="sm"
-                className="flex-1"
+                className="flex-1 gap-1.5"
                 disabled={busy}
                 onClick={() => void createAndAdd()}
               >
+                {busy ? (
+                  <LoaderCircleIcon className="size-3.5 animate-spin" />
+                ) : null}
                 {busy ? "Saving…" : "Create & add"}
               </Button>
             </div>
           </div>
         ) : (
           <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">
-            {reports.map((report) => (
-              <button
-                key={report.id}
-                type="button"
-                disabled={busy}
-                className="rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted disabled:opacity-50"
-                onClick={() => void addTo(report.id, report.title)}
-              >
-                <span className="font-medium">{report.title}</span>
-                <span className="ms-1 text-muted-foreground">
-                  · {report.item_count} chart
-                  {report.item_count === 1 ? "" : "s"}
-                </span>
-              </button>
-            ))}
+            {reports.map((report) => {
+              const rowBusy = pendingReportId === report.id
+              return (
+                <button
+                  key={report.id}
+                  type="button"
+                  disabled={busy}
+                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted disabled:opacity-50"
+                  onClick={() => void addTo(report.id, report.title)}
+                >
+                  {rowBusy ? (
+                    <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin" />
+                  ) : null}
+                  <span className="min-w-0 truncate font-medium">
+                    {report.title}
+                  </span>
+                </button>
+              )
+            })}
             <Button
               type="button"
               variant="ghost"

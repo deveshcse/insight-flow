@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { FileBarChartIcon } from "lucide-react"
+import { FileBarChartIcon, LoaderCircleIcon } from "lucide-react"
 
 import {
   SidebarGroup,
@@ -20,17 +20,17 @@ export function NavReports() {
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
       <SidebarGroupLabel asChild>
-        <Link
-          href="/app/reports"
-          className="hover:text-sidebar-foreground"
-        >
+        <Link href="/app/reports" className="hover:text-sidebar-foreground">
           Reports
         </Link>
       </SidebarGroupLabel>
       <SidebarMenu>
         {isLoading ? (
           <SidebarMenuItem>
-            <span className="px-2 text-xs text-muted-foreground">Loading…</span>
+            <span className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
+              <LoaderCircleIcon className="size-3.5 animate-spin" />
+              Loading…
+            </span>
           </SidebarMenuItem>
         ) : isError ? (
           <SidebarMenuItem>

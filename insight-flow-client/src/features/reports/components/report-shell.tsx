@@ -2,13 +2,14 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Trash2Icon } from "lucide-react"
+import { LoaderCircleIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { ReportItemCard } from "@/features/reports/components/report-item-card"
+import { ReportLoading } from "@/features/reports/components/report-loading"
 import {
   useReport,
   useReportMutations,
@@ -20,8 +21,9 @@ type ReportShellProps = {
 
 export function ReportShell({ reportId }: ReportShellProps) {
   const router = useRouter()
-  const { data, isLoading, isError } = useReport(reportId)
+  const { data, isLoading, isError, isFetching } = useReport(reportId)
   const { removeReport } = useReportMutations()
+  const deleting = removeReport.isPending
 
   const onDelete = async () => {
     try {
@@ -34,35 +36,48 @@ export function ReportShell({ reportId }: ReportShellProps) {
   }
 
   const title = data?.title || "Report"
+  const headerTitle = isLoading
+    ? "Loading…"
+    : isError
+      ? "Report"
+      : title
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
         <SidebarTrigger className="-ms-1" />
         <Separator orientation="vertical" className="me-2 h-4" />
-        <h1 className="min-w-0 flex-1 truncate text-sm font-medium">
-          {isLoading ? "Loading…" : isError ? "Report" : title}
-        </h1>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {isLoading ? (
+            <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+          ) : null}
+          <h1 className="min-w-0 truncate text-sm font-medium">{headerTitle}</h1>
+          {!isLoading && isFetching && data ? (
+            <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+          ) : null}
+        </div>
         {data ? (
           <Button
             type="button"
             variant="ghost"
             size="sm"
             className="h-8 shrink-0 gap-1.5 text-destructive hover:text-destructive"
-            disabled={removeReport.isPending}
+            disabled={deleting}
             onClick={() => void onDelete()}
           >
-            <Trash2Icon className="size-3.5" />
-            Delete
+            {deleting ? (
+              <LoaderCircleIcon className="size-3.5 animate-spin" />
+            ) : (
+              <Trash2Icon className="size-3.5" />
+            )}
+            {deleting ? "Deleting…" : "Delete"}
           </Button>
         ) : null}
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
-          <div className="mx-auto w-full max-w-3xl px-4 py-10 text-sm text-muted-foreground">
-            Loading report…
-          </div>
+          <ReportLoading label="Loading report…" />
         ) : isError || !data ? (
           <div className="mx-auto w-full max-w-3xl px-4 py-10">
             <p className="text-sm text-destructive">Report not found.</p>

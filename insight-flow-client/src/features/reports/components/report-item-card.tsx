@@ -1,6 +1,6 @@
 "use client"
 
-import { Trash2Icon } from "lucide-react"
+import { LoaderCircleIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -17,18 +17,26 @@ type ReportItemCardProps = {
 export function ReportItemCard({ reportId, item }: ReportItemCardProps) {
   const { removeItem } = useReportMutations()
   const chart = parseCharts([item.chart])[0]
+  const removing = removeItem.isPending
 
-  const remove = async () => {
-    try {
-      await removeItem.mutateAsync({ reportId, itemId: item.id })
-      toast.success("Removed from report")
-    } catch {
-      toast.error("Could not remove chart")
-    }
+  const remove = () => {
+    removeItem.mutate(
+      { reportId, itemId: item.id },
+      {
+        onSuccess: () => toast.success("Removed from report"),
+        onError: () => toast.error("Could not remove chart"),
+      }
+    )
   }
 
   return (
-    <div className="rounded-xl border border-border/70 bg-background p-4">
+    <div
+      className={
+        removing
+          ? "rounded-xl border border-border/70 bg-background p-4 opacity-70"
+          : "rounded-xl border border-border/70 bg-background p-4"
+      }
+    >
       <div className="mb-3 flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           {item.question ? (
@@ -53,11 +61,15 @@ export function ReportItemCard({ reportId, item }: ReportItemCardProps) {
           variant="ghost"
           size="sm"
           className="h-7 shrink-0 gap-1.5 text-xs text-destructive hover:text-destructive"
-          disabled={removeItem.isPending}
-          onClick={() => void remove()}
+          disabled={removing}
+          onClick={remove}
         >
-          <Trash2Icon className="size-3.5" />
-          Remove
+          {removing ? (
+            <LoaderCircleIcon className="size-3.5 animate-spin" />
+          ) : (
+            <Trash2Icon className="size-3.5" />
+          )}
+          {removing ? "Removing…" : "Remove"}
         </Button>
       </div>
       {chart ? (

@@ -1,27 +1,33 @@
 "use client"
 
 import Link from "next/link"
-import { FileBarChartIcon } from "lucide-react"
+import { FileBarChartIcon, LoaderCircleIcon } from "lucide-react"
 
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { ReportLoading } from "@/features/reports/components/report-loading"
 import { useReports } from "@/features/reports/hooks/use-reports"
 
 export function ReportsIndex() {
-  const { data: reports = [], isLoading, isError } = useReports()
+  const { data: reports = [], isLoading, isError, isFetching } = useReports()
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
         <SidebarTrigger className="-ms-1" />
         <Separator orientation="vertical" className="me-2 h-4" />
-        <h1 className="truncate text-sm font-medium">Reports</h1>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <h1 className="truncate text-sm font-medium">Reports</h1>
+          {!isLoading && isFetching ? (
+            <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+          ) : null}
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
           {isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
+            <ReportLoading label="Loading reports…" />
           ) : isError ? (
             <p className="text-sm text-destructive">Could not load reports.</p>
           ) : reports.length === 0 ? (
