@@ -1,6 +1,6 @@
 # InsightFlow AI — Implementation Progress
 
-**Last updated:** 2026-11-19  
+**Last updated:** 2026-11-20  
 **Current focus:** Verify conversational / reuse routing on a live chat; then Phase 6 chart polish
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
@@ -23,7 +23,7 @@ Related specs:
 | LangGraph multi-agent | CSV path working; multi-file frames + citations |
 | Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
-| Deploy + polish | Not started |
+| Deploy + polish | Backend Docker image + compose done; host deploy still open |
 
 ---
 
@@ -33,6 +33,9 @@ Related specs:
 # API (defaults from .env → 127.0.0.1:8000)
 cd insight-flow-server
 uv run dev
+
+# Or API in Docker (from repo root; binds :8000)
+docker compose up --build api
 
 # Web
 cd insight-flow-client
@@ -208,7 +211,8 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Synthetic demo dataset + scripted demo path
 - [ ] Root README (setup, env, run, migrate)
 - [ ] Deploy frontend (e.g. Vercel)
-- [ ] Deploy backend (container free tier)
+- [x] Backend Dockerfile + root `docker-compose.yml` (uv Python 3.13 image; optional `RUN_MIGRATIONS`)
+- [ ] Deploy backend image to a container free tier
 - [ ] Production env secrets (JWT, Supabase, Resend, LLM keys)
 - [ ] CORS / cookie settings for production domains
 

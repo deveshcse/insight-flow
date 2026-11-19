@@ -142,7 +142,7 @@ flowchart TB
 | Layer | Role |
 |--------|------|
 | **Next.js client** | Auth UI, dashboard chat, document picker, live agent timeline, Recharts |
-| **FastAPI server** | Auth, documents, analysis APIs, LangGraph, AG-UI SSE |
+| **FastAPI server** | Auth, documents, analysis APIs, LangGraph, AG-UI SSE (local `uv run` or Docker image) |
 | **Supabase Postgres** | Users, tokens, documents metadata, conversations (app DB) |
 | **Supabase Storage** | Private file blobs (`{user_id}/{document_id}/{filename}`) |
 | **LLM providers** | Planner / explorer / synthesizer / suggestions |
@@ -160,12 +160,16 @@ flowchart TB
 ```
 insight-flow/
 ├── .env / .env.example          # shared secrets (server loads these)
+├── docker-compose.yml           # backend API container (build + run)
 ├── project-plan.md
 ├── project-auth-plan.md
 ├── PROJECT-PROGRESS.md
 ├── PROJECT-INTERNALS.md         # this file
 ├── insight-flow-client/         # Next.js 16 App Router
 └── insight-flow-server/         # FastAPI + LangGraph (uv, Python ≥3.13)
+    ├── Dockerfile               # production-style API image (uv + Python 3.13)
+    ├── docker-entrypoint.sh     # optional RUN_MIGRATIONS=true → alembic upgrade
+    └── .dockerignore
 ```
 
 ### Server packages (`insight-flow-server/app/`)
@@ -208,6 +212,7 @@ Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO
 | FastAPI + Uvicorn | Async API, OpenAPI docs |
 | SQLAlchemy 2 async + asyncpg | App DB access |
 | Alembic + psycopg | Migrations (sync) |
+| Docker (uv Python 3.13 image) | Backend container for local/deploy (`Dockerfile` + root `docker-compose.yml`) |
 | PyJWT + Argon2 | Access JWT + password hashing |
 | pandas | Profiling + analysis |
 | LangGraph + langchain-* | Multi-agent orchestration |
@@ -1011,7 +1016,8 @@ flowchart TB
 | Critic verification + DQ-aware checks + one explorer revision | |
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
-| Chart specs + Recharts | Deploy + production cookie/CORS hardening |
+| Chart specs + Recharts | Production cookie/CORS hardening on real deploy hosts |
+| Backend Docker image + compose (`insight-flow-server/Dockerfile`, root `docker-compose.yml`) | Frontend container / free-tier host wiring |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
@@ -1068,6 +1074,12 @@ uv sync
 uv run alembic upgrade head
 uv run dev
 
+# API via Docker (from repo root; uses root .env)
+# Compose forces API_HOST=0.0.0.0 inside the container.
+docker compose up --build api
+# Migrate: docker compose run --rm api alembic upgrade head
+# Or auto-migrate on start: RUN_MIGRATIONS=true docker compose up --build api
+
 # Web — http://localhost:3000
 cd insight-flow-client
 npm install
@@ -1075,6 +1087,7 @@ npm install
 npm run dev
 ```
 
+**Docker notes:** image is `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`; runs as non-root `appuser`; healthcheck hits `/health`; logs volume `api-logs` → `/app/logs`. Host `.env` `API_HOST=127.0.0.1` is fine for `uv run dev`; compose overrides host bind for the container.
 Minimum env to actually answer questions:
 
 - `JWT_SECRET`

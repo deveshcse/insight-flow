@@ -30,6 +30,23 @@ Equivalent long form:
 uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
+## Docker
+
+From the **repo root** (loads root `.env`; compose forces `API_HOST=0.0.0.0`):
+
+```bash
+docker compose up --build api
+docker compose run --rm api alembic upgrade head
+```
+
+Or build/run the image directly from this folder:
+
+```bash
+docker build -t insight-flow-api .
+docker run --rm --env-file ../.env -e API_HOST=0.0.0.0 -p 8000:8000 insight-flow-api
+```
+
+Set `RUN_MIGRATIONS=true` to run `alembic upgrade head` before uvicorn.
 ## Migrations (Alembic)
 
 ```bash
