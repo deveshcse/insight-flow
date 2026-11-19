@@ -1,18 +1,11 @@
 "use client"
 
 import { useEffect, useRef, useState, type FormEvent } from "react"
-import {
-  ArrowRightIcon,
-  LoaderCircleIcon,
-  SquareIcon,
-} from "lucide-react"
+import { ArrowRightIcon, LoaderCircleIcon, SquareIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { ComposerAttachedFiles } from "@/components/composer-attached-files"
-import {
-  insertMention,
-  mentionToken,
-} from "@/components/composer-mentions"
+import { insertMention, mentionToken } from "@/components/composer-mentions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { LlmModelSelect } from "@/features/analysis/components/llm-model-select"
