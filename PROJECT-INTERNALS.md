@@ -188,7 +188,7 @@ insight-flow/
 |------|------|----------------|
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
-| Analysis | `features/analysis/` | Chat shell, AG-UI hook, charts, suggestions, conversations |
+| Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages |
 | Shared UI | `components/` | Sidebar, prompt composer, shadcn primitives |
 
@@ -293,6 +293,7 @@ flowchart TB
 | Route protection | Client-side gate (not edge middleware). `proxy.ts` is currently a passthrough |
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
+| AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
 
 ---
 
@@ -634,7 +635,7 @@ Not on the live path yet: DuckDB SQL explorer (connector exists, unused by this 
 
 **Endpoint:** `POST /analysis/agui` → `text/event-stream`
 
-**Client:** `useAguiRun` calls `ensureAccessToken()` (refresh if JWT near expiry), then builds `HttpAgent` with Bearer auth and `forwardedProps: { document_id, document_ids[], conversation_id? }`.
+**Client:** `useAguiRun` (thin React orchestrator) calls into `hooks/agui/run-ask` / `run-resume`, which call `ensureAccessToken()` (refresh if JWT near expiry), then build `HttpAgent` with Bearer auth and `forwardedProps: { document_id, document_ids[], conversation_id?, llm_provider?, llm_model? }`. SSE event → UI mirroring lives in `build-agui-subscriber` (+ step/tool, custom, lifecycle handlers). Conversation React Query seeding is `seed-conversation-cache`.
 
 ```mermaid
 sequenceDiagram
@@ -680,6 +681,8 @@ sequenceDiagram
 **Prepare data sheet:** `document-column-review-sheet` + `useColumnReview` / `ColumnReviewFileContext` / `ColumnReviewColumnCard` — structure STEP 0 + column descriptions, **About this file** (`user_context`), per-column empty-fill policies, read-only ignore summary (no Data tab / no per-row toggles).
 
 **Package layout (`app/services/agui_service/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `suggest_path.py`, `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.services.agui_service import stream_agui_run`.
+
+**Client package layout (`features/analysis/hooks/agui/`):** same ≤200-line rule — `types.ts`, `helpers.ts`, `create-http-agent.ts`, `run-ask.ts` / `settle-ask-result.ts`, `run-resume.ts`, `seed-conversation-cache.ts`, `build-agui-subscriber.ts` + `subscriber-steps-tools.ts` / `subscriber-custom.ts` / `subscriber-lifecycle.ts`. Public import stays `useAguiRun` from `hooks/use-agui-run`.
 
 **STEP pairing (`steps.StepTracker`):** `@ag-ui/client` `verifyEvents` rejects `STEP_FINISHED` for a step that was never started (and a second `STEP_STARTED` while still open). The server tracks open steps, auto-opens before finish when needed, re-opens `csv_explorer` on critic revision loops (`route_after_critic` → `csv_explorer` instead of blindly advancing `PIPELINE_STEPS`), and starts `synthesizer` immediately before the external token stream if critic did not already open it. Open steps are closed on interrupt / cancel / error before `RunFinished` / `RunError`.
 

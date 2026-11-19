@@ -19,9 +19,9 @@ type SettleDeps = Pick<
   | "chartsRef"
   | "nextQuestionRef"
   | "liveMessagesRef"
-  | "setIsRunning"
 > & {
   queryClient: QueryClient
+  setIsRunning: (value: boolean) => void
 }
 
 export function settleAskResult(

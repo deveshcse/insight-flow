@@ -81,7 +81,7 @@ export async function runAguiAsk(
     )
     return settleAskResult(deps, agent, runResult, ids, args.question)
   } catch (err) {
-    failAsk(deps, err)
+    throw failAsk(deps, err)
   } finally {
     deps.setIsRunning(false)
     if (!deps.pendingApprovalRef.current) deps.setStatusLabel(null)
