@@ -173,7 +173,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Frontend reports sidebar + `/app/reports/[id]` (no separate list page)
 - [x] Add to Report on chat charts (create/pick → immediate add; question shown above chart title)
 - [x] Sidebar report ⋯ menu (Delete with name confirm; Export dialog)
-- [x] Report PDF export (`exportReportPdf` / jspdf + data tables; more formats later)
+- [x] Report PDF export (`ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; more formats later)
 
 **Done when:** question → answer + chart + short report.
 

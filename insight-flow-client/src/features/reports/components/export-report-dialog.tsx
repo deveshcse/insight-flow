@@ -55,8 +55,13 @@ export function ExportReportDialog({
       }
       toast.success("Report exported")
       handleOpenChange(false)
-    } catch {
-      toast.error("Could not export report")
+    } catch (error) {
+      const detail =
+        error instanceof Error && error.message
+          ? error.message
+          : "Could not export report"
+      console.error("Report export failed", error)
+      toast.error(detail)
     } finally {
       setExporting(false)
     }

@@ -191,7 +191,7 @@ insight-flow/
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
-| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
+| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `captureReportChartImages` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages (`/app`, `/app/c/:id`, `/app/reports/:id`; `/app/reports` redirects to `/app`) |
 | Shared UI | `components/` | Sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives (`alert-dialog`) |
 
@@ -926,7 +926,7 @@ flowchart TB
 2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items`  
 3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
 4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name + **Page / Slide** toggle; page view scrolls all charts (collapsible verification code); slide view shows one item at a time (prev/next + ←/→), auto-collapses the sidebar, and hides verification code; each item shows question above title  
-5. Remove a chart from the report page; sidebar report ⋯ → Export (`ExportReportDialog`: format dropdown default PDF, Cancel / Export → downloads PDF of titles + chart data tables) or Delete (type report name); deleting the open report navigates to `/app`
+5. Remove a chart from the report page; sidebar report ⋯ → Export (`ExportReportDialog`: format dropdown default PDF, Cancel / Export → `ExportChartFrame` fixed-size Recharts + `html2canvas-pro` snapshot into PDF) or Delete (type report name); deleting the open report navigates to `/app`
 
 ### Journey B — Refresh page mid-session
 
@@ -1012,7 +1012,7 @@ flowchart TB
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
 | Chart specs + Recharts | Deploy + production cookie/CORS hardening |
-| User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF download (`jspdf` + chart data tables) | Additional export formats; visual chart images in PDF; item drag-reorder |
+| User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
 | Follow-up denylist without self-compare; STEP 0 preamble only on first analysis turn | |

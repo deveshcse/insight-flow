@@ -1,12 +1,13 @@
 import { jsPDF } from "jspdf"
-import autoTable from "jspdf-autotable"
 
-import type { ChartSpec } from "@/features/analysis/types"
 import { getReport } from "@/features/reports/api/reports"
+import {
+  captureReportChartImages,
+  type CapturedReportChart,
+} from "@/features/reports/lib/capture-report-charts"
 import type { ReportDetail, ReportItem } from "@/features/reports/types"
 
 const PAGE_MARGIN = 40
-const MAX_TABLE_ROWS = 40
 
 function sanitizeFilename(title: string): string {
   const cleaned = title
@@ -17,20 +18,6 @@ function sanitizeFilename(title: string): string {
   return cleaned || "report"
 }
 
-function cellText(value: unknown): string {
-  if (value == null) return ""
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? String(value) : ""
-  }
-  return String(value)
-}
-
-function chartColumns(chart: ChartSpec): string[] {
-  const first = chart.data[0]
-  if (!first) return []
-  return Object.keys(first)
-}
-
 function ensureSpace(doc: jsPDF, y: number, needed: number): number {
   const pageHeight = doc.internal.pageSize.getHeight()
   if (y + needed <= pageHeight - PAGE_MARGIN) return y
@@ -38,104 +25,99 @@ function ensureSpace(doc: jsPDF, y: number, needed: number): number {
   return PAGE_MARGIN
 }
 
-function appendChartTable(
+function appendWrappedText(
   doc: jsPDF,
-  chart: ChartSpec,
-  startY: number
+  text: string,
+  y: number,
+  options: {
+    fontSize: number
+    fontStyle: "normal" | "bold"
+    color: number
+    lineHeight: number
+  }
 ): number {
-  const columns = chartColumns(chart)
-  if (columns.length === 0 || chart.data.length === 0) {
-    doc.setFontSize(10)
-    doc.setTextColor(100)
-    doc.text("No chart data.", PAGE_MARGIN, startY)
-    return startY + 16
+  const maxWidth = doc.internal.pageSize.getWidth() - PAGE_MARGIN * 2
+  doc.setFont("helvetica", options.fontStyle)
+  doc.setFontSize(options.fontSize)
+  doc.setTextColor(options.color)
+  const lines = doc.splitTextToSize(text, maxWidth) as string[]
+  let cursor = y
+  for (const line of lines) {
+    cursor = ensureSpace(doc, cursor, options.lineHeight)
+    doc.text(line, PAGE_MARGIN, cursor)
+    cursor += options.lineHeight
   }
-
-  const rows = chart.data.slice(0, MAX_TABLE_ROWS).map((row) =>
-    columns.map((column) => cellText(row[column]))
-  )
-
-  autoTable(doc, {
-    startY,
-    head: [columns],
-    body: rows,
-    margin: { left: PAGE_MARGIN, right: PAGE_MARGIN },
-    styles: { fontSize: 8, cellPadding: 3 },
-    headStyles: { fillColor: [40, 40, 40], textColor: 255 },
-  })
-
-  const table = (
-    doc as jsPDF & {
-      lastAutoTable?: { finalY: number }
-    }
-  ).lastAutoTable
-
-  let y = (table?.finalY ?? startY) + 8
-  if (chart.data.length > MAX_TABLE_ROWS) {
-    y = ensureSpace(doc, y, 14)
-    doc.setFontSize(9)
-    doc.setTextColor(100)
-    doc.text(
-      `Showing first ${MAX_TABLE_ROWS} of ${chart.data.length} rows.`,
-      PAGE_MARGIN,
-      y
-    )
-    y += 14
-  }
-  return y
+  return cursor
 }
 
-function appendReportItem(doc: jsPDF, item: ReportItem, startY: number): number {
-  let y = ensureSpace(doc, startY, 48)
+function appendReportItem(
+  doc: jsPDF,
+  item: ReportItem,
+  capture: CapturedReportChart | undefined,
+  startY: number
+): number {
+  let y = startY
 
   if (item.question) {
-    doc.setFont("helvetica", "bold")
-    doc.setFontSize(12)
-    doc.setTextColor(20)
-    const questionLines = doc.splitTextToSize(
-      item.question,
-      doc.internal.pageSize.getWidth() - PAGE_MARGIN * 2
-    )
-    doc.text(questionLines, PAGE_MARGIN, y)
-    y += questionLines.length * 16 + 4
+    y = appendWrappedText(doc, item.question, y, {
+      fontSize: 12,
+      fontStyle: "bold",
+      color: 20,
+      lineHeight: 16,
+    })
+    y += 4
   }
 
   if (item.title) {
-    y = ensureSpace(doc, y, 18)
-    doc.setFont("helvetica", item.question ? "normal" : "bold")
-    doc.setFontSize(item.question ? 10 : 12)
-    doc.setTextColor(item.question ? 90 : 20)
-    const titleLines = doc.splitTextToSize(
-      item.title,
-      doc.internal.pageSize.getWidth() - PAGE_MARGIN * 2
-    )
-    doc.text(titleLines, PAGE_MARGIN, y)
-    y += titleLines.length * 14 + 6
+    y = appendWrappedText(doc, item.title, y, {
+      fontSize: item.question ? 10 : 12,
+      fontStyle: item.question ? "normal" : "bold",
+      color: item.question ? 90 : 20,
+      lineHeight: 14,
+    })
+    y += 8
   }
 
-  y = ensureSpace(doc, y, 14)
-  doc.setFont("helvetica", "normal")
-  doc.setFontSize(9)
-  doc.setTextColor(110)
-  doc.text(`Chart: ${item.chart.type}`, PAGE_MARGIN, y)
-  y += 12
+  if (!capture) {
+    y = ensureSpace(doc, y, 16)
+    doc.setFont("helvetica", "normal")
+    doc.setFontSize(10)
+    doc.setTextColor(120)
+    doc.text("Chart could not be rendered.", PAGE_MARGIN, y)
+    return y + 24
+  }
 
-  return appendChartTable(doc, item.chart, y) + 18
+  const contentWidth = doc.internal.pageSize.getWidth() - PAGE_MARGIN * 2
+  const imageHeight = (capture.height / capture.width) * contentWidth
+  y = ensureSpace(doc, y, imageHeight + 8)
+  doc.addImage(
+    capture.dataUrl,
+    "PNG",
+    PAGE_MARGIN,
+    y,
+    contentWidth,
+    imageHeight
+  )
+  return y + imageHeight + 28
 }
 
-function buildPdfDocument(report: ReportDetail): jsPDF {
+function buildPdfDocument(
+  report: ReportDetail,
+  captures: CapturedReportChart[]
+): jsPDF {
   const doc = new jsPDF({ unit: "pt", format: "a4" })
+  const captureByItemId = new Map(
+    captures.map((capture) => [capture.itemId, capture])
+  )
   let y = PAGE_MARGIN
 
-  doc.setFont("helvetica", "bold")
-  doc.setFontSize(18)
-  doc.setTextColor(20)
-  const titleLines = doc.splitTextToSize(
-    report.title,
-    doc.internal.pageSize.getWidth() - PAGE_MARGIN * 2
-  )
-  doc.text(titleLines, PAGE_MARGIN, y)
-  y += titleLines.length * 22 + 8
+  y = appendWrappedText(doc, report.title, y, {
+    fontSize: 18,
+    fontStyle: "bold",
+    color: 20,
+    lineHeight: 22,
+  })
+  y += 8
 
   doc.setFont("helvetica", "normal")
   doc.setFontSize(10)
@@ -154,15 +136,16 @@ function buildPdfDocument(report: ReportDetail): jsPDF {
   }
 
   for (const item of report.items) {
-    y = appendReportItem(doc, item, y)
+    y = appendReportItem(doc, item, captureByItemId.get(item.id), y)
   }
 
   return doc
 }
 
-/** Fetch report detail and download a PDF of its charts as data tables. */
+/** Fetch report, capture live chart visuals, and download a PDF. */
 export async function exportReportPdf(reportId: string): Promise<void> {
   const report = await getReport(reportId)
-  const doc = buildPdfDocument(report)
+  const captures = await captureReportChartImages(report.items)
+  const doc = buildPdfDocument(report, captures)
   doc.save(`${sanitizeFilename(report.title)}.pdf`)
 }
