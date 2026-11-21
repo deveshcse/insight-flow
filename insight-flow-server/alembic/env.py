@@ -3,7 +3,13 @@ from sqlalchemy import create_engine, pool
 
 from app.core.config import get_settings
 from app.db.base import Base
-from app.models import Document, PasswordResetToken, RefreshToken, User  # noqa: F401
+from app.models import (  # noqa: F401
+    Document,
+    PasswordResetToken,
+    RefreshToken,
+    User,
+    UserLlmCredential,
+)
 
 config = context.config
 target_metadata = Base.metadata

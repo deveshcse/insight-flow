@@ -85,8 +85,10 @@ async def stream_agui_run(
     resume_value = resume_command_value(input_data)
     llm_provider = str(props.get("llm_provider") or "").strip() or None
     llm_model = str(props.get("llm_model") or "").strip() or None
-    llm_api_key, llm_extras = await resolve_user_llm_credentials(
-        session, user_id=user.id, provider=llm_provider
+    llm_api_key, llm_extras, llm_keys_by_provider = (
+        await resolve_user_llm_credentials(
+            session, user_id=user.id, provider=llm_provider
+        )
     )
     ctx = AguiRunContext(
         session=session,
@@ -104,6 +106,7 @@ async def stream_agui_run(
         llm_model=llm_model,
         llm_api_key=llm_api_key,
         llm_extras=llm_extras,
+        llm_keys_by_provider=llm_keys_by_provider,
     )
 
     with llm_override_scope(
@@ -111,6 +114,7 @@ async def stream_agui_run(
         llm_model,
         api_key=llm_api_key,
         extras=llm_extras,
+        keys_by_provider=llm_keys_by_provider,
     ):
         try:
             document_ids = parse_document_ids(props)

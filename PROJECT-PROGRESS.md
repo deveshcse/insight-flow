@@ -187,7 +187,8 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 
 - [x] LangGraph checkpointer (Postgres via `langgraph-checkpoint-postgres`, MemorySaver fallback)
 - [x] Thread continuity via conversation routes + message history
-- [ ] Long-term user preferences (`memories` / `user_settings`)
+- [ ] Long-term analytical preference memory (`memories`)
+- [x] Per-user LLM API keys BYOK (`user_llm_credentials` + `/settings/llm-credentials` + `/app/settings`; major providers; user key wins over env)
 - [x] AG-UI streaming endpoint (`POST /analysis/agui` SSE)
 - [x] `@ag-ui/client` HttpAgent live agent timeline + streamed answer
 - [x] Human-in-the-loop approval for large-scope runs (`approval_gate` + AG-UI interrupt/resume)
@@ -215,7 +216,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Deploy frontend (Vercel or container host)
 - [x] Backend Dockerfile + root `docker-compose.yml` (uv Python 3.13 image; optional `RUN_MIGRATIONS`)
 - [ ] Deploy backend image to a container free tier
-- [ ] Production env secrets (JWT, Supabase, Resend, LLM keys)
+- [ ] Production env secrets (JWT, Supabase, Resend, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)
 - [ ] CORS / cookie settings for production domains
 - [x] Minimal marketing landing (`/`) with SVG logo + animated SVG hero charts + onboarding strip
 - [x] Privacy Policy + Terms pages (placeholder operator details in `siteConfig.legal`)

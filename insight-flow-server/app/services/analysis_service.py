@@ -72,11 +72,17 @@ async def suggest_questions(
             detail="Review and save columns for this CSV before suggesting questions.",
         )
 
-    api_key, extras = await resolve_user_llm_credentials(
+    api_key, extras, keys_by_provider = await resolve_user_llm_credentials(
         session, user_id=user.id, provider=None
     )
     try:
-        with llm_override_scope(None, None, api_key=api_key, extras=extras):
+        with llm_override_scope(
+            None,
+            None,
+            api_key=api_key,
+            extras=extras,
+            keys_by_provider=keys_by_provider,
+        ):
             raw = suggest_starter_questions(
                 filename=doc.filename,
                 profile=build_analysis_profile(doc),
@@ -152,11 +158,17 @@ async def ask(
         session, conversation_id=conversation.id
     )
 
-    api_key, extras = await resolve_user_llm_credentials(
+    api_key, extras, keys_by_provider = await resolve_user_llm_credentials(
         session, user_id=user.id, provider=None
     )
     try:
-        with llm_override_scope(None, None, api_key=api_key, extras=extras):
+        with llm_override_scope(
+            None,
+            None,
+            api_key=api_key,
+            extras=extras,
+            keys_by_provider=keys_by_provider,
+        ):
             result = run_csv_qa(
                 question=question,
                 frames=docs_to_frame_inputs(docs),

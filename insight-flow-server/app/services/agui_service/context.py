@@ -49,6 +49,9 @@ class AguiRunContext:
     # Decrypted user BYOK for this run (never logged / never in SSE).
     llm_api_key: str | None = None
     llm_extras: dict[str, str] = field(default_factory=dict)
+    llm_keys_by_provider: dict[str, tuple[str, dict[str, str]]] = field(
+        default_factory=dict
+    )
 
     @property
     def document_ids(self) -> list[str]:

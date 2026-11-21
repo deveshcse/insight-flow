@@ -105,6 +105,7 @@ async def stream_graph_updates(ctx: AguiRunContext) -> AsyncIterator[str]:
             ctx.llm_model,
             api_key=ctx.llm_api_key,
             extras=ctx.llm_extras,
+            keys_by_provider=ctx.llm_keys_by_provider,
         ):
             try:
                 for item in stream_csv_qa(

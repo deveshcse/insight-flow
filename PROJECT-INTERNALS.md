@@ -186,7 +186,7 @@ insight-flow/
 | `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions |
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
 | `tests/quality/` | File-profile + legacy DQ unit/property/regression tests |
-| `llm/` | Chat model factory (Google / Groq / OpenRouter via OpenAI-compatible API) |
+| `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure); encrypted user keys via `settings/llm-credentials` |
 | `core/` | Settings, JWT/password, cookies, deps, Supabase client, **file logging** (`logging_setup` → `logs/insight-flow.log`) |
 | `db/` | Async engine + session |
 
@@ -197,10 +197,11 @@ insight-flow/
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
+| Settings | `features/settings/` | Per-user LLM API keys (BYOK) UI + hooks against `/settings/llm-credentials` |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Minimal landing (`MarketingHeader` / hero SVG charts / `OnboardingSteps` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
-| App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/reports/:id` (`/app/reports` redirects to `/app`) |
-| Shared UI | `components/` | `SiteLogo` (SVG mark + wordmark), sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives (`alert-dialog`) |
+| App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id` (`/app/reports` redirects to `/app`) |
+| Shared UI | `components/` | `SiteLogo` (SVG mark + wordmark), sidebar (`NavReports` + `NavConversations`), `NavUser` → Settings, prompt composer, shadcn primitives (`alert-dialog`) |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 
@@ -528,7 +529,7 @@ Important implementation details:
 - Each node returns a **partial** dict; LangGraph merges it into `CsvQAState`.
 - Prompts live in `agents/prompts.py`: shared `ANALYST_CORE` (trust STEP 0 `analysis_status` / `data_handling`; never re-profile structure in explorer) plus `FILE_PROFILE_SYSTEM`, optional `QUALITY_DIAGNOSIS_SYSTEM`, and role systems for planner / explorer / **critic** / synthesizer / charts / suggestions.
 - Checkpointer: `agents/checkpointer.py` — prefers **PostgresSaver** (`LANGGRAPH_CHECKPOINT=postgres`, same DB as the app) and falls back to **MemorySaver**.
-- LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` (local default Google `gemini-3.1-flash-lite`; OpenRouter still supported).
+- LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` plus request-scoped BYOK (`llm/runtime` ContextVars). Providers: Google, OpenAI, Anthropic, Groq, OpenRouter, Mistral, Azure (key + endpoint). User stored key wins over server env for that provider.
 - **LangSmith (optional):** with `LANGSMITH_TRACING=true` + `LANGSMITH_API_KEY` (prefer Tracing Only `lsv2_tr_…`), LangGraph/LangChain auto-trace node + LLM spans. Extra `@traceable` spans: `csv_qa_pipeline` / `csv_qa_invoke` (`agents/graph.py`), `data_prep_load_frames`, `pandas_sandbox` (`connectors/pandas_explorer.py`), `synthesizer_stream` (`agents/nodes.py`). Boot calls `apply_langsmith_env()` so Settings `.env` values reach `os.environ` for the SDK. Inputs redact CSV bytes / DataFrames via `observability/tracing.py`.
 
 ### Shared state (`CsvQAState`)
@@ -727,7 +728,7 @@ sequenceDiagram
 
 **Retry last ask:** On `RunError` / failed ask, `useChatAsk` keeps the last question + documents and shows `AskRetryBanner` above the composer (`Retry` re-runs the same ask; dismiss clears the banner). No automatic LLM provider retries. AG-UI emits early `CustomEvent(run_meta)` with `conversation_id` after prepare so failures still surface the real provider error (not “No conversation id”).
 
-**LLM model dropdown:** `GET /analysis/llm-options` returns providers/models with configured API keys (Google catalog includes `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-2.5-flash`). Composer `LlmModelSelect` (icon trigger + menu) persists choice in `localStorage` (`insightflow.llm`) and ChatShell sends `llm_provider` / `llm_model` in AG-UI `forwardedProps`. Server applies a request-scoped override via `app.llm.runtime` (re-set inside thread-pool graph/synth workers).
+**LLM model dropdown + BYOK:** `GET /analysis/llm-options` returns catalog models when **user or server** has that provider’s API key (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure). Users paste keys at `/app/settings` → encrypted `user_llm_credentials` (Fernet via `CREDENTIALS_ENCRYPTION_KEY`, JWT_SECRET fallback in local dev). APIs never return plaintext — only `key_last4` + configured flags. Composer `LlmModelSelect` persists choice in `localStorage` (`insightflow.llm`); empty options show a Settings shortcut. ChatShell sends `llm_provider` / `llm_model` in AG-UI `forwardedProps` (keys never in forwardedProps). Server loads decrypted BYOK into `llm_override_scope` (re-set inside thread-pool graph/synth workers). Azure requires `base_url`; OpenAI/Anthropic optional org/project/workspace fields.
 
 Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE generator so the event loop stays responsive.
 
@@ -762,7 +763,7 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 - `find_reusable_answer` — exact normalized match to an earlier analysis ask → replay answer + charts
 - `has_prior_analysis` — drives `include_data_handling` so STEP 0 caveats are not repeated every turn
 
-**Not yet built:** long-term user preference memory (`memories` / `user_settings`); cross-question result caching beyond exact-question reuse (each new analytical ask still runs planner/explorer).
+**Not yet built:** long-term analytical preference memory (`memories`); cross-question result caching beyond exact-question reuse (each new analytical ask still runs planner/explorer). Per-user LLM API keys (BYOK) are built — see Settings + `user_llm_credentials`.
 
 ---
 
@@ -807,6 +808,7 @@ erDiagram
   users ||--o{ documents : owns
   users ||--o{ conversations : owns
   users ||--o{ reports : owns
+  users ||--o{ user_llm_credentials : byok
   documents ||--o{ conversations : "last_active"
   conversations ||--o{ conversation_documents : attaches
   documents ||--o{ conversation_documents : attached_to
@@ -819,6 +821,15 @@ erDiagram
     string name
     string password_hash
     bool is_active
+  }
+
+  user_llm_credentials {
+    uuid id PK
+    uuid user_id FK
+    string provider UK
+    text api_key_ciphertext
+    text extras_ciphertext
+    string key_last4
   }
 
   documents {
@@ -903,6 +914,8 @@ Alembic migration chain (high level):
 | Analysis | GET | `/analysis/llm-options` | Bearer |
 | Analysis | POST | `/analysis/suggestions` | Bearer |
 | Analysis | GET | `/analysis/conversations`, `/analysis/conversations/{id}` | Bearer |
+| Settings | GET/PUT/DELETE | `/settings/llm-credentials`, `/settings/llm-credentials/{provider}` | Bearer |
+| Settings | POST | `/settings/llm-credentials/{provider}/validate` | Bearer |
 | Reports | GET/POST | `/reports` | Bearer |
 | Reports | GET/DELETE | `/reports/{id}` | Bearer |
 | Reports | POST | `/reports/{id}/items` | Bearer |
@@ -1026,7 +1039,8 @@ flowchart TB
 | Prepare sheet: `user_context` + per-column empty-fill (prep-time) | Automatic join-key / ER UI across multi-CSV |
 | Summary-row policy (statistical confirm; keep “Total … Ltd”-style entities) | |
 | Critic verification + DQ-aware checks + one explorer revision | |
-| Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term user preference memory |
+| Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term analytical preference memory (`memories`) |
+| Per-user LLM BYOK (`user_llm_credentials` + `/app/settings`; major providers) | Vertex service-account / Azure Entra OAuth BYOK |
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
 | Chart specs + Recharts | Production cookie/CORS hardening on real deploy hosts |
 | Backend + frontend Docker images + compose (`api` / `web`) | Free-tier host deploy + production cookie/CORS domains |
@@ -1109,7 +1123,7 @@ Minimum env to actually answer questions:
 - `JWT_SECRET`
 - DB vars / `DATABASE_URL` — prefer `DB_PORT=6543` (transaction pooler) for the API; Alembic/checkpointer auto-use `:5432` (or set `DATABASE_URL_DIRECT`)
 - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET`
-- `GOOGLE_API_KEY` or `GROQ_API_KEY`
+- At least one LLM path: server `GOOGLE_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `MISTRAL_API_KEY`, **or** users paste keys in Settings (BYOK). Prefer `CREDENTIALS_ENCRYPTION_KEY` in prod (Fernet or any secret; falls back to `JWT_SECRET` locally).
 - `NEXT_PUBLIC_API_URL=http://localhost:8000` (use `localhost`, not `127.0.0.1`, for cookie same-site with the Next app)
 
 Optional agent controls:
