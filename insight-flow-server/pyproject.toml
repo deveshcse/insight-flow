@@ -60,3 +60,6 @@ pythonpath = ["."]
 
 [tool.uv]
 package = true
+
+[tool.vercel]
+entrypoint = "app.main:app"

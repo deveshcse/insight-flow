@@ -17,7 +17,7 @@ Or build this folder directly:
 ```bash
 docker build -t insight-flow-web \
   --build-arg NEXT_PUBLIC_APP_URL=http://localhost:3000 \
-  --build-arg NEXT_PUBLIC_API_URL=http://localhost:8000 \
+  --build-arg NEXT_PUBLIC_API_URL=http://localhost:8000/api \
   .
 docker run --rm -p 3000:3000 insight-flow-web
 ```

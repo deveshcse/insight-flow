@@ -54,8 +54,8 @@ uv run alembic revision --autogenerate -m "message"
 uv run alembic upgrade head
 ```
 
-- API root: http://localhost:8000/
-- Health: http://localhost:8000/health
-- Docs: http://localhost:8000/docs
-- Auth: `/auth/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password`, `/me`
+- API root: http://localhost:8000/api
+- Health: http://localhost:8000/api/health
+- Docs: http://localhost:8000/api/docs
+- Auth: `/api/auth/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password`, `/me`
 - Documents: `/documents` (upload/list/get/download/profile/delete; requires Bearer token). CSV uploads are auto-profiled.

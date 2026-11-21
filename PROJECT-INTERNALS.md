@@ -161,6 +161,7 @@ flowchart TB
 ```
 insight-flow/
 ├── .env / .env.example          # shared secrets (server loads these)
+├── vercel.json                  # Vercel Services: client + server, public / + /api
 ├── docker-compose.yml           # api + web containers (build + run)
 ├── project-plan.md
 ├── project-auth-plan.md
@@ -276,7 +277,7 @@ Boot (`main.py`):
 - Load settings  
 - Create FastAPI app  
 - CORS (credentials allowed)  
-- Mount routers: `/health`, `/auth`, `/documents`, `/analysis`  
+- Mount routers under `/api`: `/api/health`, `/api/auth`, `/api/documents`, `/api/analysis` (same prefix on Vercel public rewrite) 
 - No global auth middleware — each protected route uses `Depends`
 
 ---
@@ -939,27 +940,27 @@ Alembic migration chain (high level):
 
 | Area | Method | Path | Auth |
 |------|--------|------|------|
-| Health | GET | `/health` | No |
-| Auth | POST | `/auth/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password` | Mixed |
-| Auth | GET | `/auth/me` | Bearer |
-| Docs | POST/GET/DELETE | `/documents`, `/documents/{id}`, `.../download` | Bearer |
-| Docs | POST/PUT/GET | `/documents/{id}/prepare-columns`, `.../columns` | Bearer |
-| Docs | POST | `/documents/{id}/reindex` (PDF RAG re-index) | Bearer |
-| Analysis | POST | `/analysis/ask` | Bearer |
-| Analysis | POST | `/analysis/agui` (SSE) | Bearer |
-| Analysis | GET | `/analysis/llm-options` | Bearer |
-| Analysis | POST | `/analysis/suggestions` | Bearer |
-| Analysis | GET | `/analysis/conversations`, `/analysis/conversations/{id}` | Bearer |
-| Settings | GET/PUT/DELETE | `/settings/llm-credentials`, `/settings/llm-credentials/{provider}` | Bearer |
-| Settings | POST | `/settings/llm-credentials/{provider}/validate` | Bearer |
-| Reports | GET/POST | `/reports` | Bearer |
-| Reports | GET/DELETE | `/reports/{id}` | Bearer |
-| Reports | POST | `/reports/{id}/items` | Bearer |
-| Reports | PATCH/DELETE | `/reports/{id}/items/{item_id}` | Bearer |
+| Health | GET | `/api/health` | No |
+| Auth | POST | `/api/auth/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password` | Mixed |
+| Auth | GET | `/api/auth/me` | Bearer |
+| Docs | POST/GET/DELETE | `/api/documents`, `/api/documents/{id}`, `.../download` | Bearer |
+| Docs | POST/PUT/GET | `/api/documents/{id}/prepare-columns`, `.../columns` | Bearer |
+| Docs | POST | `/api/documents/{id}/reindex` (PDF RAG re-index) | Bearer |
+| Analysis | POST | `/api/analysis/ask` | Bearer |
+| Analysis | POST | `/api/analysis/agui` (SSE) | Bearer |
+| Analysis | GET | `/api/analysis/llm-options` | Bearer |
+| Analysis | POST | `/api/analysis/suggestions` | Bearer |
+| Analysis | GET | `/api/analysis/conversations`, `/api/analysis/conversations/{id}` | Bearer |
+| Settings | GET/PUT/DELETE | `/api/settings/llm-credentials`, `/api/settings/llm-credentials/{provider}` | Bearer |
+| Settings | POST | `/api/settings/llm-credentials/{provider}/validate` | Bearer |
+| Reports | GET/POST | `/api/reports` | Bearer |
+| Reports | GET/DELETE | `/api/reports/{id}` | Bearer |
+| Reports | POST | `/api/reports/{id}/items` | Bearer |
+| Reports | PATCH/DELETE | `/api/reports/{id}/items/{item_id}` | Bearer |
 
-**Read caching:** `GET /documents`, `GET /documents/{id}` (+ columns via detail), `GET /analysis/conversations`, `GET /analysis/conversations/{id}`, `GET /reports`, `GET /reports/{id}`, `GET /settings/llm-credentials`, and credential provider lookups for `GET /analysis/llm-options` are served from `api_read_cache` when warm. Mutations on those resources invalidate the matching user keys. Not cached: uploads/downloads, ask/AG-UI/SSE, suggestions, health.
+**Read caching:** `GET /api/documents`, `GET /api/documents/{id}` (+ columns via detail), `GET /api/analysis/conversations`, `GET /api/analysis/conversations/{id}`, `GET /api/reports`, `GET /api/reports/{id}`, `GET /api/settings/llm-credentials`, and credential provider lookups for `GET /api/analysis/llm-options` are served from `api_read_cache` when warm. Mutations on those resources invalidate the matching user keys. Not cached: uploads/downloads, ask/AG-UI/SSE, suggestions, health.
 
-Interactive docs: `http://127.0.0.1:8000/docs`
+Interactive docs: `http://127.0.0.1:8000/api/docs`
 
 ---
 
@@ -1081,8 +1082,9 @@ flowchart TB
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term analytical preference memory (`memories`) |
 | Per-user LLM BYOK (`user_llm_credentials` + `/app/settings`; major providers) | Vertex service-account / Azure Entra OAuth BYOK |
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
-| Chart specs + Recharts | Production cookie/CORS hardening on real deploy hosts |
-| Backend + frontend Docker images + compose (`api` / `web`) | Free-tier host deploy + production cookie/CORS domains |
+| Chart specs + Recharts | Production cookie/CORS hardening beyond same-origin Vercel |
+| Backend + frontend Docker images + compose (`api` / `web`) | Vercel project env polish (preview CORS, reset URL, secrets) |
+| Vercel Services (`vercel.json`: client `/`, server `/api`) | Confirm Fluid maxDuration / plan limits for long AG-UI runs |
 | Minimal marketing landing (`/`) + Privacy/Terms + shared SVG `SiteLogo` | Cookie consent + GA4 when analytics is added; real legal entity copy |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |

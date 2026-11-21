@@ -9,7 +9,7 @@ import uuid
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-BASE = "http://127.0.0.1:8000"
+BASE = "http://127.0.0.1:8000/api"
 N = 15
 ENDPOINTS = [
     "/documents",
