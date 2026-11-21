@@ -197,7 +197,7 @@ insight-flow/
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
-| Settings | `features/settings/` | BYOK LLM keys at `/app/settings`: collapsible provider rows, show/hide key, toast feedback, remove confirm; hooks against `/settings/llm-credentials` |
+| Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; key forms only for non-server providers (and saved user keys); server defaults listed read-only |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Minimal landing (`MarketingHeader` / hero SVG charts / `OnboardingSteps` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id` (`/app/reports` redirects to `/app`) |

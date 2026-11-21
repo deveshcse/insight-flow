@@ -26,12 +26,44 @@ type LlmProviderKeyCardProps = {
   defaultOpen?: boolean
 }
 
+function ServerDefaultRow({ credential }: { credential: LlmCredentialPublic }) {
+  return (
+    <div className="border-border flex items-center gap-3 rounded-xl border px-4 py-3">
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium">{credential.label}</span>
+          <Badge variant="outline" className="gap-1">
+            <ServerIcon />
+            Server default
+          </Badge>
+        </div>
+        {credential.default_models.length ? (
+          <p className="text-muted-foreground truncate text-xs">
+            {credential.default_models.slice(0, 2).join(" · ")}
+          </p>
+        ) : (
+          <p className="text-muted-foreground text-xs">
+            Available from the server — no key needed.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function LlmProviderKeyCard({
   credential,
   defaultOpen = false,
 }: LlmProviderKeyCardProps) {
+  const isServerDefaultOnly =
+    credential.server_configured && !credential.configured
+
   const [open, setOpen] = useState(defaultOpen)
   const form = useLlmProviderKeyForm(credential, () => setOpen(false))
+
+  if (isServerDefaultOnly) {
+    return <ServerDefaultRow credential={credential} />
+  }
 
   return (
     <>
@@ -45,7 +77,7 @@ export function LlmProviderKeyCard({
             type="button"
             className="hover:bg-muted/40 flex w-full items-center gap-3 px-4 py-3 text-left transition-colors"
           >
-            <div className="min-w-0 flex-1 space-y-1">
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium">{credential.label}</span>
                 {credential.configured ? (
@@ -53,23 +85,10 @@ export function LlmProviderKeyCard({
                     <CheckCircle2Icon />
                     Your key ···{credential.key_last4}
                   </Badge>
-                ) : credential.server_configured ? (
-                  <Badge variant="outline" className="gap-1">
-                    <ServerIcon />
-                    Server default
-                  </Badge>
                 ) : (
                   <Badge variant="outline">Not set</Badge>
                 )}
               </div>
-              {!open &&
-              credential.server_configured &&
-              !credential.configured &&
-              credential.default_models.length ? (
-                <p className="text-muted-foreground truncate text-xs">
-                  {credential.default_models.slice(0, 2).join(" · ")}
-                </p>
-              ) : null}
             </div>
             <ChevronDownIcon
               className={cn(
@@ -81,16 +100,6 @@ export function LlmProviderKeyCard({
         </CollapsibleTrigger>
 
         <CollapsibleContent className="border-border space-y-4 border-t px-4 py-4">
-          {credential.server_configured && !credential.configured ? (
-            <p className="text-muted-foreground text-xs leading-relaxed">
-              Works from the server env without your key. Saving a key here
-              overrides that default for your account.
-              {credential.default_models.length
-                ? ` Models: ${credential.default_models.join(" · ")}.`
-                : null}
-            </p>
-          ) : null}
-
           <LlmProviderKeyFields
             credential={credential}
             apiKey={form.apiKey}
