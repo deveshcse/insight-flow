@@ -1,7 +1,7 @@
 "use client"
 
-import Link from "next/link"
 import { BrainCircuitIcon, CheckIcon } from "lucide-react"
+import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -19,7 +19,6 @@ import {
 } from "@/components/ui/tooltip"
 import type { LlmChoice } from "@/features/analysis/lib/llm-preference"
 import type { LlmOption } from "@/features/analysis/types"
-import { cn } from "cn"
 
 type LlmModelSelectProps = {
   options: LlmOption[]
@@ -40,7 +39,7 @@ export function LlmModelSelect({
     ""
   const selected =
     options.find((option) => option.id === selectedId) || options[0] || null
-  const activeLabel = selected?.label || value?.label || "Choose a model"
+  const activeLabel = selected?.label || value?.label || "Model"
 
   return (
     <DropdownMenu>
@@ -64,11 +63,11 @@ export function LlmModelSelect({
 
       <DropdownMenuContent align="end" side="top" className="min-w-60">
         <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
-          Active
+          Active model
         </DropdownMenuLabel>
-        <div className="text-foreground px-2 pb-1.5 text-sm font-medium">
-          {options.length ? activeLabel : "None selected"}
-        </div>
+        <p className="text-foreground px-2 pb-1.5 text-sm font-medium">
+          {options.length ? activeLabel : "None available"}
+        </p>
 
         <DropdownMenuSeparator />
 
@@ -100,15 +99,10 @@ export function LlmModelSelect({
             )
           })
         ) : (
-          <div className="text-muted-foreground space-y-2 px-2 py-1.5 text-xs">
-            <p>No models available yet.</p>
-            <Link
-              href="/app/settings"
-              className="text-foreground underline-offset-4 hover:underline"
-            >
-              Add an API key in Settings
-            </Link>
-          </div>
+          <p className="text-muted-foreground px-2 py-1.5 text-xs">
+            No models yet. Server env defaults or keys in Settings unlock this
+            list.
+          </p>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

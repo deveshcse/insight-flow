@@ -38,8 +38,8 @@ function ServerDefaultRow({ credential }: { credential: LlmCredentialPublic }) {
           </Badge>
         </div>
         {credential.default_models.length ? (
-          <p className="text-muted-foreground truncate text-xs">
-            {credential.default_models.slice(0, 2).join(" · ")}
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            {credential.default_models.join(" · ")}
           </p>
         ) : (
           <p className="text-muted-foreground text-xs">
