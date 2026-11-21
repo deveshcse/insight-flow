@@ -49,7 +49,12 @@ async def stream_synthesizer(ctx: AguiRunContext) -> AsyncIterator[str]:
         loop.call_soon_threadsafe(synth_queue.put_nowait, item)
 
     def _synthesize() -> None:
-        with llm_override_scope(ctx.llm_provider, ctx.llm_model):
+        with llm_override_scope(
+            ctx.llm_provider,
+            ctx.llm_model,
+            api_key=ctx.llm_api_key,
+            extras=ctx.llm_extras,
+        ):
             try:
                 parts: list[str] = []
                 for delta in iter_synthesizer_answer(final_state):

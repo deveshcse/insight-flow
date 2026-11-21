@@ -7,8 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
-from app.models.user import User
 from app.llm.runtime import list_llm_options
+from app.models.user import User
 from app.schemas.analysis import (
     AskRequest,
     AskResponse,
@@ -18,7 +18,7 @@ from app.schemas.analysis import (
     SuggestionsRequest,
     SuggestionsResponse,
 )
-from app.services import analysis_service
+from app.services import analysis_service, llm_credential_service
 from app.services.agui_service import stream_agui_run
 
 router = APIRouter(prefix="/analysis", tags=["analysis"])
@@ -26,10 +26,15 @@ router = APIRouter(prefix="/analysis", tags=["analysis"])
 
 @router.get("/llm-options", response_model=LlmOptionsResponse)
 async def llm_options(
+    session: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> LlmOptionsResponse:
-    _ = current_user
-    return LlmOptionsResponse.model_validate(list_llm_options())
+    user_providers = await llm_credential_service.providers_configured_for_user(
+        session, user_id=current_user.id
+    )
+    return LlmOptionsResponse.model_validate(
+        list_llm_options(user_providers=user_providers)
+    )
 
 
 @router.post("/suggestions", response_model=SuggestionsResponse)

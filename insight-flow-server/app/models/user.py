@@ -13,6 +13,7 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.models.conversation import Conversation
     from app.models.document import Document
+    from app.models.llm_credential import UserLlmCredential
     from app.models.password_reset import PasswordResetToken
     from app.models.refresh_token import RefreshToken
     from app.models.report import Report
@@ -52,4 +53,7 @@ class User(Base):
     )
     reports: Mapped[list[Report]] = relationship(
         "Report", back_populates="user", cascade="all, delete-orphan"
+    )
+    llm_credentials: Mapped[list[UserLlmCredential]] = relationship(
+        "UserLlmCredential", back_populates="user", cascade="all, delete-orphan"
     )

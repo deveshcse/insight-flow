@@ -1,6 +1,6 @@
 # InsightFlow AI — Implementation Progress
 
-**Last updated:** 2026-11-20  
+**Last updated:** 2026-11-21  
 **Current focus:** Verify conversational / reuse routing on a live chat; then Phase 6 chart polish
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
@@ -24,6 +24,7 @@ Related specs:
 | Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
 | Deploy + polish | API + web Docker images + compose done; host deploy still open |
+| Marketing / legal pages | Minimal `/` landing + `/privacy` + `/terms` + SVG logo; no GA / cookie banner yet |
 
 ---
 
@@ -216,6 +217,10 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Deploy backend image to a container free tier
 - [ ] Production env secrets (JWT, Supabase, Resend, LLM keys)
 - [ ] CORS / cookie settings for production domains
+- [x] Minimal marketing landing (`/`) with SVG logo + animated SVG hero charts + onboarding strip
+- [x] Privacy Policy + Terms pages (placeholder operator details in `siteConfig.legal`)
+- [ ] Cookie consent banner + GA4 (when Measurement ID exists)
+- [ ] Replace legal placeholders with real company name / email / jurisdiction
 
 **Done when:** public demo link works end-to-end on synthetic data.
 

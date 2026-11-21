@@ -1,6 +1,7 @@
 "use client"
 
-import { BrainCircuitIcon } from "lucide-react"
+import Link from "next/link"
+import { BrainCircuitIcon, SettingsIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -32,7 +33,30 @@ export function LlmModelSelect({
   disabled = false,
   onChange,
 }: LlmModelSelectProps) {
-  if (!options.length) return null
+  if (!options.length) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={disabled}
+            aria-label="Add an LLM API key in Settings"
+            className="text-muted-foreground"
+            asChild
+          >
+            <Link href="/app/settings">
+              <SettingsIcon />
+            </Link>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="top">
+          Add an LLM API key in Settings
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
 
   const selectedId =
     value?.id ||

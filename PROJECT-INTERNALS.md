@@ -198,8 +198,9 @@ insight-flow/
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
-| App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Pages (`/app`, `/app/c/:id`, `/app/reports/:id`; `/app/reports` redirects to `/app`) |
-| Shared UI | `components/` | Sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives (`alert-dialog`) |
+| Marketing | `features/marketing/` | Minimal landing (`MarketingHeader` / hero SVG charts / `OnboardingSteps` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
+| App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/reports/:id` (`/app/reports` redirects to `/app`) |
+| Shared UI | `components/` | `SiteLogo` (SVG mark + wordmark), sidebar (`NavReports` + `NavConversations`), prompt composer, shadcn primitives (`alert-dialog`) |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 
@@ -311,6 +312,7 @@ flowchart TB
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
 | Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
+| Marketing | `app/(marketing)` layout wraps header/footer; home is header + hero (brand, CTAs, CSS-animated SVG charts) + 3-step onboarding; `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
 
 ---
 
@@ -912,11 +914,18 @@ Interactive docs: `http://127.0.0.1:8000/docs`
 
 ## 16. End-to-end user journeys
 
+### Journey A0 — Marketing → sign up
+
+1. Visit `/` → header (logo, Log in / Get started), hero, Upload → Ask → Insights strip, footer (Privacy / Terms)  
+2. Open Privacy / Terms as needed (placeholder legal operator fields in `siteConfig.legal`)  
+3. **Get started** → `/register` (or **Log in** → `/login`); both show `SiteLogo` linking home  
+
 ### Journey A — Sign up → first answer
 
 ```mermaid
 flowchart TB
-  A["/ register"] --> B["JWT + refresh cookie"]
+  A0["/ marketing"] --> A["/register"]
+  A --> B["JWT + refresh cookie"]
   B --> C["/app ChatShell"]
   C --> D["Attach CSV via picker"]
   D --> E["Column sheet prepare + auto-save"]
@@ -1021,6 +1030,7 @@ flowchart TB
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
 | Chart specs + Recharts | Production cookie/CORS hardening on real deploy hosts |
 | Backend + frontend Docker images + compose (`api` / `web`) | Free-tier host deploy + production cookie/CORS domains |
+| Minimal marketing landing (`/`) + Privacy/Terms + shared SVG `SiteLogo` | Cookie consent + GA4 when analytics is added; real legal entity copy |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |

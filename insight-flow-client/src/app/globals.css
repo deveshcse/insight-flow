@@ -163,6 +163,115 @@
   }
 }
 
+/* Marketing landing: hero atmosphere + SVG chart motion */
+.marketing-hero-glow {
+  background:
+    radial-gradient(
+      90% 70% at 85% 20%,
+      color-mix(in oklch, var(--primary) 18%, transparent),
+      transparent 55%
+    ),
+    radial-gradient(
+      70% 50% at 10% 90%,
+      color-mix(in oklch, var(--primary) 10%, transparent),
+      transparent 50%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in oklch, var(--muted) 65%, transparent),
+      transparent 70%
+    );
+}
+
+.marketing-bar {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  transform: scaleY(0);
+  animation: marketing-bar-grow 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+.marketing-bar-1 {
+  animation-delay: 0.1s;
+}
+.marketing-bar-2 {
+  animation-delay: 0.22s;
+}
+.marketing-bar-3 {
+  animation-delay: 0.34s;
+}
+.marketing-bar-4 {
+  animation-delay: 0.46s;
+}
+
+.marketing-line {
+  stroke-dasharray: 640;
+  stroke-dashoffset: 640;
+  animation: marketing-line-draw 1.35s ease-out 0.35s forwards;
+}
+
+.marketing-area {
+  opacity: 0;
+  animation: marketing-fade-in 0.8s ease-out 0.9s forwards;
+}
+
+.marketing-dot {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0.4);
+  animation: marketing-dot-in 0.45s ease-out forwards;
+  will-change: transform, opacity;
+}
+
+.marketing-dot-1 {
+  animation-delay: 1s;
+}
+.marketing-dot-2 {
+  animation-delay: 1.15s;
+}
+.marketing-dot-3 {
+  animation-delay: 1.3s;
+}
+
+@keyframes marketing-bar-grow {
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes marketing-line-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes marketing-fade-in {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes marketing-dot-in {
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing-bar,
+  .marketing-line,
+  .marketing-area,
+  .marketing-dot {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+
 /* Report page/slide toggle: snap sidebar width so charts don't thrash mid-tween. */
 [data-slot="sidebar-wrapper"][data-sidebar-instant] [data-slot="sidebar-gap"],
 [data-slot="sidebar-wrapper"][data-sidebar-instant] [data-slot="sidebar-container"] {

@@ -88,6 +88,13 @@ class Settings(BaseSettings):
     google_api_key: str = Field(default="", alias="GOOGLE_API_KEY")
     groq_api_key: str = Field(default="", alias="GROQ_API_KEY")
     openrouter_api_key: str = Field(default="", alias="OPENROUTER_API_KEY")
+    openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
+    anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
+    mistral_api_key: str = Field(default="", alias="MISTRAL_API_KEY")
+    # Fernet key or any secret string; falls back to JWT_SECRET in local dev.
+    credentials_encryption_key: str = Field(
+        default="", alias="CREDENTIALS_ENCRYPTION_KEY"
+    )
     default_llm_provider: str = Field(default="google", alias="DEFAULT_LLM_PROVIDER")
     default_llm_model: str = Field(
         default="gemini-3.1-flash-lite", alias="DEFAULT_LLM_MODEL"

@@ -4,6 +4,7 @@ from app.models.conversation import (
     ConversationMessage,
 )
 from app.models.document import Document, DocumentColumn
+from app.models.llm_credential import UserLlmCredential
 from app.models.password_reset import PasswordResetToken
 from app.models.refresh_token import RefreshToken
 from app.models.report import Report, ReportItem
@@ -20,4 +21,5 @@ __all__ = [
     "ConversationMessage",
     "Report",
     "ReportItem",
+    "UserLlmCredential",
 ]

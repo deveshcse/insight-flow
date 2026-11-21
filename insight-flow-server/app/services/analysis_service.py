@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.graph import run_csv_qa
 from app.agents.suggestions import suggest_starter_questions
+from app.llm.runtime import llm_override_scope
+from app.llm.user_credentials import resolve_user_llm_credentials
 from app.models.user import User
 from app.repositories import conversations as conversation_repo
 from app.repositories import documents as document_repo
@@ -70,11 +72,15 @@ async def suggest_questions(
             detail="Review and save columns for this CSV before suggesting questions.",
         )
 
+    api_key, extras = await resolve_user_llm_credentials(
+        session, user_id=user.id, provider=None
+    )
     try:
-        raw = suggest_starter_questions(
-            filename=doc.filename,
-            profile=build_analysis_profile(doc),
-        )
+        with llm_override_scope(None, None, api_key=api_key, extras=extras):
+            raw = suggest_starter_questions(
+                filename=doc.filename,
+                profile=build_analysis_profile(doc),
+            )
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -146,13 +152,17 @@ async def ask(
         session, conversation_id=conversation.id
     )
 
+    api_key, extras = await resolve_user_llm_credentials(
+        session, user_id=user.id, provider=None
+    )
     try:
-        result = run_csv_qa(
-            question=question,
-            frames=docs_to_frame_inputs(docs),
-            asked_questions=asked_questions,
-            thread_id=conversation.thread_id,
-        )
+        with llm_override_scope(None, None, api_key=api_key, extras=extras):
+            result = run_csv_qa(
+                question=question,
+                frames=docs_to_frame_inputs(docs),
+                asked_questions=asked_questions,
+                thread_id=conversation.thread_id,
+            )
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001

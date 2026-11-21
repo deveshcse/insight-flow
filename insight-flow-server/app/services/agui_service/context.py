@@ -46,6 +46,9 @@ class AguiRunContext:
     # Optional per-ask LLM override from forwardedProps.
     llm_provider: str | None = None
     llm_model: str | None = None
+    # Decrypted user BYOK for this run (never logged / never in SSE).
+    llm_api_key: str | None = None
+    llm_extras: dict[str, str] = field(default_factory=dict)
 
     @property
     def document_ids(self) -> list[str]:

@@ -1,11 +1,12 @@
 "use client"
 
 import Link from "next/link"
-import { PlusIcon, TerminalIcon } from "lucide-react"
+import { PlusIcon } from "lucide-react"
 
 import { NavConversations } from "@/components/nav-conversations"
 import { NavReports } from "@/components/nav-reports"
 import { NavUser } from "@/components/nav-user"
+import { SiteLogo } from "@/components/site-logo"
 import { Button } from "@/components/ui/button"
 import {
   Sidebar,
@@ -16,7 +17,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
-import { siteConfig } from "@/config/site"
 import { useAuthStore } from "@/features/auth/store"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
@@ -35,13 +35,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
               <Link href="/app">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                  <TerminalIcon className="size-4" />
-                </div>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-medium">{siteConfig.name}</span>
-                  <span className="truncate text-xs">Workspace</span>
-                </div>
+                <SiteLogo markClassName="size-8" />
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.intent import classify_question_intent
 from app.llm.runtime import llm_override_scope
+from app.llm.user_credentials import resolve_user_llm_credentials
 from app.models.user import User
 from app.repositories.conversation_memory import find_reusable_answer
 from app.services.agui_service.chat_path import stream_conversational_path
@@ -84,6 +85,9 @@ async def stream_agui_run(
     resume_value = resume_command_value(input_data)
     llm_provider = str(props.get("llm_provider") or "").strip() or None
     llm_model = str(props.get("llm_model") or "").strip() or None
+    llm_api_key, llm_extras = await resolve_user_llm_credentials(
+        session, user_id=user.id, provider=llm_provider
+    )
     ctx = AguiRunContext(
         session=session,
         user=user,
@@ -98,9 +102,16 @@ async def stream_agui_run(
         is_resume=resume_value is not None,
         llm_provider=llm_provider,
         llm_model=llm_model,
+        llm_api_key=llm_api_key,
+        llm_extras=llm_extras,
     )
 
-    with llm_override_scope(llm_provider, llm_model):
+    with llm_override_scope(
+        llm_provider,
+        llm_model,
+        api_key=llm_api_key,
+        extras=llm_extras,
+    ):
         try:
             document_ids = parse_document_ids(props)
             if not document_ids:
