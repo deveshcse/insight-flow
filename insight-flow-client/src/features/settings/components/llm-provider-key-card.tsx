@@ -7,7 +7,6 @@ import {
   LoaderCircleIcon,
   ServerIcon,
 } from "lucide-react"
-import { toast } from "sonner"
 import { cn } from "cn"
 
 import { Badge } from "@/components/ui/badge"
@@ -19,8 +18,7 @@ import {
 } from "@/components/ui/collapsible"
 import { LlmProviderKeyFields } from "@/features/settings/components/llm-provider-key-fields"
 import { RemoveLlmKeyDialog } from "@/features/settings/components/remove-llm-key-dialog"
-import { useLlmCredentialMutations } from "@/features/settings/hooks/use-llm-credentials"
-import { apiErrorMessage } from "@/features/settings/lib/api-error-message"
+import { useLlmProviderKeyForm } from "@/features/settings/hooks/use-llm-provider-key-form"
 import type { LlmCredentialPublic } from "@/features/settings/types"
 
 type LlmProviderKeyCardProps = {
@@ -32,73 +30,8 @@ export function LlmProviderKeyCard({
   credential,
   defaultOpen = false,
 }: LlmProviderKeyCardProps) {
-  const { upsert, remove, validate } = useLlmCredentialMutations()
   const [open, setOpen] = useState(defaultOpen)
-  const [removeOpen, setRemoveOpen] = useState(false)
-  const [apiKey, setApiKey] = useState("")
-  const [baseUrl, setBaseUrl] = useState("")
-  const [organizationId, setOrganizationId] = useState("")
-  const [projectId, setProjectId] = useState("")
-  const [workspaceId, setWorkspaceId] = useState("")
-  const [showAdvanced, setShowAdvanced] = useState(false)
-
-  const busy = upsert.isPending || remove.isPending || validate.isPending
-  const canSave =
-    Boolean(apiKey.trim()) &&
-    (!credential.requires_base_url ||
-      Boolean(baseUrl.trim()) ||
-      credential.has_base_url)
-
-  function buildPayload() {
-    return {
-      api_key: apiKey.trim(),
-      ...(baseUrl.trim() ? { base_url: baseUrl.trim() } : {}),
-      ...(organizationId.trim()
-        ? { organization_id: organizationId.trim() }
-        : {}),
-      ...(projectId.trim() ? { project_id: projectId.trim() } : {}),
-      ...(workspaceId.trim() ? { workspace_id: workspaceId.trim() } : {}),
-    }
-  }
-
-  async function onSave() {
-    try {
-      await upsert.mutateAsync({
-        provider: credential.provider,
-        payload: buildPayload(),
-      })
-      setApiKey("")
-      setBaseUrl("")
-      toast.success(`${credential.label} key saved`)
-      setOpen(false)
-    } catch (error) {
-      toast.error(apiErrorMessage(error, "Could not save key"))
-    }
-  }
-
-  async function onValidate() {
-    try {
-      const result = await validate.mutateAsync({
-        provider: credential.provider,
-        payload: apiKey.trim() ? buildPayload() : {},
-      })
-      if (result.ok) toast.success(`${credential.label} key accepted`)
-      else toast.error(result.detail || "Key was rejected")
-    } catch (error) {
-      toast.error(apiErrorMessage(error, "Validation failed"))
-    }
-  }
-
-  async function onRemoveConfirm() {
-    try {
-      await remove.mutateAsync(credential.provider)
-      setRemoveOpen(false)
-      toast.success(`${credential.label} key removed`)
-      setOpen(false)
-    } catch (error) {
-      toast.error(apiErrorMessage(error, "Could not remove key"))
-    }
-  }
+  const form = useLlmProviderKeyForm(credential, () => setOpen(false))
 
   return (
     <>
@@ -160,29 +93,29 @@ export function LlmProviderKeyCard({
 
           <LlmProviderKeyFields
             credential={credential}
-            apiKey={apiKey}
-            baseUrl={baseUrl}
-            organizationId={organizationId}
-            projectId={projectId}
-            workspaceId={workspaceId}
-            showAdvanced={showAdvanced}
-            disabled={busy}
-            onApiKeyChange={setApiKey}
-            onBaseUrlChange={setBaseUrl}
-            onOrganizationIdChange={setOrganizationId}
-            onProjectIdChange={setProjectId}
-            onWorkspaceIdChange={setWorkspaceId}
-            onToggleAdvanced={() => setShowAdvanced((value) => !value)}
+            apiKey={form.apiKey}
+            baseUrl={form.baseUrl}
+            organizationId={form.organizationId}
+            projectId={form.projectId}
+            workspaceId={form.workspaceId}
+            showAdvanced={form.showAdvanced}
+            disabled={form.busy}
+            onApiKeyChange={form.setApiKey}
+            onBaseUrlChange={form.setBaseUrl}
+            onOrganizationIdChange={form.setOrganizationId}
+            onProjectIdChange={form.setProjectId}
+            onWorkspaceIdChange={form.setWorkspaceId}
+            onToggleAdvanced={() => form.setShowAdvanced((value) => !value)}
           />
 
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               size="sm"
-              onClick={() => void onSave()}
-              disabled={busy || !canSave}
+              onClick={() => void form.onSave()}
+              disabled={form.busy || !form.canSave}
             >
-              {upsert.isPending ? (
+              {form.upsertPending ? (
                 <LoaderCircleIcon className="animate-spin" />
               ) : null}
               {credential.configured ? "Replace key" : "Save key"}
@@ -191,10 +124,12 @@ export function LlmProviderKeyCard({
               type="button"
               size="sm"
               variant="secondary"
-              onClick={() => void onValidate()}
-              disabled={busy || (!apiKey.trim() && !credential.configured)}
+              onClick={() => void form.onValidate()}
+              disabled={
+                form.busy || (!form.apiKey.trim() && !credential.configured)
+              }
             >
-              {validate.isPending ? (
+              {form.validatePending ? (
                 <LoaderCircleIcon className="animate-spin" />
               ) : null}
               Test connection
@@ -205,8 +140,8 @@ export function LlmProviderKeyCard({
                 size="sm"
                 variant="ghost"
                 className="text-destructive hover:text-destructive"
-                onClick={() => setRemoveOpen(true)}
-                disabled={busy}
+                onClick={() => form.setRemoveOpen(true)}
+                disabled={form.busy}
               >
                 Remove
               </Button>
@@ -216,11 +151,11 @@ export function LlmProviderKeyCard({
       </Collapsible>
 
       <RemoveLlmKeyDialog
-        open={removeOpen}
+        open={form.removeOpen}
         providerLabel={credential.label}
-        deleting={remove.isPending}
-        onOpenChange={setRemoveOpen}
-        onConfirm={() => void onRemoveConfirm()}
+        deleting={form.removePending}
+        onOpenChange={form.setRemoveOpen}
+        onConfirm={() => void form.onRemoveConfirm()}
       />
     </>
   )
