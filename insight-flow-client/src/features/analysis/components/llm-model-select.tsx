@@ -1,14 +1,15 @@
 "use client"
 
-import { BrainCircuitIcon } from "lucide-react"
+import Link from "next/link"
+import { BrainCircuitIcon, CheckIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/tooltip"
 import type { LlmChoice } from "@/features/analysis/lib/llm-preference"
 import type { LlmOption } from "@/features/analysis/types"
+import { cn } from "cn"
 
 type LlmModelSelectProps = {
   options: LlmOption[]
@@ -38,7 +40,7 @@ export function LlmModelSelect({
     ""
   const selected =
     options.find((option) => option.id === selectedId) || options[0] || null
-  const label = selected?.label || value?.label || "Model"
+  const activeLabel = selected?.label || value?.label || "Choose a model"
 
   return (
     <DropdownMenu>
@@ -48,47 +50,65 @@ export function LlmModelSelect({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="icon"
               disabled={disabled}
-              aria-label={`Model: ${label}`}
-              className="text-muted-foreground max-w-[10.5rem] gap-1.5 px-2"
+              aria-label={`Model: ${activeLabel}`}
+              className="text-muted-foreground"
             >
-              <BrainCircuitIcon className="size-4 shrink-0" />
-              <span className="truncate text-xs font-medium">{label}</span>
+              <BrainCircuitIcon />
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent side="top">{label}</TooltipContent>
+        <TooltipContent side="top">{activeLabel}</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="end" side="top" className="min-w-56">
-        <DropdownMenuLabel className="text-xs text-muted-foreground">
-          Active model
+
+      <DropdownMenuContent align="end" side="top" className="min-w-60">
+        <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+          Active
         </DropdownMenuLabel>
+        <div className="text-foreground px-2 pb-1.5 text-sm font-medium">
+          {options.length ? activeLabel : "None selected"}
+        </div>
+
+        <DropdownMenuSeparator />
+
+        <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+          Available models
+        </DropdownMenuLabel>
+
         {options.length ? (
-          <DropdownMenuRadioGroup
-            value={selectedId}
-            onValueChange={(nextId) => {
-              const next = options.find((option) => option.id === nextId)
-              if (!next) return
-              onChange({
-                id: next.id,
-                provider: next.provider,
-                model: next.model,
-                label: next.label,
-              })
-            }}
-          >
-            {options.map((option) => (
-              <DropdownMenuRadioItem key={option.id} value={option.id}>
-                <span className="truncate">{option.label}</span>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
+          options.map((option) => {
+            const isActive = option.id === selectedId
+            return (
+              <DropdownMenuItem
+                key={option.id}
+                onSelect={() =>
+                  onChange({
+                    id: option.id,
+                    provider: option.provider,
+                    model: option.model,
+                    label: option.label,
+                  })
+                }
+                className={cn(isActive && "bg-accent")}
+              >
+                <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                {isActive ? (
+                  <CheckIcon className="text-foreground size-4 shrink-0" />
+                ) : null}
+              </DropdownMenuItem>
+            )
+          })
         ) : (
-          <p className="text-muted-foreground px-2 py-1.5 text-xs">
-            No models available yet. Server env defaults or Settings keys unlock
-            this list.
-          </p>
+          <div className="text-muted-foreground space-y-2 px-2 py-1.5 text-xs">
+            <p>No models available yet.</p>
+            <Link
+              href="/app/settings"
+              className="text-foreground underline-offset-4 hover:underline"
+            >
+              Add an API key in Settings
+            </Link>
+          </div>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
