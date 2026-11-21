@@ -128,8 +128,8 @@ flowchart TB
   UI --> RQ
   UI --> Store
   UI --> AGUIClient
-  RQ -->|"REST + Bearer"| Routes
-  AGUIClient -->|"SSE /analysis/agui"| Routes
+  RQ -->|"REST + Bearer → /api/*"| Routes
+  AGUIClient -->|"SSE /api/analysis/agui"| Routes
   Routes --> Services
   Services --> Repos
   Services --> Agents
@@ -143,7 +143,7 @@ flowchart TB
 | Layer | Role |
 |--------|------|
 | **Next.js client** | Auth UI, dashboard chat, document picker, live agent timeline, Recharts |
-| **FastAPI server** | Auth, documents, analysis APIs, LangGraph, AG-UI SSE (local `uv run` or Docker image) |
+| **FastAPI server** | Auth, documents, analysis APIs, LangGraph, AG-UI SSE under `/api` (local `uv run`, Docker, or Vercel Service) |
 | **Supabase Postgres** | Users, tokens, documents metadata, conversations (app DB) |
 | **Supabase Storage** | Private file blobs (`{user_id}/{document_id}/{filename}`) |
 | **LLM providers** | Planner / explorer / synthesizer / suggestions |
@@ -203,8 +203,8 @@ insight-flow/
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Minimal landing (`MarketingHeader` / hero SVG charts / `OnboardingSteps` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id` (`/app/reports` redirects to `/app`) |
-| Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | Shared header (sidebar toggle + full-height separator + dynamic title); pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
-| Shared UI | `components/` | `SiteLogo`, `DashboardHeader`, sidebar (`NavReports` + `NavConversations`), `NavUser` → Settings, prompt composer, shadcn primitives |
+| Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` shell outside `RestoreSession`; header + page content gated by session restore; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
+| Shared UI | `components/` | `SiteLogo`, `DashboardHeader`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `SidebarUser`→`NavUser` → Settings, prompt composer, shadcn primitives |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 
@@ -315,8 +315,9 @@ flowchart TB
 |---------|-----------|
 | Access token | Zustand only (memory) — never localStorage |
 | Refresh token | HTTP-only cookie from API |
-| Session restore | `AuthBootstrap` + dashboard `RestoreSession` → shared `refreshAccessToken` |
+| Session restore | `AuthBootstrap` + dashboard `RestoreSession` (gates inset content only so the sidebar shell can SSR) → shared `refreshAccessToken` |
 | Token renewal | Shared single-flight refresh (`features/auth/lib/refresh-access-token.ts`); axios 401 + AG-UI preflight + bootstrap all use it |
+| Sidebar SSR | `AppSidebar` is a Server Component (logo + New chat); `NavReports` / `NavConversations` / `SidebarUser` stay Client Components |
 | Route protection | Client-side gate (not edge middleware). `proxy.ts` is currently a passthrough |
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
@@ -1000,9 +1001,9 @@ flowchart TB
 ### Journey B — Refresh page mid-session
 
 1. Access token gone (memory wiped)  
-2. `AuthBootstrap` / `RestoreSession` → `POST /auth/refresh` with cookie  
-3. New access token in Zustand  
-4. Dashboard loads; conversation list refetchable  
+2. Dashboard layout SSR’s sidebar shell (`AppSidebar`); inset shows `RestoreSession` spinner  
+3. `AuthBootstrap` / `RestoreSession` → `POST /auth/refresh` with cookie  
+4. New access token in Zustand; header + page content mount; CSR sidebar lists (`NavReports` / `NavConversations`) fetch  
 
 ### Journey C — Forgot password
 
@@ -1111,7 +1112,7 @@ Use this as a spoken outline.
 
 ### Level 1 — Architecture (2 minutes)
 
-> It’s a monorepo: Next.js frontend and FastAPI backend. Supabase gives us Postgres and private object storage, but auth is custom — short-lived JWT access tokens in memory and rotating refresh tokens in HTTP-only cookies. The analysis brain is LangGraph. The product chat path uses AG-UI server-sent events so the user sees each agent step and streamed tokens.
+> It’s a monorepo: Next.js frontend and FastAPI backend, deployable as one Vercel project (Services: UI at `/`, API at `/api`). Supabase gives us Postgres and private object storage, but auth is custom — short-lived JWT access tokens in memory and rotating refresh tokens in HTTP-only cookies. The analysis brain is LangGraph. The product chat path uses AG-UI server-sent events so the user sees each agent step and streamed tokens.
 
 ### Level 2 — Auth deep dive
 
@@ -1138,7 +1139,7 @@ Use this as a spoken outline.
 ## 20. Local run cheatsheet
 
 ```bash
-# API — http://127.0.0.1:8000  (docs at /docs)
+# API — http://127.0.0.1:8000/api  (docs at /api/docs)
 cd insight-flow-server
 uv sync
 uv run alembic upgrade head
@@ -1153,13 +1154,21 @@ docker compose up --build
 # Web — local Node (alternative to compose `web`)
 cd insight-flow-client
 npm install
-# ensure .env.local has NEXT_PUBLIC_API_URL=http://localhost:8000
+# ensure .env.local has NEXT_PUBLIC_API_URL=http://localhost:8000/api
 npm run dev
+
+# Vercel Services (from repo root) — both apps + binding-free same-origin /api
+vercel dev
 ```
 
 **Docker notes:**
-- **API:** `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`; non-root `appuser`; `/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`.
+- **API:** `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`; non-root `appuser`; `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`.
 - **Web:** Node 24 Alpine standalone (`output: "standalone"`); bake `NEXT_PUBLIC_APP_URL` / `NEXT_PUBLIC_API_URL` as **build args** (browser-facing `localhost` URLs, not docker-internal hostnames). Compose `web` waits for API healthy; publishes `:3000`.
+
+**Vercel Services notes:**
+- Root `vercel.json` defines `insight-flow-client` (public `/`) and `insight-flow-server` (public `/api`). No service bindings — the browser calls FastAPI on the same origin via `NEXT_PUBLIC_API_URL=/api`.
+- FastAPI mounts all routes under `/api` so local, Docker, and Vercel share one path shape.
+- Set production `CORS_ORIGINS` and `PASSWORD_RESET_URL_BASE` to the deployment origin; refresh cookies use `path=/` and SameSite=Lax (same-origin on Vercel).
 
 Minimum env to actually answer questions:
 
@@ -1167,7 +1176,7 @@ Minimum env to actually answer questions:
 - DB vars / `DATABASE_URL` — prefer `DB_PORT=6543` (transaction pooler) for the API; Alembic/checkpointer auto-use `:5432` (or set `DATABASE_URL_DIRECT`)
 - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET`
 - At least one LLM path: server `GOOGLE_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `MISTRAL_API_KEY`, **or** users paste keys in Settings (BYOK). Prefer `CREDENTIALS_ENCRYPTION_KEY` in prod (Fernet or any secret; falls back to `JWT_SECRET` locally).
-- `NEXT_PUBLIC_API_URL=http://localhost:8000` (use `localhost`, not `127.0.0.1`, for cookie same-site with the Next app)
+- `NEXT_PUBLIC_API_URL=http://localhost:8000/api` locally (use `localhost`, not `127.0.0.1`); on Vercel use `/api` or omit (client defaults when `VERCEL` is set)
 
 Optional agent controls:
 

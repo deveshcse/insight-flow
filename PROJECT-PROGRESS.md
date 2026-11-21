@@ -23,7 +23,7 @@ Related specs:
 | LangGraph multi-agent | CSV path working; multi-file frames + citations |
 | Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
-| Deploy + polish | API + web Docker images + compose done; host deploy still open |
+| Deploy + polish | Docker compose done; Vercel Services (`vercel.json`, `/api` mount) added — wire project env + verify deploy |
 | Marketing / legal pages | Minimal `/` landing + `/privacy` + `/terms` + SVG logo; no GA / cookie banner yet |
 | LLM BYOK / settings | `user_llm_credentials` migrated; settings shows server defaults; composer brain icon picks active model |
 
@@ -44,7 +44,7 @@ cd insight-flow-client
 npm run dev
 ```
 
-Docs: http://127.0.0.1:8000/docs
+Docs: http://127.0.0.1:8000/api/docs
 
 ---
 
@@ -219,11 +219,12 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Synthetic demo dataset + scripted demo path
 - [ ] Root README (setup, env, run, migrate)
 - [x] Frontend Dockerfile (Next standalone, Node 24) + compose `web` service
-- [ ] Deploy frontend (Vercel or container host)
+- [x] Root `vercel.json` Services (`insight-flow-client` `/`, `insight-flow-server` `/api`; FastAPI mounted under `/api`)
+- [ ] Deploy Vercel project (import monorepo root; set Production/Preview env)
 - [x] Backend Dockerfile + root `docker-compose.yml` (uv Python 3.13 image; optional `RUN_MIGRATIONS`)
-- [ ] Deploy backend image to a container free tier
+- [ ] Optional: keep Docker host as alternate deploy path
 - [ ] Production env secrets (JWT, Supabase, Resend, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)
-- [ ] CORS / cookie settings for production domains
+- [ ] CORS / `PASSWORD_RESET_URL_BASE` for the Vercel deployment origin (same-origin `/api` cookies use Lax)
 - [x] Minimal marketing landing (`/`) with SVG logo + animated SVG hero charts + onboarding strip
 - [x] Privacy Policy + Terms pages (placeholder operator details in `siteConfig.legal`)
 - [ ] Cookie consent banner + GA4 (when Measurement ID exists)

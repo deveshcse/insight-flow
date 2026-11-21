@@ -30,7 +30,7 @@ export function RestoreSession({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-svh items-center justify-center">
+    <div className="flex h-full min-h-0 flex-1 items-center justify-center">
       <LoaderCircleIcon className="size-6 animate-spin text-muted-foreground" />
     </div>
   )

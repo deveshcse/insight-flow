@@ -1,11 +1,9 @@
-"use client"
-
 import Link from "next/link"
 import { PlusIcon } from "lucide-react"
 
 import { NavConversations } from "@/components/nav-conversations"
 import { NavReports } from "@/components/nav-reports"
-import { NavUser } from "@/components/nav-user"
+import { SidebarUser } from "@/components/sidebar-user"
 import { SiteLogo } from "@/components/site-logo"
 import { Button } from "@/components/ui/button"
 import {
@@ -17,17 +15,11 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
-import { useAuthStore } from "@/features/auth/store"
 
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const user = useAuthStore((state) => state.user)
-
-  const sidebarUser = {
-    name: user?.name?.trim() || user?.email?.split("@")[0] || "User",
-    email: user?.email || "",
-    avatar: "",
-  }
-
+/** Server-rendered dashboard sidebar shell; lists and user menu stay client. */
+export function AppSidebar({
+  ...props
+}: React.ComponentProps<typeof Sidebar>) {
   return (
     <Sidebar variant="inset" {...props}>
       <SidebarHeader>
@@ -40,7 +32,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
-        <Button asChild className="w-full justify-start gap-2" variant="outline" size="sm">
+        <Button
+          asChild
+          className="w-full justify-start gap-2"
+          variant="outline"
+          size="sm"
+        >
           <Link href="/app">
             <PlusIcon />
             New chat
@@ -52,7 +49,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <NavConversations />
       </SidebarContent>
       <SidebarFooter>
-        <NavUser user={sidebarUser} />
+        <SidebarUser />
       </SidebarFooter>
     </Sidebar>
   )
