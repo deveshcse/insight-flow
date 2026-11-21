@@ -119,7 +119,19 @@ async def upsert_credential(
     payload: LlmCredentialUpsertRequest,
 ) -> LlmCredentialPublic:
     key = _require_provider(provider)
-    extras = _extras_from_payload(key, payload)
+    extras = _extras_from_payload(key, payload, require_azure_base_url=False)
+    existing = await cred_repo.get_for_user_provider(
+        session, user_id=user.id, provider=key
+    )
+    if key == "azure" and "base_url" not in extras:
+        prior = _decrypt_extras(existing) if existing else {}
+        if prior.get("base_url"):
+            extras = {**prior, **extras}
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Azure OpenAI requires base_url (resource endpoint)",
+            )
     api_key_ciphertext = encrypt_secret(payload.api_key)
     extras_ciphertext = (
         encrypt_secret(json.dumps(extras, separators=(",", ":")))
