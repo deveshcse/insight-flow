@@ -201,7 +201,8 @@ insight-flow/
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Minimal landing (`MarketingHeader` / hero SVG charts / `OnboardingSteps` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id` (`/app/reports` redirects to `/app`) |
-| Shared UI | `components/` | `SiteLogo` (SVG mark + wordmark), sidebar (`NavReports` + `NavConversations`), `NavUser` → Settings, prompt composer, shadcn primitives (`alert-dialog`) |
+| Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | Shared header (sidebar toggle + full-height separator + dynamic title); pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
+| Shared UI | `components/` | `SiteLogo`, `DashboardHeader`, sidebar (`NavReports` + `NavConversations`), `NavUser` → Settings, prompt composer, shadcn primitives |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 

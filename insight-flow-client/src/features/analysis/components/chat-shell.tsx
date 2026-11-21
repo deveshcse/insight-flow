@@ -1,8 +1,6 @@
 "use client"
 
 import { PromptComposer } from "@/components/prompt-composer"
-import { Separator } from "@/components/ui/separator"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { AskRetryBanner } from "@/features/analysis/components/ask-retry-banner"
 import {
   ChatEmptyState,
@@ -14,6 +12,7 @@ import { useChatAttachments } from "@/features/analysis/hooks/use-chat-attachmen
 import { useLlmOptions } from "@/features/analysis/hooks/use-llm-options"
 import { useMergeChatMessages } from "@/features/analysis/hooks/use-merge-chat-messages"
 import { useDocumentSuggestions } from "@/features/analysis/hooks/use-suggestions"
+import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
 
 type ChatShellProps = {
   conversationId?: string | null
@@ -99,16 +98,13 @@ export function ChatShell({
     void askSuggestion(s, attachedDocuments)
   }
 
+  useDashboardHeader({
+    title: conversation?.title || title,
+    busy: isLoading && !conversation,
+  })
+
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-        <SidebarTrigger className="-ms-1" />
-        <Separator orientation="vertical" className="me-2 h-4" />
-        <h1 className="truncate text-sm font-medium">
-          {conversation?.title || title}
-        </h1>
-      </header>
-
       <div className="relative min-h-0 flex-1 overflow-hidden pb-24">
         {isEmpty ? (
           <ChatEmptyState

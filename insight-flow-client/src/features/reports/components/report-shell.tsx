@@ -2,11 +2,10 @@
 
 import { useEffect } from "react"
 import Link from "next/link"
-import { LoaderCircleIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Separator } from "@/components/ui/separator"
-import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
+import { useSidebar } from "@/components/ui/sidebar"
+import { DashboardHeaderActions } from "@/components/dashboard-header-actions"
 import { ReportLoading } from "@/features/reports/components/report-loading"
 import { ReportViewPanels } from "@/features/reports/components/report-view-panels"
 import { ReportViewToggle } from "@/features/reports/components/report-view-toggle"
@@ -16,6 +15,7 @@ import {
   useReportUiStore,
   type ReportViewMode,
 } from "@/features/reports/store"
+import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
 
 type ReportShellProps = {
   reportId: string
@@ -45,31 +45,22 @@ export function ReportShell({ reportId }: ReportShellProps) {
   }
 
   const title = data?.title || "Report"
-  const headerTitle = isLoading
-    ? "Loading…"
-    : isError
-      ? "Report"
-      : title
+  const headerTitle = isLoading ? "Loading…" : isError ? "Report" : title
   const hasItems = Boolean(data && data.items.length > 0)
+
+  useDashboardHeader({
+    title: headerTitle,
+    busy: isLoading,
+    fetching: !isLoading && isFetching && Boolean(data),
+  })
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-        <SidebarTrigger className="-ms-1" />
-        <Separator orientation="vertical" className="me-2 h-4" />
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {isLoading ? (
-            <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
-          ) : null}
-          <h1 className="min-w-0 truncate text-sm font-medium">{headerTitle}</h1>
-          {!isLoading && isFetching && data ? (
-            <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
-          ) : null}
-        </div>
-        {hasItems ? (
+      {hasItems ? (
+        <DashboardHeaderActions>
           <ReportViewToggle mode={viewMode} onModeChange={onViewModeChange} />
-        ) : null}
-      </header>
+        </DashboardHeaderActions>
+      ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {isLoading ? (
