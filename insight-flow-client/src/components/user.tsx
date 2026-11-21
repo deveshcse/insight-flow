@@ -4,7 +4,7 @@ import { NavUser } from "@/components/nav-user"
 import { useAuthStore } from "@/features/auth/store"
 
 /** Client footer user menu — reads the in-memory auth store. */
-export function SidebarUser() {
+export function User() {
   const user = useAuthStore((state) => state.user)
 
   return (

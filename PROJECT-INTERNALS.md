@@ -204,7 +204,7 @@ insight-flow/
 | Marketing | `features/marketing/` | Minimal landing (`MarketingHeader` / hero SVG charts / `OnboardingSteps` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id` (`/app/reports` redirects to `/app`) |
 | Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` shell outside `RestoreSession`; header + page content gated by session restore; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
-| Shared UI | `components/` | `SiteLogo`, `DashboardHeader`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `SidebarUser`→`NavUser` → Settings, prompt composer, shadcn primitives |
+| Shared UI | `components/` | `SiteLogo`, `DashboardHeader`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `User`→`NavUser` → Settings, prompt composer, shadcn primitives |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 
@@ -317,7 +317,7 @@ flowchart TB
 | Refresh token | HTTP-only cookie from API |
 | Session restore | `AuthBootstrap` + dashboard `RestoreSession` (gates inset content only so the sidebar shell can SSR) → shared `refreshAccessToken` |
 | Token renewal | Shared single-flight refresh (`features/auth/lib/refresh-access-token.ts`); axios 401 + AG-UI preflight + bootstrap all use it |
-| Sidebar SSR | `AppSidebar` is a Server Component (logo + New chat); `NavReports` / `NavConversations` / `SidebarUser` stay Client Components |
+| Sidebar SSR | `AppSidebar` is a Server Component (logo + New chat); `NavReports` / `NavConversations` / `User` stay Client Components |
 | Route protection | Client-side gate (not edge middleware). `proxy.ts` is currently a passthrough |
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |

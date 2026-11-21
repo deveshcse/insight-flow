@@ -3,7 +3,7 @@ import { PlusIcon } from "lucide-react"
 
 import { NavConversations } from "@/components/nav-conversations"
 import { NavReports } from "@/components/nav-reports"
-import { SidebarUser } from "@/components/sidebar-user"
+import { User } from "@/components/user"
 import { SiteLogo } from "@/components/site-logo"
 import { Button } from "@/components/ui/button"
 import {
@@ -49,7 +49,7 @@ export function AppSidebar({
         <NavConversations />
       </SidebarContent>
       <SidebarFooter>
-        <SidebarUser />
+        <User />
       </SidebarFooter>
     </Sidebar>
   )
