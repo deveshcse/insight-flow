@@ -23,6 +23,7 @@ class LlmCredentialPublic(BaseModel):
     provider: str
     label: str
     configured: bool = False
+    server_configured: bool = False
     key_last4: str | None = None
     has_base_url: bool = False
     has_organization_id: bool = False
@@ -30,6 +31,7 @@ class LlmCredentialPublic(BaseModel):
     has_workspace_id: bool = False
     requires_base_url: bool = False
     optional_fields: list[str] = Field(default_factory=list)
+    default_models: list[str] = Field(default_factory=list)
 
 
 class LlmCredentialsListResponse(BaseModel):

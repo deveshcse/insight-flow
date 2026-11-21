@@ -2,6 +2,7 @@ export type LlmCredentialPublic = {
   provider: string
   label: string
   configured: boolean
+  server_configured: boolean
   key_last4: string | null
   has_base_url: boolean
   has_organization_id: boolean
@@ -9,6 +10,7 @@ export type LlmCredentialPublic = {
   has_workspace_id: boolean
   requires_base_url: boolean
   optional_fields: string[]
+  default_models: string[]
 }
 
 export type LlmCredentialsListResponse = {

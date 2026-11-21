@@ -1,7 +1,6 @@
 "use client"
 
-import Link from "next/link"
-import { BrainCircuitIcon, SettingsIcon } from "lucide-react"
+import { BrainCircuitIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -33,38 +32,13 @@ export function LlmModelSelect({
   disabled = false,
   onChange,
 }: LlmModelSelectProps) {
-  if (!options.length) {
-    return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            disabled={disabled}
-            aria-label="Add an LLM API key in Settings"
-            className="text-muted-foreground"
-            asChild
-          >
-            <Link href="/app/settings">
-              <SettingsIcon />
-            </Link>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="top">
-          Add an LLM API key in Settings
-        </TooltipContent>
-      </Tooltip>
-    )
-  }
-
   const selectedId =
     value?.id ||
     (value ? `${value.provider}:${value.model}` : options[0]?.id) ||
     ""
   const selected =
-    options.find((option) => option.id === selectedId) || options[0]
-  const label = selected?.label || "Model"
+    options.find((option) => option.id === selectedId) || options[0] || null
+  const label = selected?.label || value?.label || "Model"
 
   return (
     <DropdownMenu>
@@ -74,12 +48,13 @@ export function LlmModelSelect({
             <Button
               type="button"
               variant="ghost"
-              size="icon"
+              size="sm"
               disabled={disabled}
               aria-label={`Model: ${label}`}
-              className="text-muted-foreground"
+              className="text-muted-foreground max-w-[10.5rem] gap-1.5 px-2"
             >
-              <BrainCircuitIcon />
+              <BrainCircuitIcon className="size-4 shrink-0" />
+              <span className="truncate text-xs font-medium">{label}</span>
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
@@ -87,27 +62,34 @@ export function LlmModelSelect({
       </Tooltip>
       <DropdownMenuContent align="end" side="top" className="min-w-56">
         <DropdownMenuLabel className="text-xs text-muted-foreground">
-          Model
+          Active model
         </DropdownMenuLabel>
-        <DropdownMenuRadioGroup
-          value={selectedId}
-          onValueChange={(nextId) => {
-            const next = options.find((option) => option.id === nextId)
-            if (!next) return
-            onChange({
-              id: next.id,
-              provider: next.provider,
-              model: next.model,
-              label: next.label,
-            })
-          }}
-        >
-          {options.map((option) => (
-            <DropdownMenuRadioItem key={option.id} value={option.id}>
-              <span className="truncate">{option.label}</span>
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
+        {options.length ? (
+          <DropdownMenuRadioGroup
+            value={selectedId}
+            onValueChange={(nextId) => {
+              const next = options.find((option) => option.id === nextId)
+              if (!next) return
+              onChange({
+                id: next.id,
+                provider: next.provider,
+                model: next.model,
+                label: next.label,
+              })
+            }}
+          >
+            {options.map((option) => (
+              <DropdownMenuRadioItem key={option.id} value={option.id}>
+                <span className="truncate">{option.label}</span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        ) : (
+          <p className="text-muted-foreground px-2 py-1.5 text-xs">
+            No models available yet. Server env defaults or Settings keys unlock
+            this list.
+          </p>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
