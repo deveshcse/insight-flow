@@ -1,18 +1,19 @@
 "use client"
 
-import { PromptComposer } from "@/components/prompt-composer"
-import { AskRetryBanner } from "@/features/analysis/components/ask-retry-banner"
-import {
-  ChatEmptyState,
-  ChatThread,
-} from "@/features/analysis/components/chat-thread"
-import { SuggestedQuestions } from "@/features/analysis/components/suggested-questions"
+import { useCallback } from "react"
+
+import { ChatComposerDock } from "@/features/analysis/components/chat-composer-dock"
+import { ChatLivePane } from "@/features/analysis/components/chat-live-pane"
 import { useChatAsk } from "@/features/analysis/hooks/use-chat-ask"
 import { useChatAttachments } from "@/features/analysis/hooks/use-chat-attachments"
 import { useLlmOptions } from "@/features/analysis/hooks/use-llm-options"
 import { useMergeChatMessages } from "@/features/analysis/hooks/use-merge-chat-messages"
 import { useDocumentSuggestions } from "@/features/analysis/hooks/use-suggestions"
 import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
+import type { SuggestedQuestion } from "@/features/analysis/types"
+import type { Document } from "@/features/documents/types"
+
+const EMPTY_STARTERS: SuggestedQuestion[] = []
 
 type ChatShellProps = {
   conversationId?: string | null
@@ -93,95 +94,90 @@ export function ChatShell({
       [...messages].reverse().find((m) => m.role === "assistant")
         ?.nextQuestion) ||
     null
-  const starters = starterData?.suggestions || []
-  const onSuggestion = (s: (typeof starters)[number]) => {
-    void askSuggestion(s, attachedDocuments)
-  }
+  const starters = starterData?.suggestions ?? EMPTY_STARTERS
+  const isBusy = isRunning || Boolean(pendingApproval)
 
   useDashboardHeader({
     title: conversation?.title || title,
     busy: isLoading && !conversation,
   })
 
+  const onSuggestion = useCallback(
+    (suggestion: SuggestedQuestion) => {
+      void askSuggestion(suggestion, attachedDocuments)
+    },
+    [askSuggestion, attachedDocuments]
+  )
+
+  const onApprove = useCallback(() => {
+    void approve(true)
+  }, [approve])
+
+  const onCancelApproval = useCallback(() => {
+    void approve(false)
+  }, [approve])
+
+  const onAsk = useCallback(
+    (payload: { question: string; documents: Document[] }) => ask(payload),
+    [ask]
+  )
+
+  const onStop = useCallback(() => {
+    if (pendingApproval) void approve(false)
+    else abort()
+  }, [abort, approve, pendingApproval])
+
+  const onRetry = useCallback(() => {
+    void retryAsk()
+  }, [retryAsk])
+
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
       <div className="relative min-h-0 flex-1 overflow-hidden pb-24">
-        {isEmpty ? (
-          <ChatEmptyState
-            hasAttachments={attachedDocuments.length > 0}
-            starters={starters}
-            startersLoading={startersLoading || startersFetching}
-            disabled={isRunning}
-            onSuggestion={onSuggestion}
-          />
-        ) : (
-          <ChatThread
-            messages={messages}
-            isRunning={isRunning}
-            showLiveTrace={showLiveTrace}
-            showStreaming={showStreaming}
-            streamingText={streamingText}
-            liveCharts={liveCharts}
-            liveSteps={liveSteps}
-            liveTools={liveTools}
-            statusLabel={statusLabel}
-            pendingApproval={pendingApproval}
-            approvalBusy={isResuming}
-            followUp={followUp}
-            conversationId={conversationId}
-            onApprove={() => void approve(true)}
-            onCancelApproval={() => void approve(false)}
-            onSuggestion={onSuggestion}
-          />
-        )}
+        <ChatLivePane
+          isEmpty={isEmpty}
+          hasAttachments={attachedDocuments.length > 0}
+          starters={starters}
+          startersLoading={startersLoading || startersFetching}
+          isRunning={isRunning}
+          messages={messages}
+          showLiveTrace={showLiveTrace}
+          showStreaming={showStreaming}
+          streamingText={streamingText}
+          liveCharts={liveCharts}
+          liveSteps={liveSteps}
+          liveTools={liveTools}
+          statusLabel={statusLabel}
+          pendingApproval={pendingApproval}
+          approvalBusy={isResuming}
+          followUp={followUp}
+          conversationId={conversationId}
+          onApprove={onApprove}
+          onCancelApproval={onCancelApproval}
+          onSuggestion={onSuggestion}
+        />
       </div>
 
-      <div className="absolute inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
-          {canRetry && retryQuestion ? (
-            <AskRetryBanner
-              question={retryQuestion}
-              error={error}
-              busy={isRunning}
-              onRetry={() => void retryAsk()}
-              onDismiss={dismissRetry}
-            />
-          ) : null}
-          {!isEmpty && !isRunning && showStarters && starters.length > 0 ? (
-            <SuggestedQuestions
-              title="Or try one of these"
-              suggestions={starters.slice(0, 3)}
-              disabled={isRunning}
-              onSelect={onSuggestion}
-            />
-          ) : null}
-          <PromptComposer
-            conversationId={conversationId}
-            attachedDocuments={attachedDocuments}
-            isRunning={isRunning || Boolean(pendingApproval)}
-            statusLabel={statusLabel}
-            llmOptions={llmOptions}
-            llmChoice={llmChoice}
-            onLlmChange={setLlmChoice}
-            onDocumentsChange={setAttachedDocuments}
-            onAsk={(payload) =>
-              ask({
-                ...payload,
-                ...(llmChoice
-                  ? {
-                      provider: llmChoice.provider,
-                      model: llmChoice.model,
-                    }
-                  : {}),
-              })
-            }
-            onStop={() => {
-              if (pendingApproval) void approve(false)
-              else abort()
-            }}
-          />
-        </div>
-      </div>
+      <ChatComposerDock
+        conversationId={conversationId}
+        attachedDocuments={attachedDocuments}
+        isBusy={isBusy}
+        statusLabel={statusLabel}
+        llmOptions={llmOptions}
+        llmChoice={llmChoice}
+        canRetry={canRetry}
+        retryQuestion={retryQuestion}
+        error={error}
+        showStarterChips={!isEmpty && !isRunning && showStarters}
+        starters={starters}
+        onLlmChange={setLlmChoice}
+        onDocumentsChange={setAttachedDocuments}
+        onAsk={onAsk}
+        onStop={onStop}
+        onRetry={onRetry}
+        onDismissRetry={dismissRetry}
+        onSuggestion={onSuggestion}
+      />
     </div>
   )
 }

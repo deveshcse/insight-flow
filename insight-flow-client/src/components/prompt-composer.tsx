@@ -1,11 +1,11 @@
 "use client"
 
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { memo, useRef, useState, type FormEvent } from "react"
 import { ArrowRightIcon, LoaderCircleIcon, SquareIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { ComposerAttachedFiles } from "@/components/composer-attached-files"
-import { insertMention, mentionToken } from "@/components/composer-mentions"
+import { usePromptComposerAttachments } from "@/components/use-prompt-composer-attachments"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { LlmModelSelect } from "@/features/analysis/components/llm-model-select"
@@ -31,9 +31,9 @@ type PromptComposerProps = {
   onStop?: () => void
 }
 
-export function PromptComposer({
+function PromptComposerInner({
   conversationId = null,
-  attachedDocuments: attachedDocumentsProp,
+  attachedDocuments: attachedDocumentsProp = [],
   isRunning = false,
   statusLabel = null,
   llmOptions = [],
@@ -44,74 +44,31 @@ export function PromptComposer({
   onStop,
 }: PromptComposerProps) {
   const [value, setValue] = useState("")
-  const [attachedDocuments, setAttachedDocuments] = useState<Document[]>(
-    attachedDocumentsProp || []
-  )
-  const [reviewOpen, setReviewOpen] = useState(false)
-  const [reviewDocument, setReviewDocument] = useState<Document | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    setAttachedDocuments(attachedDocumentsProp || [])
-  }, [conversationId, attachedDocumentsProp])
-
-  function syncDocuments(next: Document[]) {
-    setAttachedDocuments(next)
-    onDocumentsChange?.(next)
-  }
-
-  function upsertDocument(document: Document, { mention = true } = {}) {
-    const without = attachedDocuments.filter((d) => d.id !== document.id)
-    const next = [...without, document]
-    syncDocuments(next)
-    if (!mention) return
-    const caret = inputRef.current?.selectionStart ?? value.length
-    const { nextValue, nextCaret } = insertMention(
-      value,
-      mentionToken(document.filename),
-      caret
-    )
-    setValue(nextValue)
-    requestAnimationFrame(() => {
-      inputRef.current?.focus()
-      inputRef.current?.setSelectionRange(nextCaret, nextCaret)
-    })
-  }
-
-  function openColumnReview(document: Document) {
-    setReviewDocument(document)
-    setReviewOpen(true)
-  }
-
-  function handleSelectDocument(document: Document) {
-    if (document.file_type?.toLowerCase() !== "csv") {
-      toast.error("CSV Q&A currently supports CSV files only.")
-      return
-    }
-    if (attachedDocuments.some((d) => d.id === document.id)) {
-      toast.message("Already attached", { description: document.filename })
-      return
-    }
-    if (!document.columns_configured_at) {
-      openColumnReview(document)
-      return
-    }
-    upsertDocument(document)
-  }
+  const attachments = usePromptComposerAttachments({
+    conversationId,
+    attachedDocumentsProp,
+    value,
+    setValue,
+    inputRef,
+    onDocumentsChange,
+  })
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const question = value.trim()
     if (!question || isRunning) return
 
-    const configured = attachedDocuments.filter(
+    const configured = attachments.attachedDocuments.filter(
       (d) =>
         d.file_type?.toLowerCase() === "csv" && Boolean(d.columns_configured_at)
     )
     if (!configured.length) {
       toast.error("Attach at least one configured CSV before asking.")
-      const pending = attachedDocuments.find((d) => !d.columns_configured_at)
-      if (pending) openColumnReview(pending)
+      const pending = attachments.attachedDocuments.find(
+        (d) => !d.columns_configured_at
+      )
+      if (pending) attachments.openColumnReview(pending)
       return
     }
 
@@ -123,19 +80,23 @@ export function PromptComposer({
     <>
       <form className="flex w-full flex-col gap-1.5" onSubmit={handleSubmit}>
         {isRunning && statusLabel ? (
-          <p className="truncate px-1 text-xs text-muted-foreground">
+          <p className="text-muted-foreground truncate px-1 text-xs">
             <span className="shimmer">{statusLabel}</span>
           </p>
         ) : null}
-        <div className="flex w-full items-center gap-1 rounded-xl border border-input bg-background p-1.5 shadow-xs sm:gap-2 sm:p-2">
-          <DocumentAttachmentPicker onSelect={handleSelectDocument} />
+        <div className="border-input bg-background flex w-full items-center gap-1 rounded-xl border p-1.5 shadow-xs sm:gap-2 sm:p-2">
+          <DocumentAttachmentPicker
+            onSelect={attachments.handleSelectDocument}
+          />
           <ComposerAttachedFiles
-            documents={attachedDocuments}
-            onEditColumns={openColumnReview}
+            documents={attachments.attachedDocuments}
+            onEditColumns={attachments.openColumnReview}
             onRemove={(id) =>
-              syncDocuments(attachedDocuments.filter((d) => d.id !== id))
+              attachments.syncDocuments(
+                attachments.attachedDocuments.filter((d) => d.id !== id)
+              )
             }
-            onClearAll={() => syncDocuments([])}
+            onClearAll={() => attachments.syncDocuments([])}
           />
           <Input
             ref={inputRef}
@@ -183,14 +144,16 @@ export function PromptComposer({
       </form>
 
       <DocumentColumnReviewSheet
-        open={reviewOpen}
-        document={reviewDocument}
-        onOpenChange={setReviewOpen}
+        open={attachments.reviewOpen}
+        document={attachments.reviewDocument}
+        onOpenChange={attachments.setReviewOpen}
         onSaved={(document) => {
-          upsertDocument(document)
-          setReviewDocument(document)
+          attachments.upsertDocument(document)
+          attachments.setReviewDocument(document)
         }}
       />
     </>
   )
 }
+
+export const PromptComposer = memo(PromptComposerInner)

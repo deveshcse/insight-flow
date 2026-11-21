@@ -401,7 +401,7 @@ flowchart LR
 | Re-profile | `POST /documents/{id}/profile` reloads CSV from storage |
 | Delete | DB delete + storage remove |
 
-**Frontend:** Composer bar keeps controls compact: paperclip (`DocumentAttachmentPicker`) to attach, spreadsheet icon+badge (`ComposerAttachedFiles`) to view/remove attached CSVs, brain icon (`LlmModelSelect`) for model choice — no separate “Analyzing” / “Model” rows. Chat submit requires ≥1 configured CSV.
+**Frontend:** Composer bar keeps controls compact: paperclip (`DocumentAttachmentPicker`) to attach, spreadsheet icon+badge (`ComposerAttachedFiles`) to view/remove attached CSVs, brain icon (`LlmModelSelect`) for model choice — no separate “Analyzing” / “Model” rows. Chat submit requires ≥1 configured CSV. Live streaming lives in `ChatLivePane`; `ChatComposerDock` + memoized `PromptComposer` only re-render on busy/status/attachment/LLM props (not every token).
 
 **Column review sheet:** On open for an unconfigured CSV, `prepare-columns` runs STEP 0 + column drafts then **auto-saves** defaults (`PUT /columns`, including `profile.file_profile`). Fields stay editable; **Done** persists dirty edits and closes. Profiling is **one file at a time**; user can ask or attach the next CSV afterward.
 

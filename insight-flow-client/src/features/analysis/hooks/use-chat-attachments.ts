@@ -7,6 +7,8 @@ import { documentsFromConversation } from "@/features/analysis/lib/conversation-
 import { useDocuments } from "@/features/documents/hooks/use-documents"
 import type { Document } from "@/features/documents/types"
 
+const EMPTY_DOCUMENTS: Document[] = []
+
 /** Conversation-derived attachments with an optional local user override. */
 export function useChatAttachments(conversationId: string | null) {
   const [userAttachments, setUserAttachments] = useState<Document[] | null>(
@@ -24,7 +26,7 @@ export function useChatAttachments(conversationId: string | null) {
   }
 
   const derivedAttachments = useMemo(() => {
-    if (!conversationId || !conversation) return []
+    if (!conversationId || !conversation) return EMPTY_DOCUMENTS
     return documentsFromConversation(conversation, allDocuments)
   }, [conversationId, conversation, allDocuments])
 
@@ -33,7 +35,7 @@ export function useChatAttachments(conversationId: string | null) {
       ? userAttachments
       : conversationId
         ? derivedAttachments
-        : []
+        : EMPTY_DOCUMENTS
 
   const setAttachedDocuments = useCallback((documents: Document[]) => {
     setUserAttachments(documents)

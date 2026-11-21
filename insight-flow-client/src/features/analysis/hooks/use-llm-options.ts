@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 import { fetchLlmOptions } from "@/features/analysis/api/analysis"
 import {
@@ -11,6 +11,8 @@ import {
 import type { LlmOption, LlmOptionsResponse } from "@/features/analysis/types"
 import { useAppQuery } from "@/hooks/use-app-query"
 import { analysisKeys } from "@/features/analysis/api/query-keys"
+
+const EMPTY_OPTIONS: LlmOption[] = []
 
 function toChoice(option: LlmOption): LlmChoice {
   return {
@@ -58,13 +60,13 @@ export function useLlmOptions() {
     writeLlmPreference(next)
   }, [query.data])
 
-  function setChoice(next: LlmChoice) {
+  const setChoice = useCallback((next: LlmChoice) => {
     setChoiceState(next)
     writeLlmPreference(next)
-  }
+  }, [])
 
   return {
-    options: query.data?.options || [],
+    options: query.data?.options || EMPTY_OPTIONS,
     choice,
     setChoice,
     isLoading: query.isLoading,
