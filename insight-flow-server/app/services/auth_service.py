@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth_user_cache import invalidate_auth_user
 from app.core.config import get_settings
 from app.core.security import (
     create_access_token,
@@ -169,4 +170,5 @@ async def reset_password(
     await token_repo.mark_password_reset_used(session, row)
     await token_repo.revoke_all_refresh_tokens(session, user.id)
     await session.commit()
+    invalidate_auth_user(user.id)
     return "Password updated. Please log in again."

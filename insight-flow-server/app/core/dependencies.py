@@ -4,6 +4,10 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth_user_cache import (
+    get_cached_auth_user,
+    set_cached_auth_user,
+)
 from app.core.errors import http_detail_for_exception
 from app.core.security import verify_access_token
 from app.db.session import get_db
@@ -34,6 +38,10 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
+    cached = get_cached_auth_user(user_id)
+    if cached is not None:
+        return cached
+
     try:
         user = await user_repo.get_by_id(session, user_id)
     except HTTPException:
@@ -48,6 +56,7 @@ async def get_current_user(
             detail="Not authenticated",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    set_cached_auth_user(user)
     return user
 
 

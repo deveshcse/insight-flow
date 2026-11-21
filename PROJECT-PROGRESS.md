@@ -166,6 +166,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] LangSmith observability (`LANGSMITH_*` env, `apply_langsmith_env`, `@traceable` on pipeline/prep/sandbox/synthesizer)
 - [x] Rotating file logs (`insight-flow-server/logs/insight-flow.log`, `LOG_*`; prepare-columns exceptions logged with traceback)
 - [x] In-process API read cache for DB list/detail GETs (`api_read_cache` / `API_READ_CACHE_*`; invalidate on writes)
+- [x] Auth user TTL cache in `get_current_user` (`auth_user_cache` / `AUTH_USER_CACHE_TTL_SECONDS`)
 
 **Done when:** ask “total rows?” on an uploaded CSV and get a correct answer.  
 *(Needs a configured LLM key — `GOOGLE_API_KEY` or `GROQ_API_KEY`.)*
