@@ -170,7 +170,7 @@ class Settings(BaseSettings):
     api_read_cache_max_entries: int = Field(
         default=2048, alias="API_READ_CACHE_MAX_ENTRIES"
     )
-    # Auth identity lookup cache (get_current_user). Keep <= access-token lifetime.
+    # Profile cache for GET /auth/me (access JWT is identity-only elsewhere).
     auth_user_cache_ttl_seconds: int = Field(
         default=60, alias="AUTH_USER_CACHE_TTL_SECONDS"
     )

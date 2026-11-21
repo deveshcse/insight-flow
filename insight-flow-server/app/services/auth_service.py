@@ -1,9 +1,14 @@
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth_user_cache import invalidate_auth_user
+from app.core.auth_user_cache import (
+    get_cached_auth_user,
+    invalidate_auth_user,
+    set_cached_auth_user,
+)
 from app.core.config import get_settings
 from app.core.security import (
     create_access_token,
@@ -27,6 +32,22 @@ def _user_public(user: User) -> UserPublic:
     return UserPublic.model_validate(user)
 
 
+async def get_me(session: AsyncSession, *, user_id: UUID) -> UserPublic:
+    """Load profile for GET /auth/me (DB + short TTL cache)."""
+    cached = get_cached_auth_user(user_id)
+    if cached is not None:
+        return _user_public(cached)
+
+    user = await user_repo.get_by_id(session, user_id)
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+        )
+    set_cached_auth_user(user)
+    return _user_public(user)
+
+
 async def _issue_token_pair(session: AsyncSession, user: User) -> TokenPairResponse:
     settings = get_settings()
     refresh_raw = generate_opaque_token()
@@ -39,7 +60,10 @@ async def _issue_token_pair(session: AsyncSession, user: User) -> TokenPairRespo
         token_hash=hash_token(refresh_raw),
         expires_at=expires_at,
     )
-    access = create_access_token(user_id=user.id, email=user.email)
+    access = create_access_token(
+        user_id=user.id, email=user.email, name=user.name
+    )
+    set_cached_auth_user(user)
     return TokenPairResponse(
         access_token=access,
         refresh_token=refresh_raw,

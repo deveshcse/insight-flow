@@ -256,7 +256,7 @@ flowchart LR
 
 **API read cache (DB-backed GETs):** in-process TTL store (`core/ttl_memory_cache.py` + `core/api_read_cache.py`) keyed by `user_id` + resource namespace. Caches list/detail for documents, conversations, reports, and LLM credential/provider lookups. Writes invalidate via service helpers or conversation repository mutations (`create_conversation` / `attach_document` / `add_message` / `set_last_active_document`). Not used for SSE, signed download URLs, or `/health`. Toggle/TTL: `API_READ_CACHE_*`.
 
-**Auth user cache:** `get_current_user` used to hit Postgres on every Bearer request (~1.5–2s wall time via the pooler). `core/auth_user_cache.py` now keeps a short-TTL detached `User` snapshot after the first lookup (`AUTH_USER_CACHE_TTL_SECONDS`, default 60; same `API_READ_CACHE_ENABLED` kill switch). Invalidated on password reset. Deactivate/is_active flips would need the same invalidate when added.
+**JWT identity (no DB on protected routes):** access tokens carry `sub` (user id), `email`, optional `name`, `type=access`, `iat`, `exp`. `get_current_user` verifies the signature and builds a detached `User` from claims — **no Postgres**. `is_active` is enforced at login/refresh (inactive users never get tokens); a stolen/disabled access token remains valid until `exp` (~15m). `GET /auth/me` still loads the profile from DB (warmed via `auth_user_cache`, TTL `AUTH_USER_CACHE_TTL_SECONDS`), invalidated on password reset.
 
 **Example — ask a question (REST):**
 
@@ -331,7 +331,7 @@ flowchart TB
 
 | Token | Form | Where stored | Lifetime (defaults) |
 |-------|------|--------------|---------------------|
-| Access | JWT (`sub`, `email`, `type=access`) | Client memory (Zustand) | ~15 minutes |
+| Access | JWT (`sub`, `email`, optional `name`, `type=access`) — trusted for identity without DB | Client memory (Zustand) | ~15 minutes |
 | Refresh | Opaque random string | HTTP-only cookie; **hash** in DB | ~14 days |
 | Password reset | Opaque token | Email link; **hash** in DB | ~1 hour |
 
@@ -367,7 +367,9 @@ sequenceDiagram
 | JWT | `core/security.py` | Create/verify access tokens |
 | Opaque tokens | `core/token_utils.py` | Generate + SHA-256 hash for refresh/reset |
 | Cookies | `core/cookies.py` | Set/clear httponly refresh cookie |
-| Deps | `core/dependencies.py` | `get_current_user` from Bearer (+ `auth_user_cache` TTL) |
+| Deps | `core/dependencies.py` | `get_current_user` from Bearer JWT claims only (no DB) |
+| Access JWT | `core/security.py` | `sub` + `email` + optional `name`; `user_from_access_payload` |
+| `/auth/me` | `auth_service.get_me` | DB profile + `auth_user_cache` |
 | Service | `services/auth_service.py` | register/login/refresh/logout/forgot/reset |
 | Routes | `api/routes/auth.py` | `/auth/*` |
 | Client refresh | `features/auth/lib/refresh-access-token.ts` | `refreshAccessToken` / `ensureAccessToken` (JWT exp skew ~60s) |
@@ -1091,7 +1093,7 @@ flowchart TB
 | LangSmith tracing hooks (`LANGSMITH_*`, `@traceable` on prep/sandbox/synth) | AgentTrace UI step durations; OpenTelemetry collector export |
 | Rotating file logs (`logs/insight-flow.log`, `LOG_*` env) | Central log shipping / log UI |
 | In-process API read cache for DB list/detail GETs (`api_read_cache`, `API_READ_CACHE_*`) | Shared Redis/multi-worker cache if API scales horizontally |
-| Auth user TTL cache in `get_current_user` (`auth_user_cache`, `AUTH_USER_CACHE_TTL_SECONDS`) | JWT-only identity (skip DB entirely; trust claims until access expiry) |
+| JWT-only `get_current_user` (`sub`/`email`/`name` claims; no DB) + `/auth/me` profile cache | Access-token denylist for instant revoke before `exp` |
 | Starter + follow-up suggestions | |
 | Quality unit/property/regression tests (`tests/quality/`) | Broader auth/isolation automated suite |
 
@@ -1196,7 +1198,7 @@ API read cache (in-process TTL for user-scoped DB GETs):
 - `API_READ_CACHE_ENABLED=true` (default)
 - `API_READ_CACHE_TTL_SECONDS=60`
 - `API_READ_CACHE_MAX_ENTRIES=2048`
-- `AUTH_USER_CACHE_TTL_SECONDS=60` — caches `get_current_user` identity (invalidated on password reset)
+- `AUTH_USER_CACHE_TTL_SECONDS=60` — caches `GET /auth/me` profile (invalidated on password reset); other routes trust the access JWT
 - Covers documents / conversations / reports list+detail and LLM credentials/providers; invalidated on matching writes
 
 ---
@@ -1223,7 +1225,8 @@ API read cache (in-process TTL for user-scoped DB GETs):
 | **HITL / interrupt** | LangGraph pauses at `approval_gate`; AG-UI resume continues the thread |
 | **Checkpointer** | Persists graph state by `thread_id` so interrupt/resume works |
 | **API read cache** | In-process TTL map for user-scoped DB list/detail responses (`api_read_cache`) |
-| **Auth user cache** | Short-TTL identity snapshot so `get_current_user` skips Postgres on warm requests |
+| **Auth user cache** | Short-TTL profile snapshot for `GET /auth/me` only |
+| **JWT identity** | Protected routes trust signed access claims (`sub`/`email`) until `exp` |
 | **LangSmith** | Optional cloud traces for LangGraph/LLM latency (`LANGSMITH_TRACING`) |
 
 ---

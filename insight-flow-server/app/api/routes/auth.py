@@ -121,5 +121,9 @@ async def reset_password(
 
 
 @router.get("/me", response_model=UserPublic)
-async def me(current_user: User = Depends(get_current_user)) -> UserPublic:
-    return UserPublic.model_validate(current_user)
+async def me(
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> UserPublic:
+    """Fresh profile from DB (access JWT is identity-only for other routes)."""
+    return await auth_service.get_me(session, user_id=current_user.id)

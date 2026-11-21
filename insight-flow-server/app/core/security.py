@@ -23,7 +23,10 @@ def verify_password(password_hash: str, password: str) -> bool:
         return False
 
 
-def create_access_token(*, user_id: UUID, email: str) -> str:
+def create_access_token(
+    *, user_id: UUID, email: str, name: str | None = None
+) -> str:
+    """Issue a short-lived access JWT. Identity claims are trusted until exp."""
     settings = get_settings()
     if not settings.jwt_secret:
         raise HTTPException(
@@ -32,13 +35,15 @@ def create_access_token(*, user_id: UUID, email: str) -> str:
         )
 
     now = datetime.now(UTC)
-    payload = {
+    payload: dict[str, Any] = {
         "sub": str(user_id),
-        "email": email,
+        "email": email.strip().lower(),
         "type": "access",
         "iat": now,
         "exp": now + timedelta(minutes=settings.jwt_access_token_expire_minutes),
     }
+    if name is not None and str(name).strip():
+        payload["name"] = str(name).strip()
     return jwt.encode(
         payload, settings.jwt_secret, algorithm=settings.jwt_algorithm
     )
@@ -65,10 +70,62 @@ def verify_access_token(token: str) -> dict[str, Any]:
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
-    if payload.get("type") != "access" or not payload.get("sub"):
+    if (
+        payload.get("type") != "access"
+        or not payload.get("sub")
+        or not payload.get("email")
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid access token",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return payload
+
+
+def user_from_access_payload(payload: dict[str, Any]) -> "User":
+    """Build a detached User from verified access-token claims (no DB)."""
+    from app.models.user import User
+
+    try:
+        user_id = UUID(str(payload["sub"]))
+    except (KeyError, ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid access token",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+    email = str(payload.get("email") or "").strip().lower()
+    if not email:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid access token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    name_raw = payload.get("name")
+    name = str(name_raw).strip() if name_raw is not None else None
+    if name == "":
+        name = None
+
+    issued_at = _claim_datetime(payload.get("iat")) or datetime.now(UTC)
+    return User(
+        id=user_id,
+        email=email,
+        name=name,
+        password_hash="",
+        is_active=True,
+        created_at=issued_at,
+        updated_at=issued_at,
+    )
+
+
+def _claim_datetime(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(float(value), tz=UTC)
+    return None
