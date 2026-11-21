@@ -187,7 +187,7 @@ insight-flow/
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
 | `tests/quality/` | File-profile + legacy DQ unit/property/regression tests |
 | `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure); encrypted user keys via `settings/llm-credentials` |
-| `core/` | Settings, JWT/password, cookies, deps, Supabase client, **file logging** (`logging_setup` → `logs/insight-flow.log`) |
+| `core/` | Settings, JWT/password, cookies, deps, Supabase client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache`) |
 | `db/` | Async engine + session |
 
 ### Client features (`insight-flow-client/src/`)
@@ -246,10 +246,14 @@ flowchart LR
   HTTP[HTTP request] --> Route
   Route --> Deps["Depends(get_current_user, get_db)"]
   Deps --> Service
+  Service --> ReadCache["api_read_cache (TTL)"]
   Service --> Repo
   Service --> AgentOrStorage["Agents / Storage / LLM / Email"]
   Repo --> DB[(Postgres)]
+  Repo --> ReadCache
 ```
+
+**API read cache (DB-backed GETs):** in-process TTL store (`core/ttl_memory_cache.py` + `core/api_read_cache.py`) keyed by `user_id` + resource namespace. Caches list/detail for documents, conversations, reports, and LLM credential/provider lookups. Writes invalidate via service helpers or conversation repository mutations (`create_conversation` / `attach_document` / `add_message` / `set_last_active_document`). Not used for SSE, signed download URLs, or `/health`. Toggle/TTL: `API_READ_CACHE_*`.
 
 **Example — ask a question (REST):**
 
@@ -922,6 +926,8 @@ Alembic migration chain (high level):
 | Reports | POST | `/reports/{id}/items` | Bearer |
 | Reports | PATCH/DELETE | `/reports/{id}/items/{item_id}` | Bearer |
 
+**Read caching:** `GET /documents`, `GET /documents/{id}` (+ columns via detail), `GET /analysis/conversations`, `GET /analysis/conversations/{id}`, `GET /reports`, `GET /reports/{id}`, `GET /settings/llm-credentials`, and credential provider lookups for `GET /analysis/llm-options` are served from `api_read_cache` when warm. Mutations on those resources invalidate the matching user keys. Not cached: uploads/downloads, ask/AG-UI/SSE, suggestions, health.
+
 Interactive docs: `http://127.0.0.1:8000/docs`
 
 ---
@@ -1054,6 +1060,7 @@ flowchart TB
 | LangGraph checkpointer (Postgres / Memory) | |
 | LangSmith tracing hooks (`LANGSMITH_*`, `@traceable` on prep/sandbox/synth) | AgentTrace UI step durations; OpenTelemetry collector export |
 | Rotating file logs (`logs/insight-flow.log`, `LOG_*` env) | Central log shipping / log UI |
+| In-process API read cache for DB list/detail GETs (`api_read_cache`, `API_READ_CACHE_*`) | Shared Redis/multi-worker cache if API scales horizontally |
 | Starter + follow-up suggestions | |
 | Quality unit/property/regression tests (`tests/quality/`) | Broader auth/isolation automated suite |
 
@@ -1152,6 +1159,13 @@ Durable server logs (rotating file; survives terminal scroll):
 - `LOG_LEVEL=INFO` / `LOG_DIR=logs` / `LOG_FILE_MAX_MB=10` / `LOG_FILE_BACKUP_COUNT=5`
 - `prepare_columns` and unhandled errors write full tracebacks there
 
+API read cache (in-process TTL for user-scoped DB GETs):
+
+- `API_READ_CACHE_ENABLED=true` (default)
+- `API_READ_CACHE_TTL_SECONDS=60`
+- `API_READ_CACHE_MAX_ENTRIES=2048`
+- Covers documents / conversations / reports list+detail and LLM credentials/providers; invalidated on matching writes
+
 ---
 
 ## Quick glossary
@@ -1173,6 +1187,7 @@ Durable server logs (rotating file; survives terminal scroll):
 | **conversation_documents** | Junction table: many CSVs attached to one chat |
 | **HITL / interrupt** | LangGraph pauses at `approval_gate`; AG-UI resume continues the thread |
 | **Checkpointer** | Persists graph state by `thread_id` so interrupt/resume works |
+| **API read cache** | In-process TTL map for user-scoped DB list/detail responses (`api_read_cache`) |
 | **LangSmith** | Optional cloud traces for LangGraph/LLM latency (`LANGSMITH_TRACING`) |
 
 ---

@@ -7,6 +7,14 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.api_read_cache import (
+    NS_DOCUMENTS,
+    get_model,
+    get_model_list,
+    invalidate_documents,
+    set_model,
+    set_model_list,
+)
 from app.core.config import get_settings
 from app.models.document import Document
 from app.models.user import User
@@ -186,19 +194,32 @@ async def upload_document(
         session, document_id=document_id, user_id=user.id
     )
     assert doc is not None
-    return _to_public(doc)
+    invalidate_documents(user.id, document_id=document_id)
+    public = _to_public(doc)
+    set_model(NS_DOCUMENTS, user.id, document_id, public)
+    return public
 
 
 async def list_documents(session: AsyncSession, *, user: User) -> list[DocumentPublic]:
+    cached = get_model_list(NS_DOCUMENTS, user.id, DocumentPublic)
+    if cached is not None:
+        return cached
     docs = await document_repo.list_for_user(session, user.id)
-    return [_to_public(doc) for doc in docs]
+    public = [_to_public(doc) for doc in docs]
+    set_model_list(NS_DOCUMENTS, user.id, public)
+    return public
 
 
 async def get_document(
     session: AsyncSession, *, user: User, document_id: UUID
 ) -> DocumentPublic:
+    cached = get_model(NS_DOCUMENTS, user.id, document_id, DocumentPublic)
+    if cached is not None:
+        return cached
     doc = await _owned_document(session, user_id=user.id, document_id=document_id)
-    return _to_public(doc)
+    public = _to_public(doc)
+    set_model(NS_DOCUMENTS, user.id, document_id, public)
+    return public
 
 
 async def prepare_columns(
@@ -379,16 +400,22 @@ async def save_columns(
         session, document_id=doc.id, user_id=user.id
     )
     assert doc is not None
-    return _to_public(doc)
+    invalidate_documents(user.id, document_id=document_id)
+    public = _to_public(doc)
+    set_model(NS_DOCUMENTS, user.id, document_id, public)
+    return public
 
 
 async def list_columns(
     session: AsyncSession, *, user: User, document_id: UUID
 ) -> list[DocumentColumnPublic]:
+    cached = get_model(NS_DOCUMENTS, user.id, document_id, DocumentPublic)
+    if cached is not None:
+        return list(cached.columns)
     doc = await _owned_document(session, user_id=user.id, document_id=document_id)
-    return [
-        DocumentColumnPublic.model_validate(col) for col in _loaded_columns(doc)
-    ]
+    public = _to_public(doc)
+    set_model(NS_DOCUMENTS, user.id, document_id, public)
+    return list(public.columns)
 
 
 async def get_download(
@@ -411,6 +438,7 @@ async def delete_document(
     storage_path = doc.storage_path
     await document_repo.delete_document(session, doc)
     await session.commit()
+    invalidate_documents(user.id, document_id=document_id)
     storage_service.delete_object(storage_path)
 
 

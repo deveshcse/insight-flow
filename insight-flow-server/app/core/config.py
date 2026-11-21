@@ -157,6 +157,17 @@ class Settings(BaseSettings):
     log_file_max_mb: int = Field(default=10, alias="LOG_FILE_MAX_MB")
     log_file_backup_count: int = Field(default=5, alias="LOG_FILE_BACKUP_COUNT")
 
+    # In-process TTL cache for user-scoped DB read APIs (lists/details).
+    api_read_cache_enabled: bool = Field(
+        default=True, alias="API_READ_CACHE_ENABLED"
+    )
+    api_read_cache_ttl_seconds: int = Field(
+        default=60, alias="API_READ_CACHE_TTL_SECONDS"
+    )
+    api_read_cache_max_entries: int = Field(
+        default=2048, alias="API_READ_CACHE_MAX_ENTRIES"
+    )
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

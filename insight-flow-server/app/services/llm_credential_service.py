@@ -9,6 +9,13 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.api_read_cache import (
+    NS_LLM_CREDENTIALS,
+    NS_LLM_PROVIDERS,
+    get_json,
+    invalidate_llm_credentials,
+    set_json,
+)
 from app.core.config import get_settings
 from app.core.credential_crypto import (
     decrypt_secret,
@@ -119,13 +126,18 @@ def _public_row(
 async def list_credentials(
     session: AsyncSession, *, user: User
 ) -> LlmCredentialsListResponse:
+    cached = get_json(NS_LLM_CREDENTIALS, user.id)
+    if cached is not None:
+        return LlmCredentialsListResponse.model_validate(cached)
     rows = await cred_repo.list_for_user(session, user_id=user.id)
     by_provider = {r.provider: r for r in rows}
     providers = [
         _public_row(provider, by_provider.get(provider))
         for provider in SUPPORTED_LLM_PROVIDERS
     ]
-    return LlmCredentialsListResponse(providers=providers)
+    response = LlmCredentialsListResponse(providers=providers)
+    set_json(NS_LLM_CREDENTIALS, user.id, response.model_dump(mode="json"))
+    return response
 
 
 async def upsert_credential(
@@ -164,6 +176,7 @@ async def upsert_credential(
         key_last4=key_last4(payload.api_key),
     )
     await session.commit()
+    invalidate_llm_credentials(user.id)
     return _public_row(key, row)
 
 
@@ -180,6 +193,7 @@ async def delete_credential(
             detail="No credential stored for this provider",
         )
     await session.commit()
+    invalidate_llm_credentials(user.id)
 
 
 async def load_decrypted_credential(
@@ -198,5 +212,10 @@ async def load_decrypted_credential(
 async def providers_configured_for_user(
     session: AsyncSession, *, user_id: UUID
 ) -> set[str]:
+    cached = get_json(NS_LLM_PROVIDERS, user_id)
+    if isinstance(cached, list):
+        return set(str(provider) for provider in cached)
     rows = await cred_repo.list_for_user(session, user_id=user_id)
-    return {r.provider for r in rows}
+    providers = {r.provider for r in rows}
+    set_json(NS_LLM_PROVIDERS, user_id, sorted(providers))
+    return providers

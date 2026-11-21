@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.api_read_cache import invalidate_conversations
 from app.models.conversation import Conversation, ConversationDocument, ConversationMessage
 from app.models.document import Document
 
@@ -34,6 +35,7 @@ async def create_conversation(
             conversation=conversation,
             document_id=document_id,
         )
+    invalidate_conversations(user_id, conversation_id=conversation_id)
     return conversation
 
 
@@ -113,6 +115,9 @@ async def attach_document(
     )
     session.add(link)
     await session.flush()
+    invalidate_conversations(
+        conversation.user_id, conversation_id=conversation.id
+    )
     return link
 
 
@@ -138,6 +143,9 @@ async def set_last_active_document(
     conversation.updated_at = datetime.now(UTC)
     session.add(conversation)
     await session.flush()
+    invalidate_conversations(
+        conversation.user_id, conversation_id=conversation.id
+    )
 
 
 async def add_message(
@@ -158,6 +166,9 @@ async def add_message(
     session.add(message)
     session.add(conversation)
     await session.flush()
+    invalidate_conversations(
+        conversation.user_id, conversation_id=conversation.id
+    )
     return message
 
 

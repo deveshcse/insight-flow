@@ -9,6 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.graph import run_csv_qa
 from app.agents.suggestions import suggest_starter_questions
+from app.core.api_read_cache import (
+    NS_CONVERSATIONS,
+    get_model,
+    get_model_list,
+    invalidate_conversations,
+    set_model,
+    set_model_list,
+)
 from app.llm.runtime import llm_override_scope
 from app.llm.user_credentials import resolve_user_llm_credentials
 from app.models.user import User
@@ -218,6 +226,7 @@ async def ask(
         meta=meta,
     )
     await session.commit()
+    invalidate_conversations(user.id, conversation_id=conversation.id)
 
     steps = [
         AgentStepPublic(
@@ -248,19 +257,29 @@ async def ask(
 async def list_conversations(
     session: AsyncSession, *, user: User
 ) -> list[ConversationPublic]:
+    cached = get_model_list(NS_CONVERSATIONS, user.id, ConversationPublic)
+    if cached is not None:
+        return cached
     rows = await conversation_repo.list_for_user(session, user.id)
-    return [_conversation_public(row) for row in rows]
+    public = [_conversation_public(row) for row in rows]
+    set_model_list(NS_CONVERSATIONS, user.id, public)
+    return public
 
 
 async def get_conversation(
     session: AsyncSession, *, user: User, conversation_id: UUID
 ) -> ConversationDetail:
+    cached = get_model(
+        NS_CONVERSATIONS, user.id, conversation_id, ConversationDetail
+    )
+    if cached is not None:
+        return cached
     conversation = await conversation_repo.get_for_user(
         session, conversation_id=conversation_id, user_id=user.id
     )
     if not conversation:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    return ConversationDetail(
+    detail = ConversationDetail(
         id=conversation.id,
         document_id=conversation.document_id,
         title=conversation.title,
@@ -273,3 +292,5 @@ async def get_conversation(
             for message in conversation.messages
         ],
     )
+    set_model(NS_CONVERSATIONS, user.id, conversation_id, detail)
+    return detail

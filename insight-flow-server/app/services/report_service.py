@@ -8,6 +8,14 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.api_read_cache import (
+    NS_REPORTS,
+    get_model,
+    get_model_list,
+    invalidate_reports,
+    set_model,
+    set_model_list,
+)
 from app.models.user import User
 from app.repositories import reports as report_repo
 from app.schemas.reports import (
@@ -42,8 +50,13 @@ def _to_detail(report) -> ReportDetail:
 
 
 async def list_reports(session: AsyncSession, *, user: User) -> list[ReportPublic]:
+    cached = get_model_list(NS_REPORTS, user.id, ReportPublic)
+    if cached is not None:
+        return cached
     rows = await report_repo.list_for_user(session, user_id=user.id)
-    return [_to_public(row) for row in rows]
+    public = [_to_public(row) for row in rows]
+    set_model_list(NS_REPORTS, user.id, public)
+    return public
 
 
 async def create_report(
@@ -57,12 +70,18 @@ async def create_report(
         session, report_id=report.id, user_id=user.id
     )
     assert loaded is not None
-    return _to_public(loaded)
+    invalidate_reports(user.id, report_id=report.id)
+    public = _to_public(loaded)
+    set_model(NS_REPORTS, user.id, report.id, _to_detail(loaded))
+    return public
 
 
 async def get_report(
     session: AsyncSession, *, user: User, report_id: UUID
 ) -> ReportDetail:
+    cached = get_model(NS_REPORTS, user.id, report_id, ReportDetail)
+    if cached is not None:
+        return cached
     report = await report_repo.get_for_user(
         session, report_id=report_id, user_id=user.id
     )
@@ -70,7 +89,9 @@ async def get_report(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Report not found"
         )
-    return _to_detail(report)
+    detail = _to_detail(report)
+    set_model(NS_REPORTS, user.id, report_id, detail)
+    return detail
 
 
 async def delete_report(
@@ -85,6 +106,7 @@ async def delete_report(
         )
     await report_repo.delete_report(session, report=report)
     await session.commit()
+    invalidate_reports(user.id, report_id=report_id)
 
 
 async def add_item(
@@ -117,6 +139,7 @@ async def add_item(
         message_id=payload.message_id,
     )
     await session.commit()
+    invalidate_reports(user.id, report_id=report_id)
     return ReportItemPublic.model_validate(item)
 
 
@@ -151,6 +174,7 @@ async def patch_item(
     session.add(report)
     await session.commit()
     await session.refresh(item)
+    invalidate_reports(user.id, report_id=report_id)
     return ReportItemPublic.model_validate(item)
 
 
@@ -177,3 +201,4 @@ async def delete_item(
         )
     await report_repo.delete_item(session, report=report, item=item)
     await session.commit()
+    invalidate_reports(user.id, report_id=report_id)
