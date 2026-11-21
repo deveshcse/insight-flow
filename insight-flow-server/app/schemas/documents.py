@@ -28,10 +28,13 @@ EmptyFillStrategy = Literal[
 ]
 
 
+RagStatus = Literal["indexing", "ready", "failed", "needs_ocr"]
+
+
 class DocumentProfile(BaseModel):
     format: str = "csv"
-    row_count: int
-    column_count: int
+    row_count: int = 0
+    column_count: int = 0
     duplicate_row_count: int = 0
     notes: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -43,6 +46,12 @@ class DocumentProfile(BaseModel):
     user_context: str | None = None
     # Cached STEP 0 structure verdict (set during prepare-columns).
     file_profile: dict[str, Any] | None = None
+    # PDF RAG index metadata (native text PDFs).
+    page_count: int | None = None
+    chunk_count: int | None = None
+    thin_page_count: int | None = None
+    rag_status: RagStatus | None = None
+    rag_error: str | None = None
 
 
 class DocumentColumnPublic(BaseModel):

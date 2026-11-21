@@ -32,7 +32,7 @@ _UNSURE_RE = re.compile(
 def format_conversational_answer(
     *, question: str, filenames: list[str]
 ) -> str:
-    files = ", ".join(filenames) if filenames else "your CSV"
+    files = ", ".join(filenames) if filenames else "your files"
     text = (question or "").strip()
     if _GREETING_RE.match(text):
         return (

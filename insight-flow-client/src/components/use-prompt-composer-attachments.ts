@@ -4,6 +4,12 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { insertMention, mentionToken } from "@/components/composer-mentions"
+import {
+  askModeForDocuments,
+  isCsvAskReady,
+  isPdfAskReady,
+  pdfStatusLabel,
+} from "@/features/documents/lib/document-readiness"
 import type { Document } from "@/features/documents/types"
 
 function attachmentSyncKey(
@@ -11,7 +17,10 @@ function attachmentSyncKey(
   documents: Document[]
 ): string {
   const ids = documents
-    .map((d) => `${d.id}:${d.columns_configured_at || ""}`)
+    .map(
+      (d) =>
+        `${d.id}:${d.columns_configured_at || ""}:${d.profile?.rag_status || ""}`
+    )
     .join("|")
   return `${conversationId || "new"}::${ids}`
 }
@@ -77,16 +86,36 @@ export function usePromptComposerAttachments({
   }
 
   function handleSelectDocument(document: Document) {
-    if (document.file_type?.toLowerCase() !== "csv") {
-      toast.error("CSV Q&A currently supports CSV files only.")
+    const fileType = document.file_type?.toLowerCase()
+    if (fileType !== "csv" && fileType !== "pdf") {
+      toast.error("Only CSV and PDF files are supported for Q&A right now.")
       return
     }
     if (attachedDocuments.some((d) => d.id === document.id)) {
       toast.message("Already attached", { description: document.filename })
       return
     }
-    if (!document.columns_configured_at) {
-      openColumnReview(document)
+    const currentMode = askModeForDocuments(attachedDocuments)
+    if (
+      currentMode !== "empty" &&
+      currentMode !== fileType &&
+      currentMode !== "unsupported"
+    ) {
+      toast.error("Attach either CSV or PDF files — mixing is not supported yet.")
+      return
+    }
+    if (fileType === "csv") {
+      if (!isCsvAskReady(document)) {
+        openColumnReview(document)
+        return
+      }
+      upsertDocument(document)
+      return
+    }
+    if (!isPdfAskReady(document)) {
+      toast.message(pdfStatusLabel(document), {
+        description: document.filename,
+      })
       return
     }
     upsertDocument(document)

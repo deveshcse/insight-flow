@@ -29,12 +29,25 @@ function apiErrorMessage(error: unknown, fallback: string) {
   return fallback
 }
 
-export function useDocuments(enabled = true) {
+export function useDocuments(
+  enabled = true,
+  options?: { refetchWhileIndexing?: boolean }
+) {
   return useAppQuery(() => ({
     queryKey: documentKeys.list(),
     queryFn: listDocuments,
     enabled,
     staleTime: 60_000,
+    refetchInterval: (query) => {
+      if (!options?.refetchWhileIndexing) return false
+      const rows = query.state.data as Document[] | undefined
+      const indexing = rows?.some(
+        (doc) =>
+          doc.file_type?.toLowerCase() === "pdf" &&
+          doc.profile?.rag_status === "indexing"
+      )
+      return indexing ? 2500 : false
+    },
   }))
 }
 
@@ -59,9 +72,13 @@ export function useUploadDocument() {
     onMutate: () => {
       setProgress(0)
     },
-    onSuccess: () => {
+    onSuccess: (document) => {
       setProgress(100)
       void queryClient.invalidateQueries({ queryKey: documentKeys.list() })
+      if (document.file_type?.toLowerCase() === "pdf") {
+        toast.success("PDF uploaded — indexing for Q&A…")
+        return
+      }
       toast.success("Document uploaded — select it to review columns")
     },
     onError: (error) => {

@@ -13,6 +13,10 @@ import type { LlmChoice } from "@/features/analysis/lib/llm-preference"
 import type { LlmOption } from "@/features/analysis/types"
 import { DocumentAttachmentPicker } from "@/features/documents/components/document-attachment-picker"
 import { DocumentColumnReviewSheet } from "@/features/documents/components/document-column-review-sheet"
+import {
+  askModeForDocuments,
+  isDocumentAskReady,
+} from "@/features/documents/lib/document-readiness"
 import type { Document } from "@/features/documents/types"
 
 type PromptComposerProps = {
@@ -59,21 +63,24 @@ function PromptComposerInner({
     const question = value.trim()
     if (!question || isRunning) return
 
-    const configured = attachments.attachedDocuments.filter(
-      (d) =>
-        d.file_type?.toLowerCase() === "csv" && Boolean(d.columns_configured_at)
-    )
-    if (!configured.length) {
-      toast.error("Attach at least one configured CSV before asking.")
-      const pending = attachments.attachedDocuments.find(
-        (d) => !d.columns_configured_at
+    const ready = attachments.attachedDocuments.filter(isDocumentAskReady)
+    const mode = askModeForDocuments(ready)
+    if (!ready.length || mode === "empty") {
+      toast.error("Attach at least one ready CSV or PDF before asking.")
+      const pendingCsv = attachments.attachedDocuments.find(
+        (d) =>
+          d.file_type?.toLowerCase() === "csv" && !d.columns_configured_at
       )
-      if (pending) attachments.openColumnReview(pending)
+      if (pendingCsv) attachments.openColumnReview(pendingCsv)
+      return
+    }
+    if (mode === "mixed") {
+      toast.error("Ask with either CSV or PDF files — not both yet.")
       return
     }
 
     setValue("")
-    await onAsk({ question, documents: configured })
+    await onAsk({ question, documents: ready })
   }
 
   return (
@@ -103,7 +110,7 @@ function PromptComposerInner({
             type="text"
             value={value}
             onChange={(event) => setValue(event.target.value)}
-            placeholder="Ask a question about your CSV…"
+            placeholder="Ask about your CSV or PDF…"
             className="min-w-0 flex-1 border-0 shadow-none focus-visible:ring-0"
             aria-label="Prompt"
             disabled={isRunning}

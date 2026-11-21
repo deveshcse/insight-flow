@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.frames import CsvFrameInput
 from app.models.conversation import Conversation
 from app.models.document import Document
 from app.models.user import User
@@ -18,7 +20,8 @@ from app.services.document_service import (
     _column_dicts_for_analysis,
     build_analysis_profile,
 )
-from app.agents.frames import CsvFrameInput
+
+AskMode = Literal["csv", "pdf"]
 
 
 def conversation_documents_public(
@@ -41,12 +44,23 @@ def conversation_documents_public(
     return docs
 
 
-async def load_csv_docs_for_user(
+def _rag_status(doc: Document) -> str | None:
+    profile = doc.profile if isinstance(doc.profile, dict) else {}
+    status_value = profile.get("rag_status")
+    return str(status_value) if status_value else None
+
+
+def is_pdf_rag_ready(doc: Document) -> bool:
+    return (doc.file_type or "").lower() == "pdf" and _rag_status(doc) == "ready"
+
+
+async def load_ask_docs_for_user(
     session: AsyncSession,
     *,
     user: User,
     document_ids: list[UUID],
-) -> list[Document]:
+) -> tuple[AskMode, list[Document]]:
+    """Load owned docs for an ask. Mode is csv or pdf (no mix in v1)."""
     if not document_ids:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -61,20 +75,68 @@ async def load_csv_docs_for_user(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Not found"
             )
-        if (doc.file_type or "").lower() != "csv":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="CSV Q&A currently supports CSV documents only",
-            )
-        if not doc.columns_configured_at:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    f"Review and save columns for {doc.filename} "
-                    "before asking questions."
-                ),
-            )
         docs.append(doc)
+
+    types = {(d.file_type or "").lower() for d in docs}
+    if types == {"csv"}:
+        for doc in docs:
+            if not doc.columns_configured_at:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Review and save columns for {doc.filename} "
+                        "before asking questions."
+                    ),
+                )
+        return "csv", docs
+    if types == {"pdf"}:
+        for doc in docs:
+            status_value = _rag_status(doc)
+            if status_value == "indexing":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"{doc.filename} is still indexing. Try again shortly.",
+                )
+            if status_value == "needs_ocr":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"{doc.filename} has no extractable text. "
+                        "Scanned PDFs need OCR (not yet supported)."
+                    ),
+                )
+            if status_value != "ready":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"{doc.filename} is not ready for Q&A "
+                        f"(status: {status_value or 'unknown'})."
+                    ),
+                )
+        return "pdf", docs
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail=(
+            "Attach either CSV files or PDF files for one question — "
+            "mixing types is not supported yet."
+        ),
+    )
+
+
+async def load_csv_docs_for_user(
+    session: AsyncSession,
+    *,
+    user: User,
+    document_ids: list[UUID],
+) -> list[Document]:
+    mode, docs = await load_ask_docs_for_user(
+        session, user=user, document_ids=document_ids
+    )
+    if mode != "csv":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="CSV Q&A currently supports CSV documents only",
+        )
     return docs
 
 

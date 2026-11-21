@@ -37,9 +37,10 @@ from app.services.conversation_docs import (
     attach_and_set_active,
     conversation_documents_public,
     docs_to_frame_inputs,
-    load_csv_docs_for_user,
+    load_ask_docs_for_user,
 )
 from app.services.document_service import build_analysis_profile
+from app.services.pdf_rag.ask_rest import ask_pdf_documents
 
 
 def _title_from_question(question: str) -> str:
@@ -119,9 +120,17 @@ async def ask(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Question is required"
         )
 
-    docs = await load_csv_docs_for_user(
+    ask_mode, docs = await load_ask_docs_for_user(
         session, user=user, document_ids=payload.document_ids
     )
+    if ask_mode == "pdf":
+        return await ask_pdf_documents(
+            session,
+            user=user,
+            question=question,
+            docs=docs,
+            conversation_id=payload.conversation_id,
+        )
     primary = docs[0]
 
     conversation = None

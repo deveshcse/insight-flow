@@ -23,6 +23,7 @@ Related docs:
 | Frontend routes / hooks / chat shell | §6, §11, §16 |
 | Auth / tokens / cookies / reset | §7, §14, §15, §16 |
 | Documents / storage / upload | §8, §14, §15 |
+| PDF RAG / pgvector | §8, §14, §15, §18 |
 | CSV profile / prep / connectors | §9, §18 |
 | LangGraph nodes / state / prompts | §10, §17, §19 |
 | AG-UI / streaming events | §11, §16 |
@@ -75,7 +76,7 @@ Also enforced for Cursor agents via `.cursor/rules/update-project-internals.mdc`
 
 ## 1. What is InsightFlow?
 
-**InsightFlow AI** is an agentic data analyst. A user uploads a CSV, asks a natural-language question, and a multi-agent LangGraph workflow:
+**InsightFlow AI** is an agentic data analyst. A user uploads a CSV (tabular Q&A) or a native PDF (RAG Q&A), asks a natural-language question, and — for CSVs — a multi-agent LangGraph workflow:
 
 1. Discovers the dataset shape  
 2. Plans analysis steps  
@@ -94,7 +95,7 @@ flowchart LR
   App -->|"live steps + stream"| User
 ```
 
-**Current live path:** CSV Q&A only. Excel/PDF upload shells exist; MySQL/Postgres user DB connectors are deferred.
+**Current live paths:** CSV Q&A (LangGraph + pandas) and native-PDF Q&A RAG (Markdown → pgvector). Excel upload shell and OCR/scanned PDFs are deferred; MySQL/Postgres user DB connectors are deferred.
 
 ---
 
@@ -179,7 +180,7 @@ insight-flow/
 | Package | Responsibility |
 |---------|----------------|
 | `api/routes/` | Thin HTTP routers (`auth`, `documents`, `analysis`, `health`) |
-| `services/` | Business logic (auth, documents, analysis, AG-UI, storage, email, CSV profile) |
+| `services/` | Business logic (auth, documents, analysis, AG-UI, storage, email, CSV profile, `pdf_rag/`) |
 | `repositories/` | DB access helpers |
 | `models/` | SQLAlchemy ORM |
 | `schemas/` | Pydantic request/response DTOs |
@@ -195,7 +196,7 @@ insight-flow/
 | Area | Path | Responsibility |
 |------|------|----------------|
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
-| Documents | `features/documents/` | Upload/list/profile/delete + picker UI |
+| Documents | `features/documents/` | Upload/list/profile/delete + picker UI (CSV ready + PDF rag_status) |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
 | Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; key forms only for non-server providers (and saved user keys); server defaults listed read-only |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
@@ -390,24 +391,35 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   Upload["POST /documents multipart"] --> Validate[ext + size]
-  Validate --> Profile["profile_csv_bytes (if CSV)"]
-  Profile --> Storage["Supabase Storage path"]
+  Validate --> Storage["Supabase Storage path"]
   Storage --> Row["documents row + profile JSONB"]
+  Row --> PdfIdx["PDF: async Markdown→chunk→embed→pgvector"]
+  Row --> CsvPrep["CSV: prepare-columns later"]
 ```
 
 **Storage path:** `{user_id}/{document_id}/{filename}` in a private bucket.
 
 | Operation | Behavior |
 |-----------|----------|
-| Upload | Validate → optional CSV profile → storage → DB row (rollback storage if DB fails) |
+| Upload | Validate → storage → DB row (rollback storage if DB fails). PDF starts with `profile.rag_status=indexing` and schedules background index |
 | List / get | Owner-scoped only |
 | Download | Short-lived signed URL (~60s) |
-| Re-profile | `POST /documents/{id}/profile` reloads CSV from storage |
-| Delete | DB delete + storage remove |
+| CSV prepare | `POST /documents/{id}/prepare-columns` + `PUT /columns` |
+| PDF reindex | `POST /documents/{id}/reindex` (sync re-run of Markdown→pgvector) |
+| Delete | DB delete (cascades `document_chunks`) + storage remove |
 
-**Frontend:** Composer bar keeps controls compact: paperclip (`DocumentAttachmentPicker`) to attach, spreadsheet icon+badge (`ComposerAttachedFiles`) to view/remove attached CSVs, brain icon (`LlmModelSelect`) for model choice — no separate “Analyzing” / “Model” rows. Chat submit requires ≥1 configured CSV. Live streaming lives in `ChatLivePane`; `ChatComposerDock` + memoized `PromptComposer` only re-render on busy/status/attachment/LLM props (not every token).
+### PDF RAG (native text PDFs)
 
-**Column review sheet:** On open for an unconfigured CSV, `prepare-columns` runs STEP 0 + column drafts then **auto-saves** defaults (`PUT /columns`, including `profile.file_profile`). Fields stay editable; **Done** persists dirty edits and closes. Profiling is **one file at a time**; user can ask or attach the next CSV afterward.
+1. **Load:** `langchain_pymupdf4llm.PyMuPDF4LLMLoader` (`mode=page`) → Markdown pages (`app/services/pdf_rag/load_markdown.py`).
+2. **Chunk:** LangChain `MarkdownHeaderTextSplitter` → `RecursiveCharacterTextSplitter.from_language(Language.MARKDOWN)` (`chunk_markdown.py`). Thin/empty pages skipped (OCR later).
+3. **Embed:** Gemini `EMBEDDING_MODEL` at `EMBEDDING_DIMENSIONS` (default **768**) via `get_embeddings`.
+4. **Store:** `document_chunks` + pgvector HNSW cosine index (no in-memory vector store).
+5. **Ask:** AG-UI / REST detect all-PDF attachments → retrieve top-k → stream cited answer (`pdf_rag_path` / `ask_rest`). CSV+PDF mix rejected in v1.
+6. **Status:** `profile.rag_status` = `indexing` \| `ready` \| `failed` \| `needs_ocr`; picker polls while indexing.
+
+**Frontend:** Paperclip picker attaches ready CSV **or** ready PDF (not mixed). CSV still uses column-review sheet; PDFs show index status. Composer placeholder covers both. Live streaming in `ChatLivePane`; `PromptComposer` unchanged structurally.
+
+**Column review sheet:** CSV only. On open for an unconfigured CSV, `prepare-columns` runs STEP 0 + column drafts then **auto-saves** defaults (`PUT /columns`, including `profile.file_profile`).
 
 Ownership is enforced on every document and analysis route: User B cannot read User A’s docs/conversations by ID (isolation tests still listed as a progress checklist item).
 
@@ -814,6 +826,8 @@ erDiagram
   users ||--o{ conversations : owns
   users ||--o{ reports : owns
   users ||--o{ user_llm_credentials : byok
+  users ||--o{ document_chunks : owns
+  documents ||--o{ document_chunks : chunks
   documents ||--o{ conversations : "last_active"
   conversations ||--o{ conversation_documents : attaches
   documents ||--o{ conversation_documents : attached_to
@@ -845,6 +859,17 @@ erDiagram
     int size_bytes
     jsonb profile
     datetime profiled_at
+  }
+
+  document_chunks {
+    uuid id PK
+    uuid document_id FK
+    uuid user_id FK
+    int chunk_index
+    int page_number
+    text content
+    string heading_path
+    vector embedding
   }
 
   conversations {
@@ -900,7 +925,8 @@ Alembic migration chain (high level):
 7. document_columns.empty_fill_strategy / empty_fill_value  
 8. reports + report_items  
 9. report_items.explorer_code  
-
+10. user_llm_credentials (BYOK)  
+11. `document_chunks` + `CREATE EXTENSION vector` (pgvector, dim 768)
 
 
 ---
@@ -914,6 +940,7 @@ Alembic migration chain (high level):
 | Auth | GET | `/auth/me` | Bearer |
 | Docs | POST/GET/DELETE | `/documents`, `/documents/{id}`, `.../download` | Bearer |
 | Docs | POST/PUT/GET | `/documents/{id}/prepare-columns`, `.../columns` | Bearer |
+| Docs | POST | `/documents/{id}/reindex` (PDF RAG re-index) | Bearer |
 | Analysis | POST | `/analysis/ask` | Bearer |
 | Analysis | POST | `/analysis/agui` (SSE) | Bearer |
 | Analysis | GET | `/analysis/llm-options` | Bearer |
@@ -1030,7 +1057,7 @@ flowchart TB
 | Conversations persist meta | Lets users reopen charts/code/steps later |
 
 **One-sentence system summary:**  
-*An authenticated user uploads a CSV into private storage; a LangGraph team analyzes it with sandboxed pandas; AG-UI streams the teamwork and answer into a Next.js chat that also renders chart JSON.*
+*An authenticated user uploads CSVs or native PDFs into private storage; CSVs run through a LangGraph pandas team, PDFs through Markdown→pgvector RAG; AG-UI streams the work into a Next.js chat (with chart JSON on the CSV path).*
 
 ---
 
@@ -1039,10 +1066,11 @@ flowchart TB
 | Built now | Planned / deferred |
 |-----------|--------------------|
 | Custom auth + refresh cookies + Resend reset | Full auth acceptance checklist polish |
-| CSV upload, profile, ownership APIs | Excel/PDF deep ingestion |
+| CSV upload, profile, ownership APIs | Excel deep ingestion |
+| Native PDF upload → PyMuPDF4LLM Markdown → pgvector chunks + Q&A RAG (AG-UI + REST) | OCR / scanned / mixed-page PDFs; PDF table→analytics bridge; CSV+PDF mix in one ask |
 | Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
 | LangGraph CSV path (discovery→planner→approval→explorer→critic→synth, multi-frame; blocked short-circuit) | Live DuckDB SQL path / user MySQL/Postgres connectors |
-| Structure STEP 0 (detectors + ≤48-row sample LLM; cached `file_profile`) | Richer HITL cards for ambiguous block choice; Excel/PDF structure profile |
+| Structure STEP 0 (detectors + ≤48-row sample LLM; cached `file_profile`) | Richer HITL cards for ambiguous block choice; Excel structure profile |
 | Prepare sheet: `user_context` + per-column empty-fill (prep-time) | Automatic join-key / ER UI across multi-CSV |
 | Summary-row policy (statistical confirm; keep “Total … Ltd”-style entities) | |
 | Critic verification + DQ-aware checks + one explorer revision | |
@@ -1072,7 +1100,7 @@ Use this as a spoken outline.
 
 ### Level 0 — Elevator (30 seconds)
 
-> InsightFlow is an agentic AI data analyst. Users upload a CSV and ask questions in plain English. Instead of one LLM call, a LangGraph pipeline discovers the schema, plans analysis, gates large runs for human approval, runs sandboxed pandas, verifies results, and synthesizes an answer with charts — all streamed live to a Next.js UI over AG-UI.
+> InsightFlow is an agentic AI data analyst. Users upload a CSV or a native PDF and ask questions in plain English. CSVs go through a LangGraph pipeline (schema discovery, plan, HITL, sandboxed pandas, critic, charts). PDFs go through Markdown extraction, pgvector retrieval, and a cited synthesizer — both streamed live to Next.js over AG-UI.
 
 ### Level 1 — Architecture (2 minutes)
 
@@ -1084,7 +1112,7 @@ Use this as a spoken outline.
 
 ### Level 3 — Data plane
 
-> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row that includes a JSON profile for CSVs. Prepare-data review runs structure STEP 0 (detectors + small sample LLM — never a full-file dump) plus column descriptions, captures analyst `user_context` and empty-cell fill policies, then auto-saves including cached `profile.file_profile`. A conversation can attach many CSVs; each file is prepared independently. On ask we download each selected file, **reuse** the cached verdict, slice usable rows, apply fills, then hand named DataFrames plus `data_handling` / `user_context` to the graph. Blocked files fail closed without planner/explorer retries.
+> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row + JSON profile. CSVs use prepare-data (STEP 0 + columns + fills, cached `file_profile`). Native PDFs auto-index: PyMuPDF4LLM Markdown → chunks → Gemini embeddings in `document_chunks` (pgvector); `rag_status` tracks readiness. A conversation can attach many CSVs **or** many PDFs (not mixed yet). CSV ask reuses the cached STEP 0 verdict and hands named DataFrames to the graph. PDF ask retrieves top-k chunks and synthesizes with page citations.
 
 ### Level 4 — Agents
 
@@ -1143,6 +1171,7 @@ Optional agent controls:
 - `CRITIC_MAX_REVISIONS=0` (no explorer bounce by default)
 - `FILE_PROFILE_USE_LLM=true` / `FILE_PROFILE_ROWS_PER_CHUNK=250` / `FILE_PROFILE_MAX_PROMPT_CHARS=50000` (STEP 0 drops sample rows when over budget, then skips)
 - `DEFAULT_LLM_PROVIDER=google` / `DEFAULT_LLM_MODEL=gemini-3.1-flash-lite`
+- `EMBEDDING_MODEL=models/gemini-embedding-001` / `EMBEDDING_DIMENSIONS=768` / `PDF_RAG_TOP_K=8`
 - `RUN_LEGACY_QUALITY_PIPELINE=false` / `QUALITY_USE_LLM=false` / `QUALITY_AUTO_APPLY_CONFIDENCE=0.8`
 
 Optional LangSmith latency tracing:
@@ -1174,6 +1203,8 @@ API read cache (in-process TTL for user-scoped DB GETs):
 |------|----------------|
 | **Agent** | A LangGraph node with a specialized job |
 | **AG-UI** | Protocol + SSE events for live agent UIs |
+| **PDF RAG** | Native PDF → Markdown pages → chunks + Gemini embeddings in pgvector → cited Q&A |
+| **rag_status** | PDF index lifecycle: `indexing` / `ready` / `failed` / `needs_ocr` |
 | **STEP 0** | Detectors + sample LLM rules → usable/ignored ranges (cached at column review) → slice → light prep |
 | **analysis_status** | `ready` / `partial` / `blocked` — graph gate from STEP 0 |
 | **data_handling** | Disclosure note: which ranges used/ignored and why |

@@ -36,6 +36,7 @@ async def persist_assistant_and_finish(
         "filenames": ctx.filenames,
         "used_documents": used_documents,
         "next_question": next_question,
+        "pdf_citations": final_state.get("pdf_citations") or [],
     }
     await conversation_repo.add_message(
         ctx.session,

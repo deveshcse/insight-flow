@@ -100,12 +100,14 @@ Docs: http://127.0.0.1:8000/docs
 
 Goal: after upload, user can inspect dataset shape (columns, types, nulls, sample rows).
 
-- [x] Add server deps: `pandas` (DuckDB / Excel / PDF libs deferred)
+- [x] Add server deps: `pandas` (+ PDF: `langchain-pymupdf4llm`, `pgvector`, `langchain-text-splitters`)
 - [x] Auto-profile CSV on upload + `POST /documents/{id}/profile`
 - [ ] Excel profiling (`.xlsx` / `.xls`) — later
 - [x] Persist profile on `documents.profile` / `profiled_at` (JSONB + migration)
-- [ ] PDF: extract text + tables where possible; store extract metadata — later
-- [x] Frontend: show CSV profile summary in document picker
+- [x] PDF native text: Markdown load → chunk → Gemini embeddings → `document_chunks` (pgvector); `rag_status` on profile; `POST /documents/{id}/reindex`
+- [ ] PDF OCR / scanned / mixed pages — later
+- [ ] PDF structured tables → analytics (pandas bridge) — later
+- [x] Frontend: show CSV profile summary + PDF index status in document picker
 - [x] Reject/handle malformed CSV cleanly (400 before storage)
 
 **Done when:** upload CSV → see columns/types/row count in UI. ✅
@@ -158,6 +160,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Authenticated ownership checks on ask/conversation/AG-UI routes
 - [x] Chat UI: `/app` + `/app/c/[id]`, sidebar conversation list, absolute composer
 - [x] Multi-CSV attachments per conversation (`conversation_documents`) + `document_ids` on ask/AG-UI
+- [x] Native PDF Q&A RAG: attach ready PDFs (no CSV mix yet); retrieve from pgvector; cited synthesizer (AG-UI + REST)
 - [x] Column review auto-save after prepare; sequential attach → profile → ask-or-attach-next
 - [x] Multi-frame pandas explorer (named aliases) + `used_documents` citation in answer meta
 - [x] LangSmith observability (`LANGSMITH_*` env, `apply_langsmith_env`, `@traceable` on pipeline/prep/sandbox/synthesizer)

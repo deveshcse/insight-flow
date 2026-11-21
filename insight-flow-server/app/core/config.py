@@ -102,6 +102,9 @@ class Settings(BaseSettings):
     embedding_model: str = Field(
         default="models/gemini-embedding-001", alias="EMBEDDING_MODEL"
     )
+    # Must match document_chunks.embedding Vector(n) + alembic migration.
+    embedding_dimensions: int = Field(default=768, alias="EMBEDDING_DIMENSIONS")
+    pdf_rag_top_k: int = Field(default=8, alias="PDF_RAG_TOP_K")
     # Cosine score at/above this auto-rejects without an LLM judge.
     # Borderline neighbors below this still go through a same-question judge.
     question_similarity_threshold: float = Field(

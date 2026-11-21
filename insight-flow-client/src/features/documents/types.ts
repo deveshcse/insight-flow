@@ -22,6 +22,8 @@ export type FileProfileVerdict = {
   profile_batches?: number
 }
 
+export type RagStatus = "indexing" | "ready" | "failed" | "needs_ocr"
+
 export type DocumentProfile = {
   format: string
   row_count: number
@@ -37,6 +39,12 @@ export type DocumentProfile = {
   user_context?: string | null
   /** Cached STEP 0 structure verdict (set during prepare-columns). */
   file_profile?: FileProfileVerdict | null
+  /** PDF RAG index metadata (native text PDFs). */
+  page_count?: number | null
+  chunk_count?: number | null
+  thin_page_count?: number | null
+  rag_status?: RagStatus | null
+  rag_error?: string | null
 }
 
 export type EmptyFillStrategy =

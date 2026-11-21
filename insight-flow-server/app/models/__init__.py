@@ -4,6 +4,7 @@ from app.models.conversation import (
     ConversationMessage,
 )
 from app.models.document import Document, DocumentColumn
+from app.models.document_chunk import DocumentChunk
 from app.models.llm_credential import UserLlmCredential
 from app.models.password_reset import PasswordResetToken
 from app.models.refresh_token import RefreshToken
@@ -16,6 +17,7 @@ __all__ = [
     "PasswordResetToken",
     "Document",
     "DocumentColumn",
+    "DocumentChunk",
     "Conversation",
     "ConversationDocument",
     "ConversationMessage",

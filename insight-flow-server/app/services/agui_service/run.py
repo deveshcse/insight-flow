@@ -30,6 +30,7 @@ from app.services.agui_service.parse import (
     parse_document_ids,
     resume_command_value,
 )
+from app.services.agui_service.pdf_rag_path import stream_pdf_rag_path
 from app.services.agui_service.prepare import prepare_new_ask, prepare_resume
 from app.services.agui_service.reuse_path import stream_reuse_path
 from app.services.agui_service.run_helpers import (
@@ -41,7 +42,7 @@ from app.services.agui_service.suggest_path import stream_suggestion_path
 from app.services.agui_service.synthesizer import stream_synthesizer
 from app.services.conversation_docs import (
     docs_to_frame_inputs,
-    load_csv_docs_for_user,
+    load_ask_docs_for_user,
 )
 
 
@@ -104,13 +105,20 @@ async def stream_agui_run(
             if props.get("conversation_id"):
                 ctx.conversation_id = UUID(str(props["conversation_id"]))
 
-            ctx.docs = await load_csv_docs_for_user(
+            ask_mode, ctx.docs = await load_ask_docs_for_user(
                 session, user=user, document_ids=document_ids
             )
             ctx.primary = ctx.docs[0]
-            ctx.frame_inputs = docs_to_frame_inputs(ctx.docs)
+            ctx.frame_inputs = (
+                docs_to_frame_inputs(ctx.docs) if ask_mode == "csv" else []
+            )
 
             if ctx.is_resume:
+                if ask_mode != "csv":
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Resume is only supported for CSV analysis runs",
+                    )
                 await prepare_resume(ctx)
                 yield encode(
                     RunStartedEvent(
@@ -150,6 +158,10 @@ async def stream_agui_run(
                 )
                 if prior:
                     async for chunk in stream_reuse_path(ctx, prior):
+                        yield chunk
+                    return
+                if ask_mode == "pdf":
+                    async for chunk in stream_pdf_rag_path(ctx):
                         yield chunk
                     return
                 for chunk in tracker.start(

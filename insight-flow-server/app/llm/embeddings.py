@@ -1,4 +1,4 @@
-"""Embedding helpers for semantic question similarity."""
+"""Embedding helpers for question similarity and PDF RAG (pgvector)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,10 @@ def get_embeddings(*, settings: Settings | None = None) -> Embeddings:
     from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
     model = (settings.embedding_model or "models/gemini-embedding-001").strip()
+    dimensions = int(settings.embedding_dimensions or 768)
     return GoogleGenerativeAIEmbeddings(
         model=model,
         google_api_key=api_key,
+        # Keep PDF chunk vectors compact and match document_chunks.embedding.
+        output_dimensionality=dimensions,
     )

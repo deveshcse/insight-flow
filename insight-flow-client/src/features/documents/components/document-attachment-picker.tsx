@@ -32,6 +32,11 @@ import {
   useDocuments,
   useUploadDocument,
 } from "@/features/documents/hooks/use-documents"
+import {
+  isCsvAskReady,
+  isPdfAskReady,
+  pdfStatusLabel,
+} from "@/features/documents/lib/document-readiness"
 import type { Document } from "@/features/documents/types"
 import { cn } from "@/lib/utils"
 
@@ -51,7 +56,9 @@ export function DocumentAttachmentPicker({
 }: DocumentAttachmentPickerProps) {
   const [open, setOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const { data: documents = [], isLoading, isError } = useDocuments(open)
+  const { data: documents = [], isLoading, isError } = useDocuments(open, {
+    refetchWhileIndexing: true,
+  })
   const upload = useUploadDocument()
   const remove = useDeleteDocument()
 
@@ -85,7 +92,8 @@ export function DocumentAttachmentPicker({
         <PopoverHeader className="gap-0.5 px-1">
           <PopoverTitle>Documents</PopoverTitle>
           <PopoverDescription>
-            Select a CSV to attach, or delete uploads you no longer need.
+            Select a ready CSV or PDF to attach, or delete uploads you no longer
+            need.
           </PopoverDescription>
         </PopoverHeader>
 
@@ -131,13 +139,24 @@ export function DocumentAttachmentPicker({
                   const deleting =
                     remove.isPending && remove.variables === document.id
                   const isCsv = document.file_type?.toLowerCase() === "csv"
-                  const configured = Boolean(document.columns_configured_at)
+                  const isPdf = document.file_type?.toLowerCase() === "pdf"
+                  const configured = isCsvAskReady(document)
+                  const pdfReady = isPdfAskReady(document)
                   const usedCount = document.columns?.filter(
                     (column) => !column.is_ignored
                   ).length
                   const ignoredCount = document.columns?.filter(
                     (column) => column.is_ignored
                   ).length
+                  const statusLine = isCsv
+                    ? configured
+                      ? `${usedCount ?? 0} cols${
+                          ignoredCount ? ` · ${ignoredCount} ignored` : ""
+                        }`
+                      : "Needs column review"
+                    : isPdf
+                      ? pdfStatusLabel(document)
+                      : null
 
                   return (
                     <li
@@ -148,7 +167,8 @@ export function DocumentAttachmentPicker({
                         type="button"
                         className={cn(
                           "flex min-w-0 items-center gap-2 rounded-md px-1 py-1.5 text-left outline-none",
-                          "focus-visible:ring-2 focus-visible:ring-ring/50"
+                          "focus-visible:ring-2 focus-visible:ring-ring/50",
+                          isPdf && !pdfReady && "opacity-80"
                         )}
                         onClick={() => handleSelect(document)}
                       >
@@ -163,15 +183,7 @@ export function DocumentAttachmentPicker({
                             {[
                               document.file_type?.toUpperCase(),
                               sizeLabel,
-                              isCsv
-                                ? configured
-                                  ? `${usedCount ?? 0} cols${
-                                      ignoredCount
-                                        ? ` · ${ignoredCount} ignored`
-                                        : ""
-                                    }`
-                                  : "Needs column review"
-                                : null,
+                              statusLine,
                             ]
                               .filter(Boolean)
                               .join(" · ") || "Document"}

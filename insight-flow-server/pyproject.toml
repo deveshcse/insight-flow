@@ -34,6 +34,9 @@ dependencies = [
     "duckdb",
     "sqlglot",
     "ag-ui-protocol>=1.0.0",
+    "pgvector>=0.3",
+    "langchain-pymupdf4llm>=0.1",
+    "langchain-text-splitters>=0.3",
 ]
 
 [project.scripts]

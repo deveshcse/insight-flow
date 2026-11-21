@@ -145,8 +145,17 @@ def build_analysis_profile(doc: Document) -> dict[str, Any]:
 
 
 async def upload_document(
-    session: AsyncSession, *, user: User, file: UploadFile
+    session: AsyncSession,
+    *,
+    user: User,
+    file: UploadFile,
+    schedule_pdf_index: bool = True,
 ) -> DocumentPublic:
+    from app.services.pdf_rag.document_hooks import (
+        pdf_upload_profile_fields,
+        schedule_pdf_index as enqueue_pdf_index,
+    )
+
     settings = get_settings()
     filename, ext = _validate_filename(file.filename)
     content = await file.read()
@@ -171,6 +180,8 @@ async def upload_document(
         content_type=content_type,
     )
 
+    profile, profiled_at = pdf_upload_profile_fields(file_type)
+
     try:
         await document_repo.create_document(
             session,
@@ -181,13 +192,16 @@ async def upload_document(
             storage_path=storage_path,
             file_type=file_type,
             size_bytes=len(content),
-            profile=None,
-            profiled_at=None,
+            profile=profile,
+            profiled_at=profiled_at,
         )
         await session.commit()
     except Exception:
         storage_service.delete_object(storage_path)
         raise
+
+    if file_type == "pdf" and schedule_pdf_index:
+        enqueue_pdf_index(document_id=document_id, user_id=user.id)
 
     # Re-load with selectinload so _to_public never hits async lazy-load.
     doc = await document_repo.get_for_user(
@@ -198,6 +212,16 @@ async def upload_document(
     public = _to_public(doc)
     set_model(NS_DOCUMENTS, user.id, document_id, public)
     return public
+
+
+async def reindex_pdf(
+    session: AsyncSession, *, user: User, document_id: UUID
+) -> DocumentPublic:
+    from app.services.pdf_rag.document_hooks import reindex_pdf_document
+
+    return await reindex_pdf_document(
+        session, user=user, document_id=document_id, to_public=_to_public
+    )
 
 
 async def list_documents(session: AsyncSession, *, user: User) -> list[DocumentPublic]:
