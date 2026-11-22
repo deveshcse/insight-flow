@@ -145,7 +145,7 @@ flowchart TB
 | **Next.js client** | Auth UI, dashboard chat, document picker, live agent timeline, Recharts |
 | **FastAPI server** | Auth, documents, analysis APIs, LangGraph, AG-UI SSE under `/api` (local `uv run`, Docker, or Vercel Service) |
 | **Supabase Postgres** | Users, tokens, documents metadata, conversations (app DB) |
-| **Supabase Storage** | Private file blobs (`{user_id}/{document_id}/{filename}`) |
+| **Supabase Storage** | Private file blobs (`{user_id}/{document_id}/{sanitized_filename}`) |
 | **LLM providers** | Planner / explorer / synthesizer / suggestions |
 | **LangSmith** | Optional latency waterfall for LangGraph nodes + LLM calls (`LANGSMITH_*`) |
 | **Resend** | Password-reset emails |
@@ -161,6 +161,7 @@ flowchart TB
 ```
 insight-flow/
 ├── .env / .env.example          # shared secrets (server loads these)
+├── .env.production              # production checklist (gitignored; mirror into Vercel env)
 ├── vercel.json                  # Vercel Services: client + server, public / + /api
 ├── docker-compose.yml           # api + web containers (build + run)
 ├── project-plan.md
@@ -201,7 +202,7 @@ insight-flow/
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
 | Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; key forms only for non-server providers (and saved user keys); server defaults listed read-only |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
-| Marketing | `features/marketing/` | Minimal landing (`MarketingHeader` / hero SVG charts / `OnboardingSteps` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
+| Marketing | `features/marketing/` | Minimal landing (`MarketingHeader` / hero SVG charts / `OnboardingSteps` / `ProductCapabilities` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id` (`/app/reports` redirects to `/app`) |
 | Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` shell outside `RestoreSession`; header + page content gated by session restore; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
 | Shared UI | `components/` | `SiteLogo`, `DashboardHeader`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `User`→`NavUser` → Settings, prompt composer, shadcn primitives |
@@ -323,7 +324,7 @@ flowchart TB
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
 | Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
-| Marketing | `app/(marketing)` layout wraps header/footer; home is header + hero (brand, CTAs, CSS-animated SVG charts) + 3-step onboarding; `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
+| Marketing | `app/(marketing)` layout wraps header/footer; home is header + hero (CSV/PDF agent copy, CTAs, CSS-animated SVG charts) + Upload/Ask/Keep onboarding + capability strip (CSV pipeline, PDF RAG, live steps, charts/reports, prep, BYOK); `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
 
 ---
 
@@ -403,7 +404,7 @@ flowchart LR
   Row --> CsvPrep["CSV: prepare-columns later"]
 ```
 
-**Storage path:** `{user_id}/{document_id}/{filename}` in a private bucket.
+**Storage path:** `{user_id}/{document_id}/{sanitized_filename}` in a private bucket. `storage_service.sanitize_storage_filename` ASCII-normalizes the object key (strips non-ASCII like em dashes, collapses spaces/punctuation) so Supabase Storage does not reject the upload with `Invalid key`. The original upload name is still stored on `documents.filename` for UI/download.
 
 | Operation | Behavior |
 |-----------|----------|
@@ -969,7 +970,7 @@ Interactive docs: `http://127.0.0.1:8000/api/docs`
 
 ### Journey A0 — Marketing → sign up
 
-1. Visit `/` → header (logo, Log in / Get started), hero, Upload → Ask → Insights strip, footer (Privacy / Terms)  
+1. Visit `/` → header (logo, Log in / Get started), hero (CSV + PDF agent copy), Upload → Ask → Keep strip, capability strip, footer (Privacy / Terms)  
 2. Open Privacy / Terms as needed (placeholder legal operator fields in `siteConfig.legal`)  
 3. **Get started** → `/register` (or **Log in** → `/login`); both show `SiteLogo` linking home  
 

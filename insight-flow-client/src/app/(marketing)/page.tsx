@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { siteConfig } from "@/config/site"
 import { HeroCharts } from "@/features/marketing/components/hero-charts"
 import { OnboardingSteps } from "@/features/marketing/components/onboarding-steps"
+import { ProductCapabilities } from "@/features/marketing/components/product-capabilities"
 
 export default function HomePage() {
   return (
@@ -19,11 +20,12 @@ export default function HomePage() {
               {siteConfig.name}
             </p>
             <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-              Ask your CSV. Get analysis and charts.
+              Ask CSVs and PDFs. Watch agents deliver answers.
             </h1>
             <p className="max-w-md text-base leading-relaxed text-muted-foreground text-pretty sm:text-lg">
-              Upload data, ask in plain language, and watch agents plan, run,
-              and explain the analysis—with live charts.
+              Multi-agent analysis for tabular data, RAG for native PDFs, live
+              steps in chat, charts you can pin to reports—and your own LLM keys
+              when you want them.
             </p>
             <div className="flex flex-wrap gap-3">
               <Button asChild size="lg">
@@ -38,6 +40,7 @@ export default function HomePage() {
         </div>
       </section>
       <OnboardingSteps />
+      <ProductCapabilities />
     </>
   )
 }

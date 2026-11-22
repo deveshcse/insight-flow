@@ -2,17 +2,19 @@ const ONBOARDING_STEPS = [
   {
     step: "01",
     title: "Upload",
-    description: "Add a CSV from your workspace.",
+    description: "Attach CSVs (multi-file OK) or a native PDF to a chat.",
   },
   {
     step: "02",
     title: "Ask",
-    description: "Ask in plain language—agents plan the analysis.",
+    description:
+      "Ask in plain language. Agents plan, run sandboxed analysis, or retrieve from your PDF—streamed live.",
   },
   {
     step: "03",
-    title: "Insights",
-    description: "Get a clear answer with charts you can keep.",
+    title: "Keep",
+    description:
+      "Read the answer, inspect charts, and save visuals into reports you can export.",
   },
 ] as const
 

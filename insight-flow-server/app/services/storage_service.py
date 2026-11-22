@@ -1,3 +1,6 @@
+import re
+import unicodedata
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -7,9 +10,26 @@ from app.core.supabase_client import get_supabase_admin
 
 SIGNED_URL_SECONDS = 60
 
+# Supabase Storage rejects non-ASCII and several punctuation chars (`Invalid key`).
+# Keep a conservative ASCII set that also works with signed URLs.
+_STORAGE_NAME_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def sanitize_storage_filename(filename: str) -> str:
+    """ASCII-safe object name for Supabase Storage; preserves extension when present."""
+    name = Path(filename.replace("\\", "/")).name.strip() or "file"
+    stem = Path(name).stem
+    suffix = Path(name).suffix.lower()
+
+    stem = unicodedata.normalize("NFKD", stem)
+    stem = stem.encode("ascii", "ignore").decode("ascii")
+    stem = _STORAGE_NAME_SAFE.sub("_", stem)
+    stem = re.sub(r"_+", "_", stem).strip("._-") or "file"
+    return f"{stem}{suffix}"
+
 
 def build_storage_path(user_id: UUID, document_id: UUID, filename: str) -> str:
-    safe_name = filename.replace("\\", "_").replace("/", "_").strip() or "file"
+    safe_name = sanitize_storage_filename(filename)
     return f"{user_id}/{document_id}/{safe_name}"
 
 
