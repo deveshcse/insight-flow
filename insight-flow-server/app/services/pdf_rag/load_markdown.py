@@ -1,9 +1,8 @@
-"""Load native PDF pages as Markdown via LangChain PyMuPDF4LLMLoader."""
+"""Load native PDF pages as Markdown via LangChain PyMuPDF4LLMParser."""
 
 from __future__ import annotations
 
 import logging
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -14,24 +13,24 @@ MIN_PAGE_CHARS = 40
 
 
 def load_pdf_markdown_pages(pdf_bytes: bytes, *, filename: str) -> list[dict[str, Any]]:
-    """Return one dict per page: page_number (1-based), content, char_count, is_thin."""
+    """Return one dict per page: page_number (1-based), content, char_count, is_thin.
+
+    Parses from in-memory bytes (no temp file) so Windows cannot hit WinError 32
+    when a PyMuPDF handle still holds a path open during cleanup.
+    """
     if not pdf_bytes:
         return []
 
-    suffix = Path(filename or "document.pdf").suffix.lower() or ".pdf"
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-            tmp.write(pdf_bytes)
-            tmp_path = Path(tmp.name)
+    from langchain_core.documents.base import Blob
+    from langchain_pymupdf4llm.pymupdf4llm_parser import PyMuPDF4LLMParser
 
-        from langchain_pymupdf4llm import PyMuPDF4LLMLoader
-
-        loader = PyMuPDF4LLMLoader(file_path=str(tmp_path), mode="page")
-        documents = loader.load()
-    finally:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
+    source_name = Path(filename or "document.pdf").name
+    blob = Blob.from_data(
+        pdf_bytes,
+        mime_type="application/pdf",
+        path=source_name,
+    )
+    documents = list(PyMuPDF4LLMParser(mode="page").lazy_parse(blob))
 
     pages: list[dict[str, Any]] = []
     for index, doc in enumerate(documents):

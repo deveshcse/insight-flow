@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/message"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { AnalysisVisuals } from "@/features/analysis/components/analysis-visuals"
+import { AssistantMarkdown } from "@/features/analysis/components/assistant-markdown"
 import type { ChartSpec } from "@/features/analysis/types"
 
 type AssistantMessageProps = {
@@ -48,15 +49,15 @@ export function AssistantMessage({
         <Bubble variant="ghost" align="start" className="max-w-full">
           <BubbleContent className="w-full max-w-full">
             {content ? (
-              <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">
-                {content}
+              <div className="relative">
+                <AssistantMarkdown content={content} />
                 {streaming ? (
                   <span
                     aria-hidden
                     className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-foreground/70 align-middle"
                   />
                 ) : null}
-              </p>
+              </div>
             ) : streaming ? (
               <p className="text-sm text-muted-foreground">
                 <span className="shimmer">Writing answer…</span>

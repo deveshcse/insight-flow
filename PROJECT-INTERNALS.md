@@ -300,6 +300,7 @@ flowchart TB
   useChatAttachments --> useDocuments
   Thread --> Trace[AgentTrace]
   Thread --> Messages[User/AssistantMessage]
+  Messages --> AssistantMarkdown["AssistantMarkdown (react-markdown + GFM)"]
   Messages --> AddToReport[AddToReportMenu]
   AddToReport --> ReportsAPI["REST /reports"]
   ReportShell --> ReportsAPI
@@ -417,14 +418,14 @@ flowchart LR
 
 ### PDF RAG (native text PDFs)
 
-1. **Load:** `langchain_pymupdf4llm.PyMuPDF4LLMLoader` (`mode=page`) → Markdown pages (`app/services/pdf_rag/load_markdown.py`).
+1. **Load:** `PyMuPDF4LLMParser` on in-memory PDF bytes (`mode=page`) → Markdown pages (`app/services/pdf_rag/load_markdown.py`). No temp file (avoids Windows WinError 32 file locks).
 2. **Chunk:** LangChain `MarkdownHeaderTextSplitter` → `RecursiveCharacterTextSplitter.from_language(Language.MARKDOWN)` (`chunk_markdown.py`). Thin/empty pages skipped (OCR later).
 3. **Embed:** Gemini `EMBEDDING_MODEL` at `EMBEDDING_DIMENSIONS` (default **768**) via `get_embeddings`.
 4. **Store:** `document_chunks` + pgvector HNSW cosine index (no in-memory vector store).
 5. **Ask:** AG-UI / REST detect all-PDF attachments → retrieve top-k → stream cited answer (`pdf_rag_path` / `ask_rest`). CSV+PDF mix rejected in v1.
 6. **Status:** `profile.rag_status` = `indexing` \| `ready` \| `failed` \| `needs_ocr`; picker polls while indexing.
 
-**Frontend:** Paperclip picker attaches ready CSV **or** ready PDF (not mixed). CSV still uses column-review sheet; PDFs show index status. Composer placeholder covers both. Live streaming in `ChatLivePane`; `PromptComposer` unchanged structurally.
+**Frontend:** Paperclip picker attaches ready CSV **or** ready PDF (not mixed). CSV still uses column-review sheet; PDFs show index status. Composer placeholder covers both. Live streaming in `ChatLivePane`; `PromptComposer` unchanged structurally. Assistant replies render via `AssistantMarkdown` (`react-markdown` + `remark-gfm`) so bold/lists/citations are not shown as raw `**` asterisks.
 
 **Column review sheet:** CSV only. On open for an unconfigured CSV, `prepare-columns` runs STEP 0 + column drafts then **auto-saves** defaults (`PUT /columns`, including `profile.file_profile`).
 
@@ -1129,7 +1130,7 @@ Use this as a spoken outline.
 
 ### Level 5 — Frontend experience
 
-> ChatShell is a thin orchestrator: attachments (`useChatAttachments`), ask/HITL (`useChatAsk` → `useAguiRun`), merged messages, and `ChatThread` / composer. Prepare sheet is analyst prep (context + columns + fills), not a full-table browser. A conversation can attach many CSVs; each ask sends `document_ids` and the agent cites which file(s)/columns it used.
+> ChatShell is a thin orchestrator: attachments (`useChatAttachments`), ask/HITL (`useChatAsk` → `useAguiRun`), merged messages, and `ChatThread` / composer. Assistant bubbles use `AssistantMarkdown` (GFM) instead of plain text. Prepare sheet is analyst prep (context + columns + fills), not a full-table browser. A conversation can attach many CSVs; each ask sends `document_ids` and the agent cites which file(s)/columns it used.
 
 ### Level 6 — Tradeoffs / honesty
 
