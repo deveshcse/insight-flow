@@ -46,7 +46,14 @@ docker build -t insight-flow-api .
 docker run --rm --env-file ../.env -e API_HOST=0.0.0.0 -p 8000:8000 insight-flow-api
 ```
 
-Set `RUN_MIGRATIONS=true` to run `alembic upgrade head` before uvicorn.
+**Vercel Container Runtime** uses `Dockerfile.vercel` (same multi-stage image; listens on `$PORT`, default `8000`):
+
+```bash
+docker build --no-cache -f Dockerfile.vercel -t insight-flow-api:vercel .
+docker run --rm --env-file ../.env -e PORT=8000 -p 8000:8000 insight-flow-api:vercel
+```
+
+Set `RUN_MIGRATIONS=true` to run `alembic upgrade head` before uvicorn. Prefer running migrations as a one-off job, not on every cold start.
 ## Migrations (Alembic)
 
 ```bash

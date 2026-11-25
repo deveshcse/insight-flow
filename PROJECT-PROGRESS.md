@@ -23,7 +23,7 @@ Related specs:
 | LangGraph multi-agent | CSV path working; multi-file frames + citations |
 | Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
-| Deploy + polish | Docker compose done; Vercel Services (`vercel.json`, `/api` mount) added — wire project env + verify deploy |
+| Deploy + polish | Docker compose done; Vercel Services + `Dockerfile.vercel` for separate Container backend — wire project env + verify deploy |
 | Marketing / legal pages | Minimal `/` landing + `/privacy` + `/terms` + SVG logo; no GA / cookie banner yet |
 | LLM BYOK / settings | `user_llm_credentials` migrated; settings shows server defaults; composer brain icon picks active model |
 

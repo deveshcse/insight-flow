@@ -19,3 +19,6 @@ README.md
 pyrightconfig.json
 .python-version
 **/.DS_Store
+.env
+.env.*
+!.env.example

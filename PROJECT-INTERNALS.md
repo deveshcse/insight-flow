@@ -143,7 +143,7 @@ flowchart TB
 | Layer | Role |
 |--------|------|
 | **Next.js client** | Auth UI, dashboard chat, document picker, live agent timeline, Recharts |
-| **FastAPI server** | Auth, documents, analysis APIs, LangGraph, AG-UI SSE under `/api` (local `uv run`, Docker, or Vercel Service) |
+| **FastAPI server** | Auth, documents, analysis APIs, LangGraph, AG-UI SSE under `/api` (local `uv run`, Docker, Vercel Service, or separate Vercel Container via `Dockerfile.vercel`) |
 | **Supabase Postgres** | Users, tokens, documents metadata, conversations (app DB) |
 | **Supabase Storage** | Private file blobs (`{user_id}/{document_id}/{sanitized_filename}`) |
 | **LLM providers** | Planner / explorer / synthesizer / suggestions |
@@ -172,7 +172,8 @@ insight-flow/
 │   ├── Dockerfile               # standalone Next.js image (Node 24)
 │   └── .dockerignore
 └── insight-flow-server/         # FastAPI + LangGraph (uv, Python ≥3.13)
-    ├── Dockerfile               # production-style API image (uv + Python 3.13)
+    ├── Dockerfile               # conventional Docker / Compose (multi-stage, port 8000)
+    ├── Dockerfile.vercel        # Vercel Container Runtime (same image; listens on $PORT)
     ├── docker-entrypoint.sh     # optional RUN_MIGRATIONS=true → alembic upgrade
     └── .dockerignore
 ```
@@ -220,7 +221,7 @@ Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO
 | FastAPI + Uvicorn | Async API, OpenAPI docs |
 | SQLAlchemy 2 async + asyncpg | App DB access |
 | Alembic + psycopg | Migrations (sync) |
-| Docker (uv Python 3.13 image) | Backend container (`insight-flow-server/Dockerfile`) |
+| Docker (uv Python 3.13 multi-stage) | Backend container (`Dockerfile` for Compose; `Dockerfile.vercel` for Vercel Container Runtime + `$PORT`) |
 | PyJWT + Argon2 | Access JWT + password hashing |
 | pandas | Profiling + analysis |
 | LangGraph + langchain-* | Multi-agent orchestration |
@@ -1086,8 +1087,9 @@ flowchart TB
 | Per-user LLM BYOK (`user_llm_credentials` + `/app/settings`; major providers) | Vertex service-account / Azure Entra OAuth BYOK |
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
 | Chart specs + Recharts | Production cookie/CORS hardening beyond same-origin Vercel |
-| Backend + frontend Docker images + compose (`api` / `web`) | Vercel project env polish (preview CORS, reset URL, secrets) |
+| Backend + frontend Docker images + compose (`api` / `web`) | Wire production secrets in each Vercel project |
 | Vercel Services (`vercel.json`: client `/`, server `/api`) | Confirm Fluid maxDuration / plan limits for long AG-UI runs |
+| `Dockerfile.vercel` (multi-stage + `$PORT`) for separate backend Container project | Cross-origin refresh cookies if frontend/backend are different origins (`SameSite=Lax` today) |
 | Minimal marketing landing (`/`) + Privacy/Terms + shared SVG `SiteLogo` | Cookie consent + GA4 when analytics is added; real legal entity copy |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
@@ -1164,13 +1166,19 @@ vercel dev
 ```
 
 **Docker notes:**
-- **API:** `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`; non-root `appuser`; `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`.
+- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`.
+- **API (Vercel):** `Dockerfile.vercel` — same multi-stage image; `ENV PORT=8000`; CMD reads `${PORT:-8000}`. Set project env `PORT=8000` so Vercel routes to the process (image `ENV` alone does not change routing; Vercel default is port `80`). Do **not** set `RUN_MIGRATIONS=true` on every cold start — run `alembic upgrade head` as a one-off.
 - **Web:** Node 24 Alpine standalone (`output: "standalone"`); bake `NEXT_PUBLIC_APP_URL` / `NEXT_PUBLIC_API_URL` as **build args** (browser-facing `localhost` URLs, not docker-internal hostnames). Compose `web` waits for API healthy; publishes `:3000`.
 
-**Vercel Services notes:**
+**Vercel Services notes (monorepo same-origin):**
 - Root `vercel.json` defines `insight-flow-client` (public `/`) and `insight-flow-server` (public `/api`). No service bindings — the browser calls FastAPI on the same origin via `NEXT_PUBLIC_API_URL=/api`.
 - FastAPI mounts all routes under `/api` so local, Docker, and Vercel share one path shape.
 - Set production `CORS_ORIGINS` and `PASSWORD_RESET_URL_BASE` to the deployment origin; refresh cookies use `path=/` and SameSite=Lax (same-origin on Vercel).
+
+**Vercel separate projects (frontend + Docker backend):**
+- Backend project Root Directory = `insight-flow-server`; Vercel picks Container from `Dockerfile.vercel`.
+- Frontend sets `NEXT_PUBLIC_API_URL=https://<backend-host>/api`.
+- Backend `CORS_ORIGINS` must list the frontend origin(s). Cross-origin cookie refresh needs `SameSite=None; Secure` (not current default) — prefer same-origin Services deploy if cookies must stay Lax.
 
 Minimum env to actually answer questions:
 
