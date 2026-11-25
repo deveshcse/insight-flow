@@ -37,7 +37,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
                 "Database is not configured. Set DB_* vars or DATABASE_URL "
-                "in the repo-root .env."
+                "in insight-flow-server/.env."
             ),
         )
     # Do not wrap `yield` in try/except — that would catch endpoint exceptions.

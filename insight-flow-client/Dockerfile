@@ -1,6 +1,6 @@
 # InsightFlow web — Next.js 16 standalone
 # Build args bake NEXT_PUBLIC_* into the client bundle (browser-facing URLs).
-# From repo root: docker compose up --build web
+# From this directory: docker compose up --build
 FROM node:24-alpine AS base
 
 FROM base AS deps
@@ -16,7 +16,7 @@ COPY . .
 RUN mkdir -p public
 
 ARG NEXT_PUBLIC_APP_URL=http://localhost:3000
-ARG NEXT_PUBLIC_API_URL=http://localhost:8000
+ARG NEXT_PUBLIC_API_URL=http://localhost:8000/api
 ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
     NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_TELEMETRY_DISABLED=1

@@ -8,11 +8,12 @@ Auth is implemented in this API (access + refresh tokens). Supabase Auth is not 
 
 - Python **3.13** (managed by uv)
 - [uv](https://docs.astral.sh/uv/)
-- Repo-root `.env` with `DATABASE_URL`, `JWT_SECRET`, and (later) Resend + Storage keys
+- `.env` in **this directory** (copy from `.env.example`) with `DATABASE_URL` / `DB_*`, `JWT_SECRET`, and related keys
 
 ## Setup
 
 ```bash
+cp .env.example .env   # then fill secrets
 uv sync
 ```
 
@@ -30,30 +31,31 @@ Equivalent long form:
 uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-## Docker
-
-From the **repo root** (loads root `.env`; compose forces `API_HOST=0.0.0.0`):
+## Docker (this folder only)
 
 ```bash
-docker compose up --build api
+docker compose up --build
 docker compose run --rm api alembic upgrade head
+# Or auto-migrate on start:
+RUN_MIGRATIONS=true docker compose up --build
 ```
 
-Or build/run the image directly from this folder:
+Or build/run the image directly:
 
 ```bash
 docker build -t insight-flow-api .
-docker run --rm --env-file ../.env -e API_HOST=0.0.0.0 -p 8000:8000 insight-flow-api
+docker run --rm --env-file .env -e API_HOST=0.0.0.0 -p 8000:8000 insight-flow-api
 ```
 
-**Vercel Container Runtime** uses `Dockerfile.vercel` (same multi-stage image; listens on `$PORT`, default `8000`):
+**Vercel Container Runtime** uses `Dockerfile.vercel` (listens on `$PORT`, default `8000`):
 
 ```bash
 docker build --no-cache -f Dockerfile.vercel -t insight-flow-api:vercel .
-docker run --rm --env-file ../.env -e PORT=8000 -p 8000:8000 insight-flow-api:vercel
+docker run --rm --env-file .env -e PORT=8000 -p 8000:8000 insight-flow-api:vercel
 ```
 
 Set `RUN_MIGRATIONS=true` to run `alembic upgrade head` before uvicorn. Prefer running migrations as a one-off job, not on every cold start.
+
 ## Migrations (Alembic)
 
 ```bash

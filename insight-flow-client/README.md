@@ -2,13 +2,26 @@
 
 Next.js 16 App Router UI for InsightFlow AI (shadcn/ui + AG-UI chat).
 
-## Docker
-
-From the **repo root** (builds with `NEXT_PUBLIC_*` from root `.env`):
+## Setup
 
 ```bash
-docker compose up --build web
-# or full stack:
+cp .env.example .env.local   # npm run dev
+# Also copy to `.env` if you use Docker Compose (build args)
+cp .env.example .env
+npm install
+```
+
+Set `NEXT_PUBLIC_API_URL` to a running InsightFlow API (this app does not start the server).
+
+## Run (Node)
+
+```bash
+npm run dev
+```
+
+## Docker (this folder only)
+
+```bash
 docker compose up --build
 ```
 
@@ -26,19 +39,9 @@ Production image uses `output: "standalone"` (`node server.js`).
 
 ## Adding components
 
-## Adding components
-
-To add components to your app, run the following command:
-
 ```bash
 npx shadcn@latest add button
 ```
-
-This will place the ui components in the `components` directory.
-
-## Using components
-
-To use the components in your app, import them as follows:
 
 ```tsx
 import { Button } from "@/components/ui/button";

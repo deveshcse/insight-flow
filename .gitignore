@@ -56,3 +56,5 @@ data/local/
 # Misc
 coverage/
 .turbo/
+.vercel
+.env*

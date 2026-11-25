@@ -160,18 +160,22 @@ flowchart TB
 
 ```
 insight-flow/
-├── .env / .env.example          # shared secrets (server loads these)
-├── .env.production              # production checklist (gitignored; mirror into Vercel env)
+├── .env.example                 # pointer only — runtime env lives per app
 ├── vercel.json                  # Vercel Services: client + server, public / + /api
-├── docker-compose.yml           # api + web containers (build + run)
 ├── project-plan.md
 ├── project-auth-plan.md
 ├── PROJECT-PROGRESS.md
 ├── PROJECT-INTERNALS.md         # this file
 ├── insight-flow-client/         # Next.js 16 App Router
+│   ├── .env / .env.local        # NEXT_PUBLIC_* only (Compose build args / Next dev)
+│   ├── .env.example
+│   ├── docker-compose.yml       # web only (does not start API)
 │   ├── Dockerfile               # standalone Next.js image (Node 24)
 │   └── .dockerignore
 └── insight-flow-server/         # FastAPI + LangGraph (uv, Python ≥3.13)
+    ├── .env                     # server secrets (Settings loads this file only)
+    ├── .env.example
+    ├── docker-compose.yml       # api only
     ├── Dockerfile               # conventional Docker / Compose (multi-stage, port 8000)
     ├── Dockerfile.vercel        # Vercel Container Runtime (same image; listens on $PORT)
     ├── docker-entrypoint.sh     # optional RUN_MIGRATIONS=true → alembic upgrade
@@ -233,7 +237,7 @@ Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO
 | Tech | Why |
 |------|-----|
 | Next.js 16 + React 19 | App Router UI (`output: "standalone"` for Docker) |
-| Docker (Node 24 Alpine) | Frontend container (`insight-flow-client/Dockerfile` + root compose `web`) |
+| Docker (Node 24 Alpine) | Frontend container (`insight-flow-client/Dockerfile` + per-app `docker-compose.yml`) |
 | TanStack Query | Server-state cache |
 | Axios (`withCredentials`) | REST + cookie refresh |
 | Zustand | In-memory access token |
@@ -1087,7 +1091,7 @@ flowchart TB
 | Per-user LLM BYOK (`user_llm_credentials` + `/app/settings`; major providers) | Vertex service-account / Azure Entra OAuth BYOK |
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
 | Chart specs + Recharts | Production cookie/CORS hardening beyond same-origin Vercel |
-| Backend + frontend Docker images + compose (`api` / `web`) | Wire production secrets in each Vercel project |
+| Backend + frontend Docker images + **per-app** compose (no shared root stack) | Wire production secrets in each Vercel project |
 | Vercel Services (`vercel.json`: client `/`, server `/api`) | Confirm Fluid maxDuration / plan limits for long AG-UI runs |
 | `Dockerfile.vercel` (multi-stage + `$PORT`) for separate backend Container project | Cross-origin refresh cookies if frontend/backend are different origins (`SameSite=Lax` today) |
 | Minimal marketing landing (`/`) + Privacy/Terms + shared SVG `SiteLogo` | Cookie consent + GA4 when analytics is added; real legal entity copy |
@@ -1145,30 +1149,33 @@ Use this as a spoken outline.
 ```bash
 # API — http://127.0.0.1:8000/api  (docs at /api/docs)
 cd insight-flow-server
+cp .env.example .env   # fill secrets
 uv sync
 uv run alembic upgrade head
 uv run dev
+# Or Docker (this folder only):
+# docker compose up --build
+# docker compose run --rm api alembic upgrade head
+# RUN_MIGRATIONS=true docker compose up --build
 
-# Full stack via Docker (from repo root; uses root .env)
-docker compose up --build
-# API only: docker compose up --build api
-# Migrate: docker compose run --rm api alembic upgrade head
-# Or auto-migrate on start: RUN_MIGRATIONS=true docker compose up --build api
-
-# Web — local Node (alternative to compose `web`)
+# Web — local Node
 cd insight-flow-client
+cp .env.example .env.local
 npm install
-# ensure .env.local has NEXT_PUBLIC_API_URL=http://localhost:8000/api
+# ensure NEXT_PUBLIC_API_URL=http://localhost:8000/api
 npm run dev
+# Or Docker (this folder only; API must already be reachable):
+# cp .env.example .env && docker compose up --build
 
 # Vercel Services (from repo root) — both apps + binding-free same-origin /api
 vercel dev
 ```
 
 **Docker notes:**
-- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`.
+- **No shared root compose.** Each app has its own `docker-compose.yml` and `.env`.
+- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only.
 - **API (Vercel):** `Dockerfile.vercel` — same multi-stage image; `ENV PORT=8000`; CMD reads `${PORT:-8000}`. Set project env `PORT=8000` so Vercel routes to the process (image `ENV` alone does not change routing; Vercel default is port `80`). Do **not** set `RUN_MIGRATIONS=true` on every cold start — run `alembic upgrade head` as a one-off.
-- **Web:** Node 24 Alpine standalone (`output: "standalone"`); bake `NEXT_PUBLIC_APP_URL` / `NEXT_PUBLIC_API_URL` as **build args** (browser-facing `localhost` URLs, not docker-internal hostnames). Compose `web` waits for API healthy; publishes `:3000`.
+- **Web:** Node 24 Alpine standalone (`output: "standalone"`); bake `NEXT_PUBLIC_APP_URL` / `NEXT_PUBLIC_API_URL` as **build args** from `insight-flow-client/.env` (browser-facing URLs). Does **not** start or depend on the API container.
 
 **Vercel Services notes (monorepo same-origin):**
 - Root `vercel.json` defines `insight-flow-client` (public `/`) and `insight-flow-server` (public `/api`). No service bindings — the browser calls FastAPI on the same origin via `NEXT_PUBLIC_API_URL=/api`.

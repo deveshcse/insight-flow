@@ -1,6 +1,6 @@
 # InsightFlow AI — Implementation Progress
 
-**Last updated:** 2026-11-21  
+**Last updated:** 2026-11-25  
 **Current focus:** Verify conversational / reuse routing on a live chat; then Phase 6 chart polish
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
@@ -23,7 +23,7 @@ Related specs:
 | LangGraph multi-agent | CSV path working; multi-file frames + citations |
 | Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
-| Deploy + polish | Docker compose done; Vercel Services + `Dockerfile.vercel` for separate Container backend — wire project env + verify deploy |
+| Deploy + polish | Per-app Docker compose (no shared root stack); Vercel Services + `Dockerfile.vercel` — wire project env + verify deploy |
 | Marketing / legal pages | Minimal `/` landing + `/privacy` + `/terms` + SVG logo; no GA / cookie banner yet |
 | LLM BYOK / settings | `user_llm_credentials` migrated; settings shows server defaults; composer brain icon picks active model |
 
@@ -32,16 +32,15 @@ Related specs:
 ## How to run (local)
 
 ```powershell
-# API (defaults from .env → 127.0.0.1:8000)
+# API (defaults from insight-flow-server/.env → 127.0.0.1:8000)
 cd insight-flow-server
 uv run dev
+# Or: docker compose up --build
 
-# Full stack in Docker (from repo root; :8000 + :3000)
-docker compose up --build
-
-# Web (local Node alternative)
+# Web (separate; point NEXT_PUBLIC_API_URL at the API)
 cd insight-flow-client
 npm run dev
+# Or: docker compose up --build
 ```
 
 Docs: http://127.0.0.1:8000/api/docs
@@ -51,7 +50,7 @@ Docs: http://127.0.0.1:8000/api/docs
 ## Phase 0 — Foundation
 
 - [x] Monorepo layout (`insight-flow-client`, `insight-flow-server`)
-- [x] Git at repo root; `.env` / `.env.example` gitignored correctly
+- [x] Git at repo root; per-app `.env` / `.env.example` gitignored correctly
 - [x] Next.js + Tailwind + shadcn scaffold
 - [x] FastAPI uv project (Python 3.13)
 - [x] Supabase Postgres connection (split `DB_*` vars, special-char password support)
@@ -218,10 +217,10 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Auth + isolation automated/manual acceptance tests
 - [ ] Synthetic demo dataset + scripted demo path
 - [ ] Root README (setup, env, run, migrate)
-- [x] Frontend Dockerfile (Next standalone, Node 24) + compose `web` service
+- [x] Frontend Dockerfile (Next standalone, Node 24) + per-app `docker-compose.yml`
 - [x] Root `vercel.json` Services (`insight-flow-client` `/`, `insight-flow-server` `/api`; FastAPI mounted under `/api`)
 - [ ] Deploy Vercel project (import monorepo root; set Production/Preview env)
-- [x] Backend Dockerfile + root `docker-compose.yml` (uv Python 3.13 image; optional `RUN_MIGRATIONS`)
+- [x] Backend Dockerfile + per-app `docker-compose.yml` (uv Python 3.13 image; optional `RUN_MIGRATIONS`; no shared root compose)
 - [ ] Optional: keep Docker host as alternate deploy path
 - [ ] Production env secrets (JWT, Supabase, Resend, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)
 - [ ] CORS / `PASSWORD_RESET_URL_BASE` for the Vercel deployment origin (same-origin `/api` cookies use Lax)

@@ -11,17 +11,13 @@ from app.core.db_url import (
     uses_transaction_pooler,
 )
 
-# Repo root: insight-flow/ (parent of insight-flow-server/)
-REPO_ROOT = Path(__file__).resolve().parents[3]
+# insight-flow-server/ — loads only this app's `.env` (no shared repo-root env)
 SERVER_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(
-            REPO_ROOT / ".env",
-            SERVER_ROOT / ".env",
-        ),
+        env_file=SERVER_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
