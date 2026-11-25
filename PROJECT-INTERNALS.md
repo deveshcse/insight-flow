@@ -160,8 +160,6 @@ flowchart TB
 
 ```
 insight-flow/
-├── .env.example                 # pointer only — runtime env lives per app
-├── vercel.json                  # Vercel Services: client + server, public / + /api
 ├── project-plan.md
 ├── project-auth-plan.md
 ├── PROJECT-PROGRESS.md
@@ -1092,7 +1090,7 @@ flowchart TB
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
 | Chart specs + Recharts | Production cookie/CORS hardening beyond same-origin Vercel |
 | Backend + frontend Docker images + **per-app** compose (no shared root stack) | Wire production secrets in each Vercel project |
-| Vercel Services (`vercel.json`: client `/`, server `/api`) | Confirm Fluid maxDuration / plan limits for long AG-UI runs |
+| Per-app Docker + env (no shared root compose / root env / root `vercel.json`) | Confirm Fluid maxDuration / plan limits for long AG-UI runs |
 | `Dockerfile.vercel` (multi-stage + `$PORT`) for separate backend Container project | Cross-origin refresh cookies if frontend/backend are different origins (`SameSite=Lax` today) |
 | Minimal marketing landing (`/`) + Privacy/Terms + shared SVG `SiteLogo` | Cookie consent + GA4 when analytics is added; real legal entity copy |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
@@ -1166,26 +1164,14 @@ npm install
 npm run dev
 # Or Docker (this folder only; API must already be reachable):
 # cp .env.example .env && docker compose up --build
-
-# Vercel Services (from repo root) — both apps + binding-free same-origin /api
-vercel dev
 ```
 
 **Docker notes:**
-- **No shared root compose.** Each app has its own `docker-compose.yml` and `.env`.
+- **No shared root compose / env / `vercel.json`.** Each app owns its `docker-compose.yml` and `.env`.
 - **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only.
-- **API (Vercel):** `Dockerfile.vercel` — same multi-stage image; `ENV PORT=8000`; CMD reads `${PORT:-8000}`. Set project env `PORT=8000` so Vercel routes to the process (image `ENV` alone does not change routing; Vercel default is port `80`). Do **not** set `RUN_MIGRATIONS=true` on every cold start — run `alembic upgrade head` as a one-off.
-- **Web:** Node 24 Alpine standalone (`output: "standalone"`); bake `NEXT_PUBLIC_APP_URL` / `NEXT_PUBLIC_API_URL` as **build args** from `insight-flow-client/.env` (browser-facing URLs). Does **not** start or depend on the API container.
-
-**Vercel Services notes (monorepo same-origin):**
-- Root `vercel.json` defines `insight-flow-client` (public `/`) and `insight-flow-server` (public `/api`). No service bindings — the browser calls FastAPI on the same origin via `NEXT_PUBLIC_API_URL=/api`.
-- FastAPI mounts all routes under `/api` so local, Docker, and Vercel share one path shape.
-- Set production `CORS_ORIGINS` and `PASSWORD_RESET_URL_BASE` to the deployment origin; refresh cookies use `path=/` and SameSite=Lax (same-origin on Vercel).
-
-**Vercel separate projects (frontend + Docker backend):**
-- Backend project Root Directory = `insight-flow-server`; Vercel picks Container from `Dockerfile.vercel`.
-- Frontend sets `NEXT_PUBLIC_API_URL=https://<backend-host>/api`.
-- Backend `CORS_ORIGINS` must list the frontend origin(s). Cross-origin cookie refresh needs `SameSite=None; Secure` (not current default) — prefer same-origin Services deploy if cookies must stay Lax.
+- **API (Vercel Container):** Root Directory = `insight-flow-server`; uses `Dockerfile.vercel` (`$PORT`). Set project env `PORT=8000`. Do **not** set `RUN_MIGRATIONS=true` on every cold start.
+- **Web:** Node 24 Alpine standalone; bake `NEXT_PUBLIC_*` from `insight-flow-client/.env`. Does **not** start the API. Deploy as its own Vercel/Next project with `NEXT_PUBLIC_API_URL=https://<backend-host>/api`.
+- FastAPI mounts all routes under `/api` so local, Docker, and hosted deploys share one path shape. Backend `CORS_ORIGINS` must list the frontend origin(s). Cross-origin refresh cookies need `SameSite=None; Secure` if origins differ.
 
 Minimum env to actually answer questions:
 
@@ -1193,7 +1179,7 @@ Minimum env to actually answer questions:
 - DB vars / `DATABASE_URL` — prefer `DB_PORT=6543` (transaction pooler) for the API; Alembic/checkpointer auto-use `:5432` (or set `DATABASE_URL_DIRECT`)
 - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET`
 - At least one LLM path: server `GOOGLE_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `MISTRAL_API_KEY`, **or** users paste keys in Settings (BYOK). Prefer `CREDENTIALS_ENCRYPTION_KEY` in prod (Fernet or any secret; falls back to `JWT_SECRET` locally).
-- `NEXT_PUBLIC_API_URL=http://localhost:8000/api` locally (use `localhost`, not `127.0.0.1`); on Vercel use `/api` or omit (client defaults when `VERCEL` is set)
+- `NEXT_PUBLIC_API_URL=http://localhost:8000/api` locally (use `localhost`, not `127.0.0.1`); for a separate frontend host set the full backend `/api` URL
 
 Optional agent controls:
 

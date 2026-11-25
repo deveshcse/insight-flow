@@ -6,8 +6,7 @@ Next.js 16 App Router UI for InsightFlow AI (shadcn/ui + AG-UI chat).
 
 ```bash
 cp .env.example .env.local   # npm run dev
-# Also copy to `.env` if you use Docker Compose (build args)
-cp .env.example .env
+cp .env.example .env         # Docker Compose build args
 npm install
 ```
 

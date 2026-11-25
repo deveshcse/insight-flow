@@ -4,7 +4,7 @@ type PublicEnv = {
 }
 
 function defaultApiBaseUrl(): string {
-  // Vercel same-origin rewrite → insight-flow-server (see root vercel.json).
+  // Same-origin deploy: browser calls /api on this host.
   if (process.env.VERCEL) return "/api"
   // Local uv / Docker: browser hits FastAPI directly (CORS). Prefer localhost
   // (not 127.0.0.1) so refresh cookies stay same-site with :3000.

@@ -23,7 +23,7 @@ Related specs:
 | LangGraph multi-agent | CSV path working; multi-file frames + citations |
 | Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
-| Deploy + polish | Per-app Docker compose (no shared root stack); Vercel Services + `Dockerfile.vercel` — wire project env + verify deploy |
+| Deploy + polish | Per-app Docker/env (no shared root stack); separate Vercel projects + `Dockerfile.vercel` — wire env + verify deploy |
 | Marketing / legal pages | Minimal `/` landing + `/privacy` + `/terms` + SVG logo; no GA / cookie banner yet |
 | LLM BYOK / settings | `user_llm_credentials` migrated; settings shows server defaults; composer brain icon picks active model |
 
@@ -218,8 +218,8 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Synthetic demo dataset + scripted demo path
 - [ ] Root README (setup, env, run, migrate)
 - [x] Frontend Dockerfile (Next standalone, Node 24) + per-app `docker-compose.yml`
-- [x] Root `vercel.json` Services (`insight-flow-client` `/`, `insight-flow-server` `/api`; FastAPI mounted under `/api`)
-- [ ] Deploy Vercel project (import monorepo root; set Production/Preview env)
+- [x] Removed shared root `vercel.json` / root env — deploy each app as its own project
+- [ ] Deploy separate Vercel projects (client + server Container); set Production/Preview env per project
 - [x] Backend Dockerfile + per-app `docker-compose.yml` (uv Python 3.13 image; optional `RUN_MIGRATIONS`; no shared root compose)
 - [ ] Optional: keep Docker host as alternate deploy path
 - [ ] Production env secrets (JWT, Supabase, Resend, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)

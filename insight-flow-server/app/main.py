@@ -11,8 +11,7 @@ settings = get_settings()
 configure_logging(settings)
 apply_langsmith_env()
 
-# Public path on Vercel is /api/* (see root vercel.json). Local uv/Docker use the
-# same /api prefix so NEXT_PUBLIC_API_URL stays consistent.
+# All routes live under /api so local, Docker, and hosted deploys share one path.
 API_PREFIX = "/api"
 
 app = FastAPI(

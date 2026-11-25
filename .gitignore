@@ -1,4 +1,4 @@
-# Environment
+# Environment (keep *.example tracked)
 .env
 .env.*
 !.env.example
@@ -52,9 +52,8 @@ uploads/
 data/local/
 *.sqlite
 *.db
+.tmp_profile/
 
 # Misc
 coverage/
 .turbo/
-.vercel
-.env*
