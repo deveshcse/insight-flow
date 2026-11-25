@@ -12,19 +12,12 @@ from app.core.config import Settings, get_settings
 
 
 def _fernet_key_bytes(settings: Settings) -> bytes:
-    raw = (settings.credentials_encryption_key or "").strip()
+    raw = settings.credentials_encryption_key.strip()
     if not raw:
-        jwt = (settings.jwt_secret or "").strip()
-        if not jwt:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=(
-                    "CREDENTIALS_ENCRYPTION_KEY (or JWT_SECRET) is not configured"
-                ),
-            )
-        # Local-dev fallback: derive a stable Fernet key from JWT_SECRET.
-        digest = hashlib.sha256(f"insightflow-creds:{jwt}".encode("utf-8")).digest()
-        return base64.urlsafe_b64encode(digest)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="CREDENTIALS_ENCRYPTION_KEY is not configured",
+        )
     # Accept raw Fernet key or any secret string (hash to 32 bytes).
     try:
         if len(raw) == 44:

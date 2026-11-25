@@ -15,8 +15,7 @@ from app.core.credential_crypto import (
 
 def test_encrypt_decrypt_round_trip() -> None:
     settings = Settings(
-        JWT_SECRET="test-jwt-secret-for-crypto",
-        CREDENTIALS_ENCRYPTION_KEY="",
+        CREDENTIALS_ENCRYPTION_KEY="test-encryption-secret",
     )
     token = encrypt_secret("sk-test-abcdef", settings=settings)
     assert token != "sk-test-abcdef"

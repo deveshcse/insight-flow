@@ -9,8 +9,8 @@ from app.core.config import get_settings
 @lru_cache
 def get_supabase_admin() -> Client:
     settings = get_settings()
-    url = settings.resolved_supabase_url
-    key = settings.resolved_supabase_secret_key
+    url = settings.supabase_url.strip()
+    key = settings.supabase_secret_key.strip()
     if not url or not key:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

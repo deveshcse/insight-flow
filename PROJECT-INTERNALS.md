@@ -756,7 +756,7 @@ sequenceDiagram
 
 **Retry last ask:** On `RunError` / failed ask, `useChatAsk` keeps the last question + documents and shows `AskRetryBanner` above the composer (`Retry` re-runs the same ask; dismiss clears the banner). No automatic LLM provider retries. AG-UI emits early `CustomEvent(run_meta)` with `conversation_id` after prepare so failures still surface the real provider error (not “No conversation id”).
 
-**LLM model dropdown + BYOK:** `GET /analysis/llm-options` returns catalog models when **user or server** has that provider’s API key (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure). Without BYOK, env keys (`GOOGLE_API_KEY`, etc.) + `DEFAULT_LLM_*` still populate the dropdown. Users may paste keys at `/app/settings` → encrypted `user_llm_credentials` (Fernet via `CREDENTIALS_ENCRYPTION_KEY`, JWT_SECRET fallback in local dev). `GET /settings/llm-credentials` returns per-provider `configured` (user), `server_configured` (env), and `default_models` labels for server defaults (plaintext never returned). Composer `LlmModelSelect` is the brain icon; menu shows active model + available options only (Settings stays in the sidebar). Preference persists in `localStorage` (`insightflow.llm`). ChatShell sends `llm_provider` / `llm_model` in AG-UI `forwardedProps` (keys never in forwardedProps). Server loads decrypted BYOK into `llm_override_scope` (re-set inside thread-pool graph/synth workers). Azure requires `base_url`; OpenAI/Anthropic optional org/project/workspace fields.
+**LLM model dropdown + BYOK:** `GET /analysis/llm-options` returns catalog models when **user or server** has that provider’s API key (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure). Without BYOK, env keys (`GOOGLE_API_KEY`, etc.) + `DEFAULT_LLM_*` still populate the dropdown. Users may paste keys at `/app/settings` → encrypted `user_llm_credentials` (Fernet via required `CREDENTIALS_ENCRYPTION_KEY`). `GET /settings/llm-credentials` returns per-provider `configured` (user), `server_configured` (env), and `default_models` labels for server defaults (plaintext never returned). Composer `LlmModelSelect` is the brain icon; menu shows active model + available options only (Settings stays in the sidebar). Preference persists in `localStorage` (`insightflow.llm`). ChatShell sends `llm_provider` / `llm_model` in AG-UI `forwardedProps` (keys never in forwardedProps). Server loads decrypted BYOK into `llm_override_scope` (re-set inside thread-pool graph/synth workers). Azure requires `base_url`; OpenAI/Anthropic optional org/project/workspace fields.
 
 Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE generator so the event loop stays responsive.
 
@@ -1168,7 +1168,7 @@ npm run dev
 
 **Docker notes:**
 - **No shared root compose / env / `vercel.json`.** Each app owns its `docker-compose.yml` and `.env`.
-- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only.
+- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only — required keys (e.g. `APP_*`, `API_*`, `CORS_ORIGINS`, auth, Supabase, LLM defaults, HITL/cache/logging) have **no Python Field defaults**; missing values fail at boot.
 - **API (Vercel Container):** Root Directory = `insight-flow-server`; uses `Dockerfile.vercel` (`$PORT`). Set project env `PORT=8000`. Do **not** set `RUN_MIGRATIONS=true` on every cold start.
 - **Web:** Node 24 Alpine standalone; bake `NEXT_PUBLIC_*` from `insight-flow-client/.env`. Does **not** start the API. Deploy as its own Vercel/Next project with `NEXT_PUBLIC_API_URL=https://<backend-host>/api`.
 - FastAPI mounts all routes under `/api` so local, Docker, and hosted deploys share one path shape. Backend `CORS_ORIGINS` must list the frontend origin(s). Cross-origin refresh cookies need `SameSite=None; Secure` if origins differ.
@@ -1178,8 +1178,8 @@ Minimum env to actually answer questions:
 - `JWT_SECRET`
 - DB vars / `DATABASE_URL` — prefer `DB_PORT=6543` (transaction pooler) for the API; Alembic/checkpointer auto-use `:5432` (or set `DATABASE_URL_DIRECT`)
 - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET`
-- At least one LLM path: server `GOOGLE_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `MISTRAL_API_KEY`, **or** users paste keys in Settings (BYOK). Prefer `CREDENTIALS_ENCRYPTION_KEY` in prod (Fernet or any secret; falls back to `JWT_SECRET` locally).
-- `NEXT_PUBLIC_API_URL=http://localhost:8000/api` locally (use `localhost`, not `127.0.0.1`); for a separate frontend host set the full backend `/api` URL
+- At least one LLM path: server `GOOGLE_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `MISTRAL_API_KEY`, **or** users paste keys in Settings (BYOK). `CREDENTIALS_ENCRYPTION_KEY` is required (no JWT fallback).
+- Client requires `NEXT_PUBLIC_APP_URL` + `NEXT_PUBLIC_API_URL` in `.env` / `.env.local` (no hardcoded fallbacks).
 
 Optional agent controls:
 
