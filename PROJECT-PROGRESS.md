@@ -53,7 +53,7 @@ Docs: http://127.0.0.1:8000/api/docs
 - [x] Git at repo root; per-app `.env` / `.env.example` gitignored correctly
 - [x] Next.js + Tailwind + shadcn scaffold
 - [x] FastAPI uv project (Python 3.13)
-- [x] Neon Postgres connection (split `DB_*` vars / `DATABASE_URL`, pooler→direct helpers)
+- [x] Neon Postgres connection (`DATABASE_URL` direct + `DATABASE_URL_POOLED`)
 - [x] Alembic migrations (no lifespan `create_all`)
 - [x] `uv run dev` defaults (`API_HOST` / `API_PORT`)
 - [x] Health endpoint
@@ -85,7 +85,7 @@ Docs: http://127.0.0.1:8000/api/docs
 
 ## Phase 2 — Documents & Storage
 
-- [x] Private Neon Object Storage bucket wired (`AWS_*` S3 creds + `STORAGE_BUCKET`)
+- [x] Private Neon Object Storage bucket wired (`AWS_*` S3 creds + `S3_BUCKET`)
 - [x] `documents` table + Alembic migration
 - [x] Upload / list / get / download (signed URL) / delete APIs with ownership
 - [x] User-scoped storage paths `{user_id}/{document_id}/{filename}`
