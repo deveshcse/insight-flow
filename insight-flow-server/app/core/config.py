@@ -40,8 +40,11 @@ class Settings(BaseSettings):
         alias="JWT_REFRESH_TOKEN_EXPIRE_DAYS"
     )
 
-    resend_api_key: str = Field(default="", alias="RESEND_API_KEY")
-    email_from: str = Field(alias="EMAIL_FROM")
+    smtp_host: str = Field(alias="SMTP_HOST")
+    smtp_port: int = Field(alias="SMTP_PORT")
+    smtp_user: str = Field(alias="SMTP_USER")
+    smtp_pass: str = Field(alias="SMTP_PASS")
+    from_email: str = Field(alias="FROM_EMAIL")
     password_reset_url_base: str = Field(alias="PASSWORD_RESET_URL_BASE")
 
     # Split DB vars allow raw special characters in the password (e.g. @).

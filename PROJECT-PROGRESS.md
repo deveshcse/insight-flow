@@ -16,7 +16,7 @@ Related specs:
 | Area | Status |
 |------|--------|
 | Monorepo + uv FastAPI + Next.js | Done |
-| Auth (API + UI + cookies) | Done (forgot/reset + Resend wired) |
+| Auth (API + UI + cookies) | Done (forgot/reset + Brevo SMTP wired) |
 | Document upload (Storage + APIs + UI picker) | Done |
 | File ingestion / profiling | CSV done (Excel/PDF later) |
 | DB connectors (user MySQL/Postgres) | Deferred until CSV Q&A works |
@@ -70,7 +70,7 @@ Docs: http://127.0.0.1:8000/api/docs
 - [x] Shared client single-flight refresh + AG-UI `ensureAccessToken` preflight
 - [x] `get_current_user` dependency
 - [x] Password hashing (Argon2)
-- [x] Forgot-password email via **Resend** (`RESEND_API_KEY` + `EMAIL_FROM` wired; test sender `onboarding@resend.dev`)
+- [x] Forgot-password email via **Brevo SMTP** (`SMTP_*` + `FROM_EMAIL`; stdlib `smtplib` in `email_service.py`)
 - [x] Reset-password API + session revoke after reset
 
 ### Frontend
@@ -222,7 +222,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Deploy separate Vercel projects (client + server Container); set Production/Preview env per project
 - [x] Backend Dockerfile + per-app `docker-compose.yml` (uv Python 3.13 image; optional `RUN_MIGRATIONS`; no shared root compose)
 - [ ] Optional: keep Docker host as alternate deploy path
-- [ ] Production env secrets (JWT, Neon DB + Object Storage, Resend, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)
+- [ ] Production env secrets (JWT, Neon DB + Object Storage, Brevo SMTP, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)
 - [ ] CORS / `PASSWORD_RESET_URL_BASE` for the Vercel deployment origin (same-origin `/api` cookies use Lax)
 - [x] Minimal marketing landing (`/`) with SVG logo + animated SVG hero charts + onboarding strip
 - [x] Privacy Policy + Terms pages (placeholder operator details in `siteConfig.legal`)

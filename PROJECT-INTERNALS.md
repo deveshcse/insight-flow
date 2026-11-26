@@ -121,7 +121,7 @@ flowchart TB
     PG[(Neon Postgres)]
     Storage[(Neon Object Storage)]
     LLM[Gemini / Groq]
-    Resend[Resend email]
+    BrevoSmtp[Brevo SMTP email]
     LangSmith[LangSmith traces]
   end
 
@@ -137,7 +137,7 @@ flowchart TB
   Services --> Storage
   Agents --> LLM
   Agents --> LangSmith
-  Services --> Resend
+  Services --> BrevoSmtp
 ```
 
 | Layer | Role |
@@ -148,7 +148,7 @@ flowchart TB
 | **Neon Object Storage** | Private file blobs via S3 API (`{user_id}/{document_id}/{sanitized_filename}`) |
 | **LLM providers** | Planner / explorer / synthesizer / suggestions |
 | **LangSmith** | Optional latency waterfall for LangGraph nodes + LLM calls (`LANGSMITH_*`) |
-| **Resend** | Password-reset emails |
+| **Brevo (SMTP)** | Password-reset emails (`smtplib` → `smtp-relay.brevo.com`) |
 
 **Important design choice:** Neon is used for **Postgres + Object Storage only**. Auth is **custom FastAPI** (JWT access + DB-backed refresh). Neon Auth is not used.
 
@@ -383,7 +383,7 @@ sequenceDiagram
 
 ### Password reset
 
-1. `POST /auth/forgot-password` → invalidate old reset tokens → create new → Resend email with `{PASSWORD_RESET_URL_BASE}?token=...`  
+1. `POST /auth/forgot-password` → invalidate old reset tokens → create new → Brevo SMTP email with `{PASSWORD_RESET_URL_BASE}?token=...`  
 2. User opens `/reset-password?token=`  
 3. `POST /auth/reset-password` → update password, mark token used, **revoke all refresh tokens**
 
@@ -1076,7 +1076,7 @@ flowchart TB
 
 | Built now | Planned / deferred |
 |-----------|--------------------|
-| Custom auth + refresh cookies + Resend reset | Full auth acceptance checklist polish |
+| Custom auth + refresh cookies + Brevo SMTP reset | Full auth acceptance checklist polish |
 | CSV upload, profile, ownership APIs | Excel deep ingestion |
 | Native PDF upload → PyMuPDF4LLM Markdown → pgvector chunks + Q&A RAG (AG-UI + REST) | OCR / scanned / mixed-page PDFs; PDF table→analytics bridge; CSV+PDF mix in one ask |
 | Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
@@ -1122,7 +1122,7 @@ Use this as a spoken outline.
 
 ### Level 2 — Auth deep dive
 
-> Register/login create a user with Argon2 password hashing, return a JWT, and set a refresh cookie whose raw value is never stored — only a hash. Access renewal is a client responsibility: shared single-flight `refreshAccessToken` is used by axios 401 retries, session bootstrap, and AG-UI preflight against `POST /auth/refresh`. Password reset uses Resend and revokes all sessions after a successful reset.
+> Register/login create a user with Argon2 password hashing, return a JWT, and set a refresh cookie whose raw value is never stored — only a hash. Access renewal is a client responsibility: shared single-flight `refreshAccessToken` is used by axios 401 retries, session bootstrap, and AG-UI preflight against `POST /auth/refresh`. Password reset uses Brevo SMTP (`SMTP_*` + `FROM_EMAIL`) and revokes all sessions after a successful reset.
 
 ### Level 3 — Data plane
 
@@ -1168,7 +1168,7 @@ npm run dev
 
 **Docker notes:**
 - **No shared root compose / env / `vercel.json`.** Each app owns its `docker-compose.yml` and `.env`.
-- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only. **Secrets / deploy keys** (`APP_*`, `API_*`, `CORS_ORIGINS`, auth, Neon `DATABASE_URL`/`DATABASE_URL_POOLED` + Object Storage `AWS_*`/`S3_BUCKET`, encryption, provider API keys) fail at boot if missing. **Product knobs** (default LLM, embeddings/RAG, HITL, critic/explorer retries, quality/file-profile, LangGraph checkpoint, API read cache, logging, LangSmith project/tracing flag) have Field defaults in `app/core/config.py` and need not appear in `.env` unless overriding.
+- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only. **Secrets / deploy keys** (`APP_*`, `API_*`, `CORS_ORIGINS`, auth, Brevo SMTP `SMTP_*`/`FROM_EMAIL`, Neon `DATABASE_URL`/`DATABASE_URL_POOLED` + Object Storage `AWS_*`/`S3_BUCKET`, encryption, provider API keys) fail at boot if missing. **Product knobs** (default LLM, embeddings/RAG, HITL, critic/explorer retries, quality/file-profile, LangGraph checkpoint, API read cache, logging, LangSmith project/tracing flag) have Field defaults in `app/core/config.py` and need not appear in `.env` unless overriding.
 - **API (Vercel Container):** Root Directory = `insight-flow-server`; uses `Dockerfile.vercel` (`$PORT`). Set project env `PORT=8000`. Do **not** set `RUN_MIGRATIONS=true` on every cold start.
 - **Web:** Node 24 Alpine standalone; bake `NEXT_PUBLIC_*` from `insight-flow-client/.env`. Does **not** start the API. Deploy as its own Vercel/Next project with `NEXT_PUBLIC_API_URL=https://<backend-host>/api`.
 - FastAPI mounts all routes under `/api` so local, Docker, and hosted deploys share one path shape. Backend `CORS_ORIGINS` must list the frontend origin(s). Cross-origin refresh cookies need `SameSite=None; Secure` if origins differ.
@@ -1179,6 +1179,7 @@ Minimum env to actually answer questions:
 - `DATABASE_URL` (direct) + `DATABASE_URL_POOLED` (API pooler)
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `S3_BUCKET`
 - At least one LLM path: server `GOOGLE_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `MISTRAL_API_KEY`, **or** users paste keys in Settings (BYOK). `CREDENTIALS_ENCRYPTION_KEY` is required (no JWT fallback).
+- Password-reset email: `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `FROM_EMAIL` (Brevo SMTP; `FROM_EMAIL` must be a verified Brevo sender) + `PASSWORD_RESET_URL_BASE`
 - Client requires `NEXT_PUBLIC_APP_URL` + `NEXT_PUBLIC_API_URL` in `.env` / `.env.local` (no hardcoded fallbacks).
 
 Product knobs (defaults in `app/core/config.py`; env override optional):
