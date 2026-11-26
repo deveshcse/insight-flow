@@ -118,8 +118,8 @@ flowchart TB
   end
 
   subgraph Infra["External services"]
-    PG[(Supabase Postgres)]
-    Storage[(Supabase Storage)]
+    PG[(Neon Postgres)]
+    Storage[(Neon Object Storage)]
     LLM[Gemini / Groq]
     Resend[Resend email]
     LangSmith[LangSmith traces]
@@ -144,15 +144,15 @@ flowchart TB
 |--------|------|
 | **Next.js client** | Auth UI, dashboard chat, document picker, live agent timeline, Recharts |
 | **FastAPI server** | Auth, documents, analysis APIs, LangGraph, AG-UI SSE under `/api` (local `uv run`, Docker, Vercel Service, or separate Vercel Container via `Dockerfile.vercel`) |
-| **Supabase Postgres** | Users, tokens, documents metadata, conversations (app DB) |
-| **Supabase Storage** | Private file blobs (`{user_id}/{document_id}/{sanitized_filename}`) |
+| **Neon Postgres** | Users, tokens, documents metadata, conversations (app DB) |
+| **Neon Object Storage** | Private file blobs via S3 API (`{user_id}/{document_id}/{sanitized_filename}`) |
 | **LLM providers** | Planner / explorer / synthesizer / suggestions |
 | **LangSmith** | Optional latency waterfall for LangGraph nodes + LLM calls (`LANGSMITH_*`) |
 | **Resend** | Password-reset emails |
 
-**Important design choice:** Supabase is used for **Postgres + Storage only**. Auth is **custom FastAPI** (JWT access + DB-backed refresh). Supabase Auth is not used.
+**Important design choice:** Neon is used for **Postgres + Object Storage only**. Auth is **custom FastAPI** (JWT access + DB-backed refresh). Neon Auth is not used.
 
-**Postgres connections:** the FastAPI SQLAlchemy pool uses the **Supabase transaction pooler** (`DB_HOST` + `DB_PORT=6543`, or `DATABASE_URL`) with asyncpg `statement_cache_size=0`. **Alembic** and the **LangGraph `PostgresSaver` checkpointer** use a **direct** URL (`DATABASE_URL_DIRECT`, or the same host on `:5432` when `DB_PORT=6543`) because PgBouncer transaction mode breaks prepared statements / long-lived sessions. Helpers live in `app/core/db_url.py`.
+**Postgres connections:** the FastAPI SQLAlchemy pool uses **`DATABASE_URL_POOLED`** (Neon `*-pooler.*`) with asyncpg `statement_cache_size=0`. **Alembic** and the **LangGraph `PostgresSaver` checkpointer** use **`DATABASE_URL`** (direct / non-pooler). If only a pooled URL is set, helpers strip `-pooler` for the direct path. Helpers live in `app/core/db_url.py`.
 
 ---
 
@@ -193,7 +193,7 @@ insight-flow/
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
 | `tests/quality/` | File-profile + legacy DQ unit/property/regression tests |
 | `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure); encrypted user keys via `settings/llm-credentials` |
-| `core/` | Settings, JWT/password, cookies, deps, Supabase client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`) |
+| `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`) |
 | `db/` | Async engine + session |
 
 ### Client features (`insight-flow-client/src/`)
@@ -402,13 +402,13 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   Upload["POST /documents multipart"] --> Validate[ext + size]
-  Validate --> Storage["Supabase Storage path"]
+  Validate --> Storage["Neon Object Storage path"]
   Storage --> Row["documents row + profile JSONB"]
   Row --> PdfIdx["PDF: async Markdown→chunk→embed→pgvector"]
   Row --> CsvPrep["CSV: prepare-columns later"]
 ```
 
-**Storage path:** `{user_id}/{document_id}/{sanitized_filename}` in a private bucket. `storage_service.sanitize_storage_filename` ASCII-normalizes the object key (strips non-ASCII like em dashes, collapses spaces/punctuation) so Supabase Storage does not reject the upload with `Invalid key`. The original upload name is still stored on `documents.filename` for UI/download.
+**Storage path:** `{user_id}/{document_id}/{sanitized_filename}` in a private Neon bucket (S3 via boto3). `storage_service.sanitize_storage_filename` ASCII-normalizes the object key (strips non-ASCII like em dashes, collapses spaces/punctuation) for predictable keys/URLs. The original upload name is still stored on `documents.filename` for UI/download.
 
 | Operation | Behavior |
 |-----------|----------|
@@ -1118,7 +1118,7 @@ Use this as a spoken outline.
 
 ### Level 1 — Architecture (2 minutes)
 
-> It’s a monorepo: Next.js frontend and FastAPI backend, deployable as one Vercel project (Services: UI at `/`, API at `/api`). Supabase gives us Postgres and private object storage, but auth is custom — short-lived JWT access tokens in memory and rotating refresh tokens in HTTP-only cookies. The analysis brain is LangGraph. The product chat path uses AG-UI server-sent events so the user sees each agent step and streamed tokens.
+> It’s a monorepo: Next.js frontend and FastAPI backend, deployable as one Vercel project (Services: UI at `/`, API at `/api`). Neon gives us Postgres and private S3-compatible object storage, but auth is custom — short-lived JWT access tokens in memory and rotating refresh tokens in HTTP-only cookies. The analysis brain is LangGraph. The product chat path uses AG-UI server-sent events so the user sees each agent step and streamed tokens.
 
 ### Level 2 — Auth deep dive
 
@@ -1126,7 +1126,7 @@ Use this as a spoken outline.
 
 ### Level 3 — Data plane
 
-> Uploads go to Supabase Storage under `{user}/{doc}/{file}` with a documents row + JSON profile. CSVs use prepare-data (STEP 0 + columns + fills, cached `file_profile`). Native PDFs auto-index: PyMuPDF4LLM Markdown → chunks → Gemini embeddings in `document_chunks` (pgvector); `rag_status` tracks readiness. A conversation can attach many CSVs **or** many PDFs (not mixed yet). CSV ask reuses the cached STEP 0 verdict and hands named DataFrames to the graph. PDF ask retrieves top-k chunks and synthesizes with page citations.
+> Uploads go to Neon Object Storage under `{user}/{doc}/{file}` with a documents row + JSON profile. CSVs use prepare-data (STEP 0 + columns + fills, cached `file_profile`). Native PDFs auto-index: PyMuPDF4LLM Markdown → chunks → Gemini embeddings in `document_chunks` (pgvector); `rag_status` tracks readiness. A conversation can attach many CSVs **or** many PDFs (not mixed yet). CSV ask reuses the cached STEP 0 verdict and hands named DataFrames to the graph. PDF ask retrieves top-k chunks and synthesizes with page citations.
 
 ### Level 4 — Agents
 
@@ -1168,7 +1168,7 @@ npm run dev
 
 **Docker notes:**
 - **No shared root compose / env / `vercel.json`.** Each app owns its `docker-compose.yml` and `.env`.
-- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only. **Secrets / deploy keys** (`APP_*`, `API_*`, `CORS_ORIGINS`, auth, Supabase, encryption, provider API keys) fail at boot if missing. **Product knobs** (default LLM, embeddings/RAG, HITL, critic/explorer retries, quality/file-profile, LangGraph checkpoint, API read cache, logging, LangSmith project/tracing flag) have Field defaults in `app/core/config.py` and need not appear in `.env` unless overriding.
+- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only. **Secrets / deploy keys** (`APP_*`, `API_*`, `CORS_ORIGINS`, auth, Neon DB + Object Storage `AWS_*`/`STORAGE_BUCKET`, encryption, provider API keys) fail at boot if missing. **Product knobs** (default LLM, embeddings/RAG, HITL, critic/explorer retries, quality/file-profile, LangGraph checkpoint, API read cache, logging, LangSmith project/tracing flag) have Field defaults in `app/core/config.py` and need not appear in `.env` unless overriding.
 - **API (Vercel Container):** Root Directory = `insight-flow-server`; uses `Dockerfile.vercel` (`$PORT`). Set project env `PORT=8000`. Do **not** set `RUN_MIGRATIONS=true` on every cold start.
 - **Web:** Node 24 Alpine standalone; bake `NEXT_PUBLIC_*` from `insight-flow-client/.env`. Does **not** start the API. Deploy as its own Vercel/Next project with `NEXT_PUBLIC_API_URL=https://<backend-host>/api`.
 - FastAPI mounts all routes under `/api` so local, Docker, and hosted deploys share one path shape. Backend `CORS_ORIGINS` must list the frontend origin(s). Cross-origin refresh cookies need `SameSite=None; Secure` if origins differ.
@@ -1176,8 +1176,8 @@ npm run dev
 Minimum env to actually answer questions:
 
 - `JWT_SECRET`
-- DB vars / `DATABASE_URL` — prefer `DB_PORT=6543` (transaction pooler) for the API; Alembic/checkpointer auto-use `:5432` (or set `DATABASE_URL_DIRECT`)
-- `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET`
+- `DATABASE_URL` (direct) + `DATABASE_URL_POOLED` (API pooler)
+- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `S3_BUCKET`
 - At least one LLM path: server `GOOGLE_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `MISTRAL_API_KEY`, **or** users paste keys in Settings (BYOK). `CREDENTIALS_ENCRYPTION_KEY` is required (no JWT fallback).
 - Client requires `NEXT_PUBLIC_APP_URL` + `NEXT_PUBLIC_API_URL` in `.env` / `.env.local` (no hardcoded fallbacks).
 

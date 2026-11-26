@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.core.db_url import (
     build_database_url,
     to_asyncpg_url,
+    to_direct_database_url,
     to_psycopg_url,
     uses_transaction_pooler,
 )
@@ -49,12 +50,16 @@ class Settings(BaseSettings):
     db_host: str = Field(default="", alias="DB_HOST")
     db_port: int = Field(default=5432, alias="DB_PORT")
     db_name: str = Field(default="", alias="DB_NAME")
+    # Neon: DATABASE_URL = direct; DATABASE_URL_POOLED = PgBouncer for the API.
     database_url: str = Field(default="", alias="DATABASE_URL")
-    database_url_direct: str = Field(default="", alias="DATABASE_URL_DIRECT")
+    database_url_pooled: str = Field(default="", alias="DATABASE_URL_POOLED")
 
-    supabase_url: str = Field(alias="SUPABASE_URL")
-    supabase_secret_key: str = Field(alias="SUPABASE_SECRET_KEY")
-    supabase_storage_bucket: str = Field(alias="SUPABASE_STORAGE_BUCKET")
+    # Neon Object Storage (S3-compatible)
+    aws_access_key_id: str = Field(alias="AWS_ACCESS_KEY_ID")
+    aws_secret_access_key: str = Field(alias="AWS_SECRET_ACCESS_KEY")
+    aws_endpoint_url_s3: str = Field(alias="AWS_ENDPOINT_URL_S3")
+    aws_region: str = Field(alias="AWS_REGION")
+    storage_bucket: str = Field(alias="S3_BUCKET")
     max_upload_size_mb: int = Field(alias="MAX_UPLOAD_SIZE_MB")
 
     google_api_key: str = Field(default="", alias="GOOGLE_API_KEY")
@@ -148,7 +153,9 @@ class Settings(BaseSettings):
 
     @property
     def resolved_database_url(self) -> str:
-        """App/runtime URL — prefer pooled (`DB_PORT=6543` or `DATABASE_URL`)."""
+        """App/runtime URL — prefer `DATABASE_URL_POOLED`, else `DATABASE_URL`."""
+        if self.database_url_pooled.strip():
+            return self.database_url_pooled.strip()
         if self.database_url.strip():
             return self.database_url.strip()
         return self._database_url_from_parts()
@@ -156,11 +163,15 @@ class Settings(BaseSettings):
     @property
     def resolved_database_url_direct(self) -> str:
         """Direct Postgres for Alembic + LangGraph checkpointer (not PgBouncer)."""
-        if self.database_url_direct.strip():
-            return self.database_url_direct.strip()
-        if self.db_port == 6543 and self.db_host:
-            return self._database_url_from_parts(port=5432)
-        return self.resolved_database_url
+        direct = self.database_url.strip()
+        if direct and not uses_transaction_pooler(direct):
+            return direct
+        if direct:
+            return to_direct_database_url(direct)
+        pooled = self.resolved_database_url
+        if uses_transaction_pooler(pooled):
+            return to_direct_database_url(pooled)
+        return pooled
 
     @property
     def uses_transaction_pooler(self) -> bool:

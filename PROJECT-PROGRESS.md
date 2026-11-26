@@ -53,7 +53,7 @@ Docs: http://127.0.0.1:8000/api/docs
 - [x] Git at repo root; per-app `.env` / `.env.example` gitignored correctly
 - [x] Next.js + Tailwind + shadcn scaffold
 - [x] FastAPI uv project (Python 3.13)
-- [x] Supabase Postgres connection (split `DB_*` vars, special-char password support)
+- [x] Neon Postgres connection (split `DB_*` vars / `DATABASE_URL`, pooler→direct helpers)
 - [x] Alembic migrations (no lifespan `create_all`)
 - [x] `uv run dev` defaults (`API_HOST` / `API_PORT`)
 - [x] Health endpoint
@@ -85,7 +85,7 @@ Docs: http://127.0.0.1:8000/api/docs
 
 ## Phase 2 — Documents & Storage
 
-- [x] Private Supabase Storage bucket wired (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`, bucket name)
+- [x] Private Neon Object Storage bucket wired (`AWS_*` S3 creds + `STORAGE_BUCKET`)
 - [x] `documents` table + Alembic migration
 - [x] Upload / list / get / download (signed URL) / delete APIs with ownership
 - [x] User-scoped storage paths `{user_id}/{document_id}/{filename}`
@@ -122,7 +122,7 @@ Goal: user connects MySQL/Postgres and browses schema (read-only).
 - [ ] `data_sources` model + migration (`user_id`, type, encrypted/config fields)
 - [ ] APIs: create / list / get / delete / test connection / list schema
 - [ ] MySQL connector (SQLAlchemy)
-- [ ] Postgres connector (SQLAlchemy) for *user* DBs (separate from app Supabase DB)
+- [ ] Postgres connector (SQLAlchemy) for *user* DBs (separate from app Neon DB)
 - [ ] Schema discovery (tables, columns)
 - [ ] Read-only SQL execution with limits/timeouts
 - [ ] SQLGlot validation
@@ -222,7 +222,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Deploy separate Vercel projects (client + server Container); set Production/Preview env per project
 - [x] Backend Dockerfile + per-app `docker-compose.yml` (uv Python 3.13 image; optional `RUN_MIGRATIONS`; no shared root compose)
 - [ ] Optional: keep Docker host as alternate deploy path
-- [ ] Production env secrets (JWT, Supabase, Resend, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)
+- [ ] Production env secrets (JWT, Neon DB + Object Storage, Resend, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)
 - [ ] CORS / `PASSWORD_RESET_URL_BASE` for the Vercel deployment origin (same-origin `/api` cookies use Lax)
 - [x] Minimal marketing landing (`/`) with SVG logo + animated SVG hero charts + onboarding strip
 - [x] Privacy Policy + Terms pages (placeholder operator details in `siteConfig.legal`)

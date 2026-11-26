@@ -1,8 +1,8 @@
 # InsightFlow Server
 
-Python FastAPI backend for InsightFlow AI (uv + Supabase PostgreSQL/Storage).
+Python FastAPI backend for InsightFlow AI (uv + Neon PostgreSQL / Object Storage).
 
-Auth is implemented in this API (access + refresh tokens). Supabase Auth is not used.
+Auth is implemented in this API (access + refresh tokens). Neon Auth is not used.
 
 ## Requirements
 
