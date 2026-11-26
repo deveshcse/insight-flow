@@ -64,51 +64,70 @@ class Settings(BaseSettings):
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
     mistral_api_key: str = Field(default="", alias="MISTRAL_API_KEY")
     credentials_encryption_key: str = Field(alias="CREDENTIALS_ENCRYPTION_KEY")
-    default_llm_provider: str = Field(alias="DEFAULT_LLM_PROVIDER")
-    default_llm_model: str = Field(alias="DEFAULT_LLM_MODEL")
-    embedding_model: str = Field(alias="EMBEDDING_MODEL")
+    # Product defaults — override via env only when needed.
+    default_llm_provider: str = Field(default="google", alias="DEFAULT_LLM_PROVIDER")
+    default_llm_model: str = Field(
+        default="gemini-3.1-flash-lite", alias="DEFAULT_LLM_MODEL"
+    )
+    embedding_model: str = Field(
+        default="models/gemini-embedding-001", alias="EMBEDDING_MODEL"
+    )
     # Must match document_chunks.embedding Vector(n) + alembic migration.
-    embedding_dimensions: int = Field(alias="EMBEDDING_DIMENSIONS")
-    pdf_rag_top_k: int = Field(alias="PDF_RAG_TOP_K")
+    embedding_dimensions: int = Field(default=768, alias="EMBEDDING_DIMENSIONS")
+    pdf_rag_top_k: int = Field(default=8, alias="PDF_RAG_TOP_K")
     question_similarity_threshold: float = Field(
-        alias="QUESTION_SIMILARITY_THRESHOLD"
+        default=0.975, alias="QUESTION_SIMILARITY_THRESHOLD"
     )
 
-    langgraph_checkpoint: str = Field(alias="LANGGRAPH_CHECKPOINT")
-    hitl_enabled: bool = Field(alias="HITL_ENABLED")
-    hitl_row_threshold: int = Field(alias="HITL_ROW_THRESHOLD")
-    critic_max_revisions: int = Field(alias="CRITIC_MAX_REVISIONS")
-    explorer_max_retries: int = Field(alias="EXPLORER_MAX_RETRIES")
+    langgraph_checkpoint: str = Field(
+        default="postgres", alias="LANGGRAPH_CHECKPOINT"
+    )
+    hitl_enabled: bool = Field(default=True, alias="HITL_ENABLED")
+    hitl_row_threshold: int = Field(default=25000, alias="HITL_ROW_THRESHOLD")
+    critic_max_revisions: int = Field(default=0, alias="CRITIC_MAX_REVISIONS")
+    explorer_max_retries: int = Field(default=1, alias="EXPLORER_MAX_RETRIES")
     quality_auto_apply_confidence: float = Field(
-        alias="QUALITY_AUTO_APPLY_CONFIDENCE"
+        default=0.8, alias="QUALITY_AUTO_APPLY_CONFIDENCE"
     )
-    quality_use_llm: bool = Field(alias="QUALITY_USE_LLM")
+    quality_use_llm: bool = Field(default=False, alias="QUALITY_USE_LLM")
     run_legacy_quality_pipeline: bool = Field(
-        alias="RUN_LEGACY_QUALITY_PIPELINE"
+        default=False, alias="RUN_LEGACY_QUALITY_PIPELINE"
     )
-    file_profile_use_llm: bool = Field(alias="FILE_PROFILE_USE_LLM")
-    file_profile_rows_per_chunk: int = Field(alias="FILE_PROFILE_ROWS_PER_CHUNK")
+    file_profile_use_llm: bool = Field(default=True, alias="FILE_PROFILE_USE_LLM")
+    file_profile_rows_per_chunk: int = Field(
+        default=250, alias="FILE_PROFILE_ROWS_PER_CHUNK"
+    )
     file_profile_max_prompt_chars: int = Field(
-        alias="FILE_PROFILE_MAX_PROMPT_CHARS"
+        default=50000, alias="FILE_PROFILE_MAX_PROMPT_CHARS"
     )
 
-    langsmith_tracing: bool = Field(alias="LANGSMITH_TRACING")
+    langsmith_tracing: bool = Field(default=False, alias="LANGSMITH_TRACING")
     langsmith_api_key: str = Field(default="", alias="LANGSMITH_API_KEY")
-    langsmith_project: str = Field(alias="LANGSMITH_PROJECT")
+    langsmith_project: str = Field(
+        default="insight-flow-local", alias="LANGSMITH_PROJECT"
+    )
     langsmith_workspace_id: str = Field(
         default="", alias="LANGSMITH_WORKSPACE_ID"
     )
     langsmith_endpoint: str = Field(default="", alias="LANGSMITH_ENDPOINT")
 
-    log_level: str = Field(alias="LOG_LEVEL")
-    log_dir: str = Field(alias="LOG_DIR")
-    log_file_max_mb: int = Field(alias="LOG_FILE_MAX_MB")
-    log_file_backup_count: int = Field(alias="LOG_FILE_BACKUP_COUNT")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    log_dir: str = Field(default="logs", alias="LOG_DIR")
+    log_file_max_mb: int = Field(default=10, alias="LOG_FILE_MAX_MB")
+    log_file_backup_count: int = Field(default=5, alias="LOG_FILE_BACKUP_COUNT")
 
-    api_read_cache_enabled: bool = Field(alias="API_READ_CACHE_ENABLED")
-    api_read_cache_ttl_seconds: int = Field(alias="API_READ_CACHE_TTL_SECONDS")
-    api_read_cache_max_entries: int = Field(alias="API_READ_CACHE_MAX_ENTRIES")
-    auth_user_cache_ttl_seconds: int = Field(alias="AUTH_USER_CACHE_TTL_SECONDS")
+    api_read_cache_enabled: bool = Field(
+        default=True, alias="API_READ_CACHE_ENABLED"
+    )
+    api_read_cache_ttl_seconds: int = Field(
+        default=60, alias="API_READ_CACHE_TTL_SECONDS"
+    )
+    api_read_cache_max_entries: int = Field(
+        default=2048, alias="API_READ_CACHE_MAX_ENTRIES"
+    )
+    auth_user_cache_ttl_seconds: int = Field(
+        default=60, alias="AUTH_USER_CACHE_TTL_SECONDS"
+    )
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -1168,7 +1168,7 @@ npm run dev
 
 **Docker notes:**
 - **No shared root compose / env / `vercel.json`.** Each app owns its `docker-compose.yml` and `.env`.
-- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only — required keys (e.g. `APP_*`, `API_*`, `CORS_ORIGINS`, auth, Supabase, LLM defaults, HITL/cache/logging) have **no Python Field defaults**; missing values fail at boot.
+- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only. **Secrets / deploy keys** (`APP_*`, `API_*`, `CORS_ORIGINS`, auth, Supabase, encryption, provider API keys) fail at boot if missing. **Product knobs** (default LLM, embeddings/RAG, HITL, critic/explorer retries, quality/file-profile, LangGraph checkpoint, API read cache, logging, LangSmith project/tracing flag) have Field defaults in `app/core/config.py` and need not appear in `.env` unless overriding.
 - **API (Vercel Container):** Root Directory = `insight-flow-server`; uses `Dockerfile.vercel` (`$PORT`). Set project env `PORT=8000`. Do **not** set `RUN_MIGRATIONS=true` on every cold start.
 - **Web:** Node 24 Alpine standalone; bake `NEXT_PUBLIC_*` from `insight-flow-client/.env`. Does **not** start the API. Deploy as its own Vercel/Next project with `NEXT_PUBLIC_API_URL=https://<backend-host>/api`.
 - FastAPI mounts all routes under `/api` so local, Docker, and hosted deploys share one path shape. Backend `CORS_ORIGINS` must list the frontend origin(s). Cross-origin refresh cookies need `SameSite=None; Secure` if origins differ.
@@ -1181,39 +1181,22 @@ Minimum env to actually answer questions:
 - At least one LLM path: server `GOOGLE_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `MISTRAL_API_KEY`, **or** users paste keys in Settings (BYOK). `CREDENTIALS_ENCRYPTION_KEY` is required (no JWT fallback).
 - Client requires `NEXT_PUBLIC_APP_URL` + `NEXT_PUBLIC_API_URL` in `.env` / `.env.local` (no hardcoded fallbacks).
 
-Optional agent controls:
+Product knobs (defaults in `app/core/config.py`; env override optional):
 
-- `LANGGRAPH_CHECKPOINT=postgres` (default) or `memory`
-- `HITL_ENABLED=true` / `HITL_ROW_THRESHOLD=25000` (set `0` to always require AG-UI approval)
-- `CRITIC_MAX_REVISIONS=1`
-- `EXPLORER_MAX_RETRIES=1` (sandbox self-repair attempts)
-- `CRITIC_MAX_REVISIONS=0` (no explorer bounce by default)
-- `FILE_PROFILE_USE_LLM=true` / `FILE_PROFILE_ROWS_PER_CHUNK=250` / `FILE_PROFILE_MAX_PROMPT_CHARS=50000` (STEP 0 drops sample rows when over budget, then skips)
 - `DEFAULT_LLM_PROVIDER=google` / `DEFAULT_LLM_MODEL=gemini-3.1-flash-lite`
-- `EMBEDDING_MODEL=models/gemini-embedding-001` / `EMBEDDING_DIMENSIONS=768` / `PDF_RAG_TOP_K=8`
+- `EMBEDDING_MODEL=models/gemini-embedding-001` / `EMBEDDING_DIMENSIONS=768` / `PDF_RAG_TOP_K=8` / `QUESTION_SIMILARITY_THRESHOLD=0.975`
+- `LANGGRAPH_CHECKPOINT=postgres` (or `memory`)
+- `HITL_ENABLED=true` / `HITL_ROW_THRESHOLD=25000` (set `0` to always require AG-UI approval)
+- `CRITIC_MAX_REVISIONS=0` (no explorer bounce by default) / `EXPLORER_MAX_RETRIES=1`
+- `FILE_PROFILE_USE_LLM=true` / `FILE_PROFILE_ROWS_PER_CHUNK=250` / `FILE_PROFILE_MAX_PROMPT_CHARS=50000`
 - `RUN_LEGACY_QUALITY_PIPELINE=false` / `QUALITY_USE_LLM=false` / `QUALITY_AUTO_APPLY_CONFIDENCE=0.8`
+- Logging: `LOG_LEVEL=INFO` / `LOG_DIR=logs` / `LOG_FILE_MAX_MB=10` / `LOG_FILE_BACKUP_COUNT=5` → `insight-flow-server/logs/insight-flow.log`
+- API read cache: `API_READ_CACHE_ENABLED=true` / `TTL=60` / `MAX_ENTRIES=2048` / `AUTH_USER_CACHE_TTL_SECONDS=60`
 
 Optional LangSmith latency tracing:
 
-- `LANGSMITH_TRACING=true`
-- `LANGSMITH_API_KEY` — prefer Tracing Only (`lsv2_tr_…`)
-- `LANGSMITH_PROJECT=insight-flow-local`
-- `LANGSMITH_WORKSPACE_ID` — if the key spans multiple workspaces
-- `LANGSMITH_ENDPOINT` — non-US region only
-
-Durable server logs (rotating file; survives terminal scroll):
-
-- Default file: `insight-flow-server/logs/insight-flow.log`
-- `LOG_LEVEL=INFO` / `LOG_DIR=logs` / `LOG_FILE_MAX_MB=10` / `LOG_FILE_BACKUP_COUNT=5`
-- `prepare_columns` and unhandled errors write full tracebacks there
-
-API read cache (in-process TTL for user-scoped DB GETs):
-
-- `API_READ_CACHE_ENABLED=true` (default)
-- `API_READ_CACHE_TTL_SECONDS=60`
-- `API_READ_CACHE_MAX_ENTRIES=2048`
-- `AUTH_USER_CACHE_TTL_SECONDS=60` — caches `GET /auth/me` profile (invalidated on password reset); other routes trust the access JWT
-- Covers documents / conversations / reports list+detail and LLM credentials/providers; invalidated on matching writes
+- `LANGSMITH_TRACING=false` by default; set `true` + `LANGSMITH_API_KEY` (prefer Tracing Only `lsv2_tr_…`)
+- `LANGSMITH_PROJECT=insight-flow-local` (default) / `LANGSMITH_WORKSPACE_ID` / `LANGSMITH_ENDPOINT`
 
 ---
 
