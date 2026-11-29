@@ -16,10 +16,11 @@ export default async function ResetPasswordPage({
 
   return (
     <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10">
-      <RedirectIfAuthenticated redirectTo="/app" />
-      <div className="w-full max-w-sm">
-        <ResetPasswordForm token={token} />
-      </div>
+      <RedirectIfAuthenticated redirectTo="/app">
+        <div className="w-full max-w-sm">
+          <ResetPasswordForm token={token} />
+        </div>
+      </RedirectIfAuthenticated>
     </div>
   )
 }
