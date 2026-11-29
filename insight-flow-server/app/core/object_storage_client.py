@@ -11,8 +11,8 @@ from app.core.config import get_settings
 def get_object_storage_client() -> BaseClient:
     """S3-compatible client pointed at Neon Object Storage."""
     settings = get_settings()
-    access_key = settings.aws_access_key_id.strip()
-    secret_key = settings.aws_secret_access_key.strip()
+    access_key = settings.s3_access_key_id.strip()
+    secret_key = settings.s3_secret_access_key.strip()
     endpoint = settings.aws_endpoint_url_s3.strip()
     region = settings.aws_region.strip()
     if not access_key or not secret_key or not endpoint or not region:

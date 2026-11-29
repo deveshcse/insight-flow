@@ -57,9 +57,9 @@ class Settings(BaseSettings):
     database_url: str = Field(default="", alias="DATABASE_URL")
     database_url_pooled: str = Field(default="", alias="DATABASE_URL_POOLED")
 
-    # Neon Object Storage (S3-compatible)
-    aws_access_key_id: str = Field(alias="AWS_ACCESS_KEY_ID")
-    aws_secret_access_key: str = Field(alias="AWS_SECRET_ACCESS_KEY")
+    # Neon Object Storage (S3-compatible). S3_* keys avoid Vercel AWS_* stripping.
+    s3_access_key_id: str = Field(alias="S3_ACCESS_KEY_ID")
+    s3_secret_access_key: str = Field(alias="S3_SECRET_ACCESS_KEY")
     aws_endpoint_url_s3: str = Field(alias="AWS_ENDPOINT_URL_S3")
     aws_region: str = Field(alias="AWS_REGION")
     storage_bucket: str = Field(alias="S3_BUCKET")
