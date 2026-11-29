@@ -12,19 +12,18 @@ def set_refresh_cookie(response: Response, refresh_token: str) -> None:
         key=REFRESH_COOKIE_NAME,
         value=refresh_token,
         httponly=True,
-        secure=settings.app_env != "development",
-        samesite="lax",
+        secure=True,
+        samesite="none",
         max_age=max_age,
         path="/",
     )
 
 
 def clear_refresh_cookie(response: Response) -> None:
-    settings = get_settings()
     response.delete_cookie(
         key=REFRESH_COOKIE_NAME,
         path="/",
-        secure=settings.app_env != "development",
-        samesite="lax",
+        secure=True,
+        samesite="none",
         httponly=True,
     )

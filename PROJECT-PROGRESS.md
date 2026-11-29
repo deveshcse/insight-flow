@@ -223,7 +223,8 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Backend Dockerfile + per-app `docker-compose.yml` (uv Python 3.13 image; optional `RUN_MIGRATIONS`; no shared root compose)
 - [ ] Optional: keep Docker host as alternate deploy path
 - [ ] Production env secrets (JWT, Neon DB + Object Storage, Brevo SMTP, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)
-- [ ] CORS / `PASSWORD_RESET_URL_BASE` for the Vercel deployment origin (same-origin `/api` cookies use Lax)
+- [x] Refresh cookie always `SameSite=None; Secure` (SPA/API separate origins locally and on Vercel)
+- [ ] Confirm Vercel API env: `CORS_ORIGINS` + `PASSWORD_RESET_URL_BASE` match the live client origin; `APP_ENV=production`
 - [x] Minimal marketing landing (`/`) with SVG logo + animated SVG hero charts + onboarding strip
 - [x] Privacy Policy + Terms pages (placeholder operator details in `siteConfig.legal`)
 - [ ] Cookie consent banner + GA4 (when Measurement ID exists)

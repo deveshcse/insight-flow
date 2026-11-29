@@ -373,7 +373,7 @@ sequenceDiagram
 | Password hash | `core/security.py` | Argon2 hash/verify |
 | JWT | `core/security.py` | Create/verify access tokens |
 | Opaque tokens | `core/token_utils.py` | Generate + SHA-256 hash for refresh/reset |
-| Cookies | `core/cookies.py` | Set/clear httponly refresh cookie |
+| Cookies | `core/cookies.py` | Set/clear httponly refresh cookie (`SameSite=None; Secure` — SPA/API always separate origins) |
 | Deps | `core/dependencies.py` | `get_current_user` from Bearer JWT claims only (no DB) |
 | Access JWT | `core/security.py` | `sub` + `email` + optional `name`; `user_from_access_payload` |
 | `/auth/me` | `auth_service.get_me` | DB profile + `auth_user_cache` |
@@ -1088,10 +1088,10 @@ flowchart TB
 | Pandas sandbox + boolean AST lint + explorer self-repair retries | Long-term analytical preference memory (`memories`) |
 | Per-user LLM BYOK (`user_llm_credentials` + `/app/settings`; major providers) | Vertex service-account / Azure Entra OAuth BYOK |
 | TPM-capped LLM payloads (`llm_payloads` + slim `frames_catalog`; full results stay in state/UI) | Further prompt compression / shared catalog cache across nodes |
-| Chart specs + Recharts | Production cookie/CORS hardening beyond same-origin Vercel |
+| Chart specs + Recharts; cross-origin refresh `SameSite=None` when needed | Further cookie partitioning / CHIPS if browsers tighten third-party rules |
 | Backend + frontend Docker images + **per-app** compose (no shared root stack) | Wire production secrets in each Vercel project |
 | Per-app Docker + env (no shared root compose / root env / root `vercel.json`) | Confirm Fluid maxDuration / plan limits for long AG-UI runs |
-| `Dockerfile.vercel` (multi-stage + `$PORT`) for separate backend Container project | Cross-origin refresh cookies if frontend/backend are different origins (`SameSite=Lax` today) |
+| `Dockerfile.vercel` + refresh cookie always `SameSite=None; Secure` | Keep `APP_ENV=production` on the API deploy |
 | Minimal marketing landing (`/`) + Privacy/Terms + shared SVG `SiteLogo` | Cookie consent + GA4 when analytics is added; real legal entity copy |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
@@ -1171,7 +1171,7 @@ npm run dev
 - **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only. **Secrets / deploy keys** (`APP_*`, `API_*`, `CORS_ORIGINS`, auth, Brevo SMTP `SMTP_*`/`FROM_EMAIL`, Neon `DATABASE_URL`/`DATABASE_URL_POOLED` + Object Storage `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`/`AWS_ENDPOINT_URL_S3`/`AWS_REGION`/`S3_BUCKET`, encryption, provider API keys) fail at boot if missing. **Product knobs** (default LLM, embeddings/RAG, HITL, critic/explorer retries, quality/file-profile, LangGraph checkpoint, API read cache, logging, LangSmith project/tracing flag) have Field defaults in `app/core/config.py` and need not appear in `.env` unless overriding.
 - **API (Vercel Container):** Root Directory = `insight-flow-server`; uses `Dockerfile.vercel` (`$PORT`). Set project env `PORT=8000`. Do **not** set `RUN_MIGRATIONS=true` on every cold start.
 - **Web:** Node 24 Alpine standalone; bake `NEXT_PUBLIC_*` from `insight-flow-client/.env`. Does **not** start the API. Deploy as its own Vercel/Next project with `NEXT_PUBLIC_API_URL=https://<backend-host>/api`.
-- FastAPI mounts all routes under `/api` so local, Docker, and hosted deploys share one path shape. Backend `CORS_ORIGINS` must list the frontend origin(s). Cross-origin refresh cookies need `SameSite=None; Secure` if origins differ.
+- FastAPI mounts all routes under `/api` so local, Docker, and hosted deploys share one path shape. Backend `CORS_ORIGINS` must list the frontend origin(s) exactly (no trailing slash). Refresh cookie is always `SameSite=None; Secure` (SPA and API are separate origins locally and in deploy). Set `APP_ENV=production` on the API deploy.
 
 Minimum env to actually answer questions:
 
