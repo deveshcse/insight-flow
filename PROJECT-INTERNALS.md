@@ -328,7 +328,7 @@ flowchart TB
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
 | Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
-| Marketing | `app/(marketing)` layout wraps header/footer; home is header + hero (CSV/PDF agent copy, CTAs, CSS-animated SVG charts) + Upload/Ask/Keep onboarding + capability strip (CSV pipeline, PDF RAG, live steps, charts/reports, prep, BYOK); `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
+| Marketing | `app/(marketing)` layout wraps header/footer; home is header + hero (CSV/PDF agent copy, CTAs, CSS-animated SVG charts) + Upload/Ask/Keep onboarding + capability strip (CSV pipeline, PDF RAG, live steps, charts/reports, prep, BYOK); auth-aware CTAs via `useIsLoggedIn` (`MarketingHeaderActions` / `MarketingHeroCtas` / `MarketingFooterLinks`) show **Continue → `/app`** when logged in (hide Log in / Get started / Sign up); `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
 
 ---
 
@@ -390,6 +390,8 @@ sequenceDiagram
 ### Frontend auth UX
 
 - Forms call `useLogin` / `useRegister` → store token → redirect `/app`
+- `RedirectIfAuthenticated` wraps `/login` and `/register` forms: waits for bootstrap, then `replace`s to `/app` (or `?next=`) when a session exists — register/login UI is not shown while logged in
+- Marketing surfaces use `useIsLoggedIn` so a signed-in visitor sees **Continue** instead of Log in / register CTAs
 - Shared `refreshAccessToken`: axios 401 retry, bootstrap, and `useAguiRun` preflight (HttpAgent does not use axios)
 - `ensureAccessToken` refreshes when the JWT is missing or within ~60s of `exp` so long AG-UI runs start with a live Bearer token
 - Failed refresh clears auth only if no still-valid access token remains (avoids race wiping a successful sibling refresh)
@@ -1092,7 +1094,7 @@ flowchart TB
 | Backend + frontend Docker images + **per-app** compose (no shared root stack) | Wire production secrets in each Vercel project |
 | Per-app Docker + env (no shared root compose / root env / root `vercel.json`) | Confirm Fluid maxDuration / plan limits for long AG-UI runs |
 | `Dockerfile.vercel` + refresh cookie always `SameSite=None; Secure` | Keep `APP_ENV=production` on the API deploy |
-| Minimal marketing landing (`/`) + Privacy/Terms + shared SVG `SiteLogo` | Cookie consent + GA4 when analytics is added; real legal entity copy |
+| Minimal marketing landing (`/`) + Privacy/Terms + shared SVG `SiteLogo`; logged-in CTAs → Continue `/app`; `/login`+`/register` gated by `RedirectIfAuthenticated` | Cookie consent + GA4 when analytics is added; real legal entity copy |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |

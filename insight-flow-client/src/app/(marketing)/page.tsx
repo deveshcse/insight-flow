@@ -1,8 +1,6 @@
-import Link from "next/link"
-
-import { Button } from "@/components/ui/button"
 import { siteConfig } from "@/config/site"
 import { HeroCharts } from "@/features/marketing/components/hero-charts"
+import { MarketingHeroCtas } from "@/features/marketing/components/marketing-hero-ctas"
 import { OnboardingSteps } from "@/features/marketing/components/onboarding-steps"
 import { ProductCapabilities } from "@/features/marketing/components/product-capabilities"
 
@@ -28,12 +26,7 @@ export default function HomePage() {
               when you want them.
             </p>
             <div className="flex flex-wrap gap-3">
-              <Button asChild size="lg">
-                <Link href="/register">Get started</Link>
-              </Button>
-              <Button asChild size="lg" variant="outline">
-                <Link href="/login">Log in</Link>
-              </Button>
+              <MarketingHeroCtas />
             </div>
           </div>
           <HeroCharts />

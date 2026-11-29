@@ -1,7 +1,7 @@
 import Link from "next/link"
 
 import { SiteLogo } from "@/components/site-logo"
-import { Button } from "@/components/ui/button"
+import { MarketingHeaderActions } from "@/features/marketing/components/marketing-header-actions"
 
 export function MarketingHeader() {
   return (
@@ -11,12 +11,7 @@ export function MarketingHeader() {
           <SiteLogo />
         </Link>
         <nav className="flex items-center gap-2">
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/login">Log in</Link>
-          </Button>
-          <Button asChild size="sm">
-            <Link href="/register">Get started</Link>
-          </Button>
+          <MarketingHeaderActions />
         </nav>
       </div>
     </header>

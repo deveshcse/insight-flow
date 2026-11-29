@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import { SiteLogo } from "@/components/site-logo"
 import { siteConfig } from "@/config/site"
+import { MarketingFooterLinks } from "@/features/marketing/components/marketing-footer-links"
 
 export function MarketingFooter() {
   const year = new Date().getFullYear()
@@ -22,12 +23,7 @@ export function MarketingFooter() {
           <Link href="/terms" className="hover:text-foreground">
             Terms
           </Link>
-          <Link href="/login" className="hover:text-foreground">
-            Log in
-          </Link>
-          <Link href="/register" className="hover:text-foreground">
-            Sign up
-          </Link>
+          <MarketingFooterLinks />
         </nav>
       </div>
       <div className="border-t border-border/40">
