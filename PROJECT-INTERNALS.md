@@ -1180,7 +1180,7 @@ Minimum env to actually answer questions:
 - `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `S3_BUCKET`
 - At least one LLM path: server `GOOGLE_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `MISTRAL_API_KEY`, **or** users paste keys in Settings (BYOK). `CREDENTIALS_ENCRYPTION_KEY` is required (no JWT fallback).
 - Password-reset email: `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `FROM_EMAIL` (Brevo SMTP; `FROM_EMAIL` must be a verified Brevo sender) + `PASSWORD_RESET_URL_BASE`
-- Client requires `NEXT_PUBLIC_API_URL` in `.env` / `.env.local` (no hardcoded fallback). `NEXT_PUBLIC_APP_URL` is optional (defaults to `""`).
+- Client reads `NEXT_PUBLIC_APP_URL` + `NEXT_PUBLIC_API_URL` from `.env` / `.env.local` (both optional; empty string if unset).
 
 Product knobs (defaults in `app/core/config.py`; env override optional):
 
