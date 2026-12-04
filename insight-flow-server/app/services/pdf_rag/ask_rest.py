@@ -15,6 +15,10 @@ from app.repositories import conversations as conversation_repo
 from app.schemas.analysis import AgentStepPublic, AskResponse
 from app.services.conversation_docs import attach_and_set_active
 from app.services.pdf_rag.answer import citations_from_chunks, iter_pdf_rag_answer
+from app.services.pdf_rag.query_rewrite import (
+    load_recent_chat_history,
+    rewrite_followup_query,
+)
 from app.services.pdf_rag.retrieve import retrieve_chunks
 
 
@@ -73,18 +77,32 @@ async def ask_pdf_documents(
     )
     await session.commit()
 
+    chat_history = await load_recent_chat_history(
+        session,
+        conversation_id=conversation.id,
+        exclude_latest_user_text=question,
+    )
+    api_key, extras, keys_by_provider = await resolve_user_llm_credentials(
+        session, user_id=user.id, provider=None
+    )
+    with llm_override_scope(
+        None,
+        None,
+        api_key=api_key,
+        extras=extras,
+        keys_by_provider=keys_by_provider,
+    ):
+        retrieval_query = rewrite_followup_query(question, chat_history)
+
     hits = await retrieve_chunks(
         session,
         user_id=user.id,
         document_ids=[d.id for d in docs],
-        question=question,
+        question=retrieval_query,
     )
     filename_by_id = {str(d.id): d.filename for d in docs}
     citations = citations_from_chunks(hits, filename_by_id=filename_by_id)
 
-    api_key, extras, keys_by_provider = await resolve_user_llm_credentials(
-        session, user_id=user.id, provider=None
-    )
     with llm_override_scope(
         None,
         None,
@@ -103,6 +121,7 @@ async def ask_pdf_documents(
                     question=question,
                     chunks=hits,
                     filename_by_id=filename_by_id,
+                    chat_history=chat_history,
                 )
             ).strip() or "No answer was produced."
 

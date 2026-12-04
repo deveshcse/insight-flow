@@ -23,6 +23,10 @@ from app.services.agui_service.persist import persist_assistant_and_finish
 from app.services.agui_service.steps import STEP_PROGRESS_DETAIL
 from app.services.pdf_rag.answer import citations_from_chunks
 from app.services.pdf_rag.corpus import PdfCorpus, build_pdf_corpus
+from app.services.pdf_rag.query_rewrite import (
+    load_recent_chat_history,
+    rewrite_followup_query,
+)
 from app.services.pdf_rag.tool_loop import iter_pdf_answer_events
 from app.services.pdf_rag.tools import build_pdf_tools
 
@@ -55,15 +59,24 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
     ):
         yield chunk
 
+    chat_history = await load_recent_chat_history(
+        ctx.session,
+        conversation_id=ctx.conversation_id,
+        exclude_latest_user_text=ctx.question,
+    )
+
+    def _rewrite() -> str:
+        with llm_override_scope(ctx.llm_provider, ctx.llm_model, api_key=ctx.llm_api_key, extras=ctx.llm_extras, keys_by_provider=ctx.llm_keys_by_provider):
+            return rewrite_followup_query(ctx.question, chat_history)
+
+    retrieval_query = await loop.run_in_executor(None, _rewrite)
     chunks = await chunk_repo.load_chunks_with_embeddings(
         ctx.session, user_id=ctx.user.id, document_ids=document_ids
     )
-    corpus = await loop.run_in_executor(
-        None, lambda: _build_corpus(chunks, filename_by_id)
-    )
+    corpus = await loop.run_in_executor(None, lambda: _build_corpus(chunks, filename_by_id))
     top_k = get_settings().pdf_rag_top_k
     hits = await loop.run_in_executor(
-        None, lambda: corpus.search(ctx.question, top_k=top_k)
+        None, lambda: corpus.search(retrieval_query, top_k=top_k)
     )
 
     for chunk in tracker.finish(
@@ -106,6 +119,7 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
                         corpus=corpus,
                         tools=build_pdf_tools(corpus),
                         max_rounds=get_settings().pdf_rag_max_tool_rounds,
+                        chat_history=chat_history,
                     )
                     for event in events:
                         if event.kind == "token":
@@ -168,16 +182,8 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
 
     ctx.final_state = {
         "steps": [
-            {
-                "agent": "data_prep",
-                "status": "completed",
-                "detail": f"Retrieved {len(hits)} excerpt(s)",
-            },
-            {
-                "agent": "synthesizer",
-                "status": "completed",
-                "detail": f"PDF tools · {len(citations)} citation(s)",
-            },
+            {"agent": "data_prep", "status": "completed", "detail": f"Retrieved {len(hits)} excerpt(s)"},
+            {"agent": "synthesizer", "status": "completed", "detail": f"PDF tools · {len(citations)} citation(s)"},
         ],
         "used_documents": used_documents,
         "pdf_citations": citations,
@@ -191,10 +197,7 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
         "critic_notes": "pdf_rag",
     }
     async for chunk in persist_assistant_and_finish(
-        ctx,
-        answer=answer_text,
-        charts=[],
-        next_question=None,
+        ctx, answer=answer_text, charts=[], next_question=None
     ):
         yield chunk
     ctx.run_completed = True

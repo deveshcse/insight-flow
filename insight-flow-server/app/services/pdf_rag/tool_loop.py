@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -17,18 +17,31 @@ from langchain_core.messages import (
 from langchain_core.tools import BaseTool
 
 from app.llm.provider import get_chat_model
-from app.services.pdf_rag.answer import format_rag_context, iter_pdf_rag_answer
+from app.services.pdf_rag.answer import (
+    current_date_context,
+    format_rag_context,
+    history_to_messages,
+    iter_pdf_rag_answer,
+)
 from app.services.pdf_rag.corpus import PdfCorpus
 
 logger = logging.getLogger(__name__)
 
 PDF_TOOL_SYSTEM = """You answer questions about attached PDF documents. You have tools.
-- Start from the initial excerpts. If they are not enough, call tools.
+- Start from the initial excerpts and prior conversation turns. If they are not enough, call tools.
 - Find evidence with search_document_chunks; read context with get_page_text or get_section_text; use list_table_chunks and read_table for tables.
 - When the answer needs arithmetic, comparison, filtering, ranking, or any reasoning over table numbers, call compute_over_tables instead of calculating in your head.
+- Treat 'Present', 'Current', 'Ongoing', 'Till date' as today's date.
+- When asked about work experience or role durations, ALWAYS call calculate_experience_duration instead of doing date math in your head.
+- For total experience answers: list each role with its dates and computed months, count 'Present' roles up to today's date, and give two totals (all roles including internships, and professional roles only excluding internships), stating clearly which is which without assuming which one the user wants.
+- When the question is a follow-up that depends on earlier turns, use the conversation history and never reply that the document lacks information if earlier turns answer it.
 - The question may need conclusions the document never states outright. Derive them from the evidence, say what you derived, and cite the pages used.
-- If the documents do not contain enough information, say so plainly. Never invent figures.
+- If the documents and prior turns do not contain enough information, say so plainly. Never invent figures.
 - Cite sources inline like [p.12]. Be concise."""
+
+
+def build_pdf_tool_system_prompt() -> str:
+    return f"Current date: {current_date_context()}.\n\n{PDF_TOOL_SYSTEM}"
 
 
 @dataclass(frozen=True)
@@ -64,14 +77,23 @@ def _run_tool(tools_by_name: dict[str, BaseTool], call: dict[str, Any]) -> str:
         return f"Tool error: {exc}"
 
 
-def _initial_messages(question: str, hits: list[dict[str, Any]], filename_by_id: dict[str, str]) -> list[BaseMessage]:
+def _initial_messages(
+    question: str,
+    hits: list[dict[str, Any]],
+    filename_by_id: dict[str, str],
+    chat_history: Sequence[dict[str, str]] | None = None,
+) -> list[BaseMessage]:
     context = format_rag_context(hits, filename_by_id=filename_by_id)
     human = (
         f"Question:\n{question.strip()}\n\n"
         f"Initial excerpts:\n{context}\n\n"
         "Answer with [p.N] citations. Use tools if the excerpts are insufficient."
     )
-    return [SystemMessage(content=PDF_TOOL_SYSTEM), HumanMessage(content=human)]
+    return [
+        SystemMessage(content=build_pdf_tool_system_prompt()),
+        *history_to_messages(chat_history),
+        HumanMessage(content=human),
+    ]
 
 
 def iter_pdf_tool_answer(
@@ -81,13 +103,16 @@ def iter_pdf_tool_answer(
     corpus: PdfCorpus,
     tools: list[BaseTool],
     max_rounds: int,
+    chat_history: Sequence[dict[str, str]] | None = None,
 ) -> Iterator[PdfAnswerEvent]:
     """Stream answer tokens; run tool calls up to max_rounds, then force a final answer."""
     llm = get_chat_model(temperature=0.2)
     tools_by_name = {t.name: t for t in tools}
     bound_llm = llm.bind_tools(tools)
     filename_by_id = corpus.filename_by_id
-    messages = _initial_messages(question, hits, filename_by_id)
+    messages = _initial_messages(
+        question, hits, filename_by_id, chat_history=chat_history
+    )
 
     for round_index in range(max_rounds + 1):
         is_final_round = round_index >= max_rounds
@@ -119,6 +144,7 @@ def iter_pdf_answer_events(
     corpus: PdfCorpus,
     tools: list[BaseTool],
     max_rounds: int,
+    chat_history: Sequence[dict[str, str]] | None = None,
 ) -> Iterator[PdfAnswerEvent]:
     """Tool loop with fallback to the single-shot answer if tools fail before any text."""
     emitted_text = False
@@ -129,6 +155,7 @@ def iter_pdf_answer_events(
             corpus=corpus,
             tools=tools,
             max_rounds=max_rounds,
+            chat_history=chat_history,
         ):
             if event.kind == "token":
                 emitted_text = True
@@ -143,5 +170,6 @@ def iter_pdf_answer_events(
         question=question,
         chunks=hits,
         filename_by_id=corpus.filename_by_id,
+        chat_history=chat_history,
     ):
         yield PdfAnswerEvent("token", delta)

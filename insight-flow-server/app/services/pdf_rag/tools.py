@@ -9,6 +9,9 @@ from langchain_core.tools import BaseTool, tool
 
 from app.connectors.pandas_explorer import PandasExplorerError, execute_pandas_code
 from app.services.pdf_rag.corpus import PdfCorpus
+from app.services.pdf_rag.experience_duration import (
+    calculate_experience_duration as compute_experience_duration,
+)
 from app.services.pdf_rag.table_parse import table_to_dataframe
 
 MAX_TOOL_OUTPUT_CHARS = 6_000
@@ -141,6 +144,18 @@ def build_pdf_tools(corpus: PdfCorpus) -> list[BaseTool]:
             payload["stdout"] = outcome["stdout"]
         return _truncate(json.dumps(payload, default=str, ensure_ascii=False), MAX_TOOL_OUTPUT_CHARS)
 
+    @tool
+    def calculate_experience_duration(roles: list[dict[str, Any]]) -> str:
+        """Deterministically compute per-role months, merged total months (including internships), and merged professional months (excluding internships). Pass a list of objects with keys: role, company, start, end_or_present (use 'Present' for ongoing roles), and type (e.g. 'internship', 'full-time', 'freelance'). Never do date math in your head."""
+        try:
+            summary = compute_experience_duration(roles)
+        except (ValueError, TypeError) as exc:
+            return f"Duration error: {exc}"
+        return _truncate(
+            json.dumps(summary, default=str, ensure_ascii=False),
+            MAX_TOOL_OUTPUT_CHARS,
+        )
+
     return [
         search_document_chunks,
         get_page_text,
@@ -148,4 +163,5 @@ def build_pdf_tools(corpus: PdfCorpus) -> list[BaseTool]:
         list_table_chunks,
         read_table,
         compute_over_tables,
+        calculate_experience_duration,
     ]

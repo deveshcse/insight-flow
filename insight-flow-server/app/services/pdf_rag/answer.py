@@ -2,20 +2,53 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from datetime import datetime
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.llm.provider import get_chat_model
 
-_SYSTEM = """You answer questions using only the provided PDF excerpts.
+_SYSTEM_BASE = """You answer questions using only the provided PDF excerpts and prior conversation turns.
 Rules:
-- Base every claim on the excerpts; if evidence is missing, say so briefly.
+- Base every claim on the excerpts or earlier turns; if evidence is missing, say so briefly.
 - Cite sources inline like [p.12] using the page numbers given.
 - Prefer concise, direct answers. Use short bullet lists when helpful.
 - Do not invent page numbers, quotes, or facts outside the excerpts.
+- Treat 'Present', 'Current', 'Ongoing', 'Till date' as today's date.
+- When asked about total work experience:
+  1. List each role with its dates and computed months.
+  2. Count 'Present' / ongoing roles up to today's date.
+  3. Give two totals: all roles including internships, and professional roles only (excluding internships), and state clearly which is which. Do not assume which one the user wants.
+- When the question is a follow-up that depends on earlier turns, use the conversation history and never reply that the document lacks information if earlier turns answer it.
 """
+
+
+def current_date_context() -> str:
+    now = datetime.now().astimezone()
+    tz_label = now.tzname() or now.strftime("%z") or "UTC"
+    return f"{now.date().isoformat()} ({tz_label})"
+
+
+def build_pdf_rag_system_prompt() -> str:
+    return f"Current date: {current_date_context()}.\n\n{_SYSTEM_BASE}"
+
+
+def history_to_messages(
+    chat_history: Sequence[dict[str, str]] | None,
+) -> list[BaseMessage]:
+    messages: list[BaseMessage] = []
+    for turn in chat_history or []:
+        content = str(turn.get("content") or "").strip()
+        if not content:
+            continue
+        role = str(turn.get("role") or "").strip().lower()
+        if role == "user":
+            messages.append(HumanMessage(content=content))
+        elif role == "assistant":
+            messages.append(AIMessage(content=content))
+    return messages
 
 
 def format_rag_context(
@@ -44,6 +77,7 @@ def iter_pdf_rag_answer(
     question: str,
     chunks: list[dict[str, Any]],
     filename_by_id: dict[str, str],
+    chat_history: Sequence[dict[str, str]] | None = None,
 ) -> Iterator[str]:
     context = format_rag_context(chunks, filename_by_id=filename_by_id)
     human = (
@@ -51,10 +85,13 @@ def iter_pdf_rag_answer(
         f"Excerpts:\n{context}\n\n"
         "Write the answer with [p.N] citations."
     )
+    messages: list[BaseMessage] = [
+        SystemMessage(content=build_pdf_rag_system_prompt()),
+        *history_to_messages(chat_history),
+        HumanMessage(content=human),
+    ]
     llm = get_chat_model(temperature=0.2)
-    for chunk in llm.stream(
-        [SystemMessage(content=_SYSTEM), HumanMessage(content=human)]
-    ):
+    for chunk in llm.stream(messages):
         text = getattr(chunk, "content", None)
         if isinstance(text, str) and text:
             yield text
