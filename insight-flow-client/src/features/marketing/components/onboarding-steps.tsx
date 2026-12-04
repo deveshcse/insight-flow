@@ -1,3 +1,7 @@
+"use client"
+
+import { FadeUp } from "@/features/marketing/components/marketing-motion"
+
 const ONBOARDING_STEPS = [
   {
     step: "01",
@@ -24,20 +28,29 @@ export function OnboardingSteps() {
       aria-labelledby="onboarding-heading"
       className="mx-auto w-full max-w-5xl px-4 py-14 sm:px-6"
     >
-      <h2
-        id="onboarding-heading"
-        className="text-sm font-medium tracking-wide text-muted-foreground uppercase"
-      >
-        How it works
-      </h2>
+      <FadeUp>
+        <h2
+          id="onboarding-heading"
+          className="text-sm font-medium tracking-wide text-muted-foreground uppercase"
+        >
+          How it works
+        </h2>
+      </FadeUp>
       <ol className="mt-8 grid gap-8 sm:grid-cols-3 sm:gap-6">
-        {ONBOARDING_STEPS.map((item) => (
-          <li key={item.step} className="flex flex-col gap-2">
-            <span className="font-mono text-xs text-primary">{item.step}</span>
-            <h3 className="text-lg font-semibold tracking-tight">{item.title}</h3>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {item.description}
-            </p>
+        {ONBOARDING_STEPS.map((item, index) => (
+          <li key={item.step}>
+            <FadeUp
+              delay={index * 0.08}
+              className="flex flex-col gap-2"
+            >
+              <span className="font-mono text-xs text-primary">{item.step}</span>
+              <h3 className="text-lg font-semibold tracking-tight">
+                {item.title}
+              </h3>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                {item.description}
+              </p>
+            </FadeUp>
           </li>
         ))}
       </ol>

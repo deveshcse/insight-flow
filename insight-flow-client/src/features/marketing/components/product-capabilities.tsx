@@ -11,6 +11,7 @@ import {
 
 import { ChartBody } from "@/features/analysis/components/analysis-chart-body"
 import type { ChartSpec } from "@/features/analysis/types"
+import { FadeUp } from "@/features/marketing/components/marketing-motion"
 
 const PIPELINE_STEPS = [
   "Discovery",
@@ -44,7 +45,7 @@ export function ProductCapabilities() {
       className="border-t border-border/60 bg-muted/30"
     >
       <div className="mx-auto w-full max-w-5xl px-4 py-16 sm:px-6">
-        <div className="flex flex-col gap-2">
+        <FadeUp className="flex flex-col gap-2">
           <h2
             id="capabilities-heading"
             className="text-sm font-medium tracking-wide text-primary uppercase"
@@ -54,11 +55,14 @@ export function ProductCapabilities() {
           <p className="max-w-xl text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
             Built for real tabular data, native PDFs, and transparent agent runs.
           </p>
-        </div>
+        </FadeUp>
 
         <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-6">
           {/* Tile 1: CSV Agent Pipeline */}
-          <div className="flex flex-col justify-between gap-6 rounded-2xl border border-border/70 bg-card p-6 md:col-span-4">
+          <FadeUp
+            delay={0.04}
+            className="flex flex-col justify-between gap-6 rounded-2xl border border-border/70 bg-card p-6 transition-colors duration-200 hover:border-primary/40 md:col-span-4"
+          >
             <div className="flex flex-col gap-2">
               <div className="inline-flex w-fit items-center gap-2 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
                 <WorkflowIcon className="size-3.5" />
@@ -85,10 +89,13 @@ export function ProductCapabilities() {
                 </div>
               ))}
             </div>
-          </div>
+          </FadeUp>
 
           {/* Tile 2: Your models (BYOK) */}
-          <div className="flex flex-col justify-between gap-5 rounded-2xl border border-border/70 bg-card p-6 md:col-span-2">
+          <FadeUp
+            delay={0.08}
+            className="flex flex-col justify-between gap-5 rounded-2xl border border-border/70 bg-card p-6 transition-colors duration-200 hover:border-primary/40 md:col-span-2"
+          >
             <div className="flex flex-col gap-2">
               <div className="inline-flex w-fit items-center gap-2 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
                 <KeyRoundIcon className="size-3.5" />
@@ -111,10 +118,13 @@ export function ProductCapabilities() {
                 </span>
               ))}
             </div>
-          </div>
+          </FadeUp>
 
           {/* Tile 3: PDF Q&A */}
-          <div className="flex flex-col justify-between gap-5 rounded-2xl border border-border/70 bg-card p-6 md:col-span-2">
+          <FadeUp
+            delay={0.12}
+            className="flex flex-col justify-between gap-5 rounded-2xl border border-border/70 bg-card p-6 transition-colors duration-200 hover:border-primary/40 md:col-span-2"
+          >
             <div className="flex flex-col gap-2">
               <div className="inline-flex w-fit items-center gap-2 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
                 <FileTextIcon className="size-3.5" />
@@ -139,10 +149,13 @@ export function ProductCapabilities() {
                 “Operating margin expanded 210 bps YoY driven by enterprise renewals.”
               </p>
             </div>
-          </div>
+          </FadeUp>
 
           {/* Tile 4: Charts & Reports (uses real ChartBody) */}
-          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border/70 bg-card p-6 md:col-span-4">
+          <FadeUp
+            delay={0.16}
+            className="flex flex-col justify-between gap-4 rounded-2xl border border-border/70 bg-card p-6 transition-colors duration-200 hover:border-primary/40 md:col-span-4"
+          >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex flex-col gap-1.5">
                 <div className="inline-flex w-fit items-center gap-2 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
@@ -160,10 +173,13 @@ export function ProductCapabilities() {
             <div className="rounded-xl border border-border/60 bg-muted/20 p-3">
               <ChartBody chart={BENTO_CHART_SPEC} className="h-44" />
             </div>
-          </div>
+          </FadeUp>
 
           {/* Tile 5: Live agent visibility */}
-          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border/70 bg-card p-6 md:col-span-3">
+          <FadeUp
+            delay={0.2}
+            className="flex flex-col justify-between gap-4 rounded-2xl border border-border/70 bg-card p-6 transition-colors duration-200 hover:border-primary/40 md:col-span-3"
+          >
             <div className="flex flex-col gap-2">
               <div className="inline-flex w-fit items-center gap-2 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
                 <ActivityIcon className="size-3.5" />
@@ -180,10 +196,13 @@ export function ProductCapabilities() {
               <span className="text-foreground">run_pandas_query</span>
               <span>0.42s · 1,240 rows</span>
             </div>
-          </div>
+          </FadeUp>
 
           {/* Tile 6: Prep & quality */}
-          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border/70 bg-card p-6 md:col-span-3">
+          <FadeUp
+            delay={0.24}
+            className="flex flex-col justify-between gap-4 rounded-2xl border border-border/70 bg-card p-6 transition-colors duration-200 hover:border-primary/40 md:col-span-3"
+          >
             <div className="flex flex-col gap-2">
               <div className="inline-flex w-fit items-center gap-2 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
                 <CheckCircle2Icon className="size-3.5" />
@@ -208,7 +227,7 @@ export function ProductCapabilities() {
                 Ready
               </span>
             </div>
-          </div>
+          </FadeUp>
         </div>
       </div>
     </section>
