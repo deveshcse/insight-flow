@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 
-import { useAppQuery } from "@/hooks/use-app-query"
+import { useAuthenticatedQuery } from "@/hooks/use-authenticated-query"
 import {
   addReportItem,
   createReport,
@@ -22,7 +22,7 @@ import type {
 } from "@/features/reports/types"
 
 export function useReports(enabled = true) {
-  return useAppQuery<ReportSummary[]>(() => ({
+  return useAuthenticatedQuery<ReportSummary[]>(() => ({
     queryKey: reportKeys.lists(),
     queryFn: listReports,
     enabled,
@@ -31,7 +31,7 @@ export function useReports(enabled = true) {
 }
 
 export function useReport(reportId: string | null | undefined) {
-  return useAppQuery<ReportDetail>(() => ({
+  return useAuthenticatedQuery<ReportDetail>(() => ({
     queryKey: reportKeys.detail(reportId || "none"),
     queryFn: () => getReport(reportId!),
     enabled: Boolean(reportId),

@@ -1,7 +1,7 @@
 "use client"
 
 import { useAppMutation } from "@/hooks/use-app-mutation"
-import { useAppQuery } from "@/hooks/use-app-query"
+import { useAuthenticatedQuery } from "@/hooks/use-authenticated-query"
 import { analysisKeys } from "@/features/analysis/api/query-keys"
 import {
   deleteLlmCredential,
@@ -16,7 +16,7 @@ import type {
 } from "@/features/settings/types"
 
 export function useLlmCredentialsList() {
-  return useAppQuery<LlmCredentialsListResponse>(() => ({
+  return useAuthenticatedQuery<LlmCredentialsListResponse>(() => ({
     queryKey: settingsKeys.llmCredentials(),
     queryFn: listLlmCredentials,
     staleTime: 30_000,

@@ -20,7 +20,7 @@ import type {
   SaveColumnsRequest,
 } from "@/features/documents/types"
 import { useAppMutation } from "@/hooks/use-app-mutation"
-import { useAppQuery } from "@/hooks/use-app-query"
+import { useAuthenticatedQuery } from "@/hooks/use-authenticated-query"
 
 function apiErrorMessage(error: unknown, fallback: string) {
   if (!isAxiosError(error)) return fallback
@@ -33,7 +33,7 @@ export function useDocuments(
   enabled = true,
   options?: { refetchWhileIndexing?: boolean }
 ) {
-  return useAppQuery(() => ({
+  return useAuthenticatedQuery(() => ({
     queryKey: documentKeys.list(),
     queryFn: listDocuments,
     enabled,
@@ -52,7 +52,7 @@ export function useDocuments(
 }
 
 export function useDocument(documentId: string | null | undefined) {
-  return useAppQuery(() => ({
+  return useAuthenticatedQuery(() => ({
     queryKey: documentKeys.detail(documentId || "none"),
     queryFn: () => getDocument(documentId!),
     enabled: Boolean(documentId),

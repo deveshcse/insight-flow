@@ -2,6 +2,8 @@
 
 import { create } from "zustand"
 
+export const DASHBOARD_HEADER_ACTIONS_ID = "dashboard-header-actions"
+
 type DashboardHeaderState = {
   title: string
   busy: boolean

@@ -207,8 +207,8 @@ insight-flow/
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Minimal landing (`MarketingHeader` / hero SVG charts / `OnboardingSteps` / `ProductCapabilities` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id` (`/app/reports` redirects to `/app`) |
-| Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` shell outside `RestoreSession`; header + page content gated by session restore; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
-| Shared UI | `components/` | `SiteLogo`, `DashboardHeader`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `User`→`NavUser` → Settings, prompt composer, shadcn primitives |
+| Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `RestoreSession` leaf restores session without blocking layout/pages; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
+| Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `User`→`NavUser` → Settings, prompt composer, shadcn primitives |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 
@@ -320,12 +320,12 @@ flowchart TB
 |---------|-----------|
 | Access token | Zustand only (memory) — never localStorage |
 | Refresh token | HTTP-only cookie from API |
-| Session restore | `AuthBootstrap` + dashboard `RestoreSession` (gates inset content only so the sidebar shell can SSR) → shared `refreshAccessToken` |
+| Session restore | `AuthBootstrap` + renderless dashboard `RestoreSession` leaf → shared `refreshAccessToken`; authenticated queries use `useAuthenticatedQuery` (waits for access token + preserves `isLoading` for scoped skeletons) |
 | Token renewal | Shared single-flight refresh (`features/auth/lib/refresh-access-token.ts`); axios 401 + AG-UI preflight + bootstrap all use it |
-| Sidebar SSR | `AppSidebar` is a Server Component (logo + New chat); `NavReports` / `NavConversations` / `User` stay Client Components |
+| Shell SSR | `AppSidebar` and `DashboardHeader` are Server Components; only dynamic leaves (`DashboardHeaderTitle`, `NavReports`, `NavConversations`, `User`, `RestoreSession`) are Client Components |
 | Route protection | Client-side gate (not edge middleware). `proxy.ts` is currently a passthrough |
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
-| Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
+| Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatThreadSkeleton` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
 | Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
 | Marketing | `app/(marketing)` layout wraps header/footer; home is header + hero (CSV/PDF agent copy, CTAs, Tailwind-only animated `HeroDemo` embedding real `ChartBody`) + Upload/Ask/Keep onboarding + 6-column Bento Grid `ProductCapabilities` (CSV pipeline, BYOK, PDF RAG, real `ChartBody` chart/reports tile, live AG-UI visibility, prep & quality); auth-aware CTAs via `useIsLoggedIn` (`MarketingHeaderActions` / `MarketingHeroCtas` / `MarketingFooterLinks`) show **Continue → `/app`** when logged in (hide Log in / Get started / Sign up); `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
@@ -1009,9 +1009,9 @@ flowchart TB
 ### Journey B — Refresh page mid-session
 
 1. Access token gone (memory wiped)  
-2. Dashboard layout SSR’s sidebar shell (`AppSidebar`); inset shows `RestoreSession` spinner  
-3. `AuthBootstrap` / `RestoreSession` → `POST /auth/refresh` with cookie  
-4. New access token in Zustand; header + page content mount; CSR sidebar lists (`NavReports` / `NavConversations`) fetch  
+2. Dashboard layout SSR’s `AppSidebar`, `DashboardHeader` shell, and page chrome immediately (no full-pane spinner); only data slots show scoped loading (`ChatThreadSkeleton` for messages, sidebar list loaders, header title spinner)  
+3. Renderless `RestoreSession` → `POST /auth/refresh` with cookie  
+4. New access token in Zustand; `useAuthenticatedQuery` hooks (conversation, sidebar lists, documents, LLM options) fire cleanly with bearer token and replace their scoped skeletons  
 
 ### Journey C — Forgot password
 

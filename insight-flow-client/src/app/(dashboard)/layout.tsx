@@ -13,16 +13,15 @@ export default function DashboardLayout({
 }) {
   return (
     <SidebarProvider>
+      <RestoreSession />
       <AppSidebar />
       <SidebarInset className="relative min-h-0 overflow-hidden md:h-[calc(100svh-1rem)]">
-        <RestoreSession>
-          <div className="absolute inset-0 flex flex-col overflow-hidden">
-            <DashboardHeader />
-            <div className="relative min-h-0 flex-1 overflow-hidden">
-              {children}
-            </div>
+        <div className="absolute inset-0 flex flex-col overflow-hidden">
+          <DashboardHeader />
+          <div className="relative min-h-0 flex-1 overflow-hidden">
+            {children}
           </div>
-        </RestoreSession>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   )

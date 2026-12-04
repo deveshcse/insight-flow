@@ -9,7 +9,7 @@ import {
   type LlmChoice,
 } from "@/features/analysis/lib/llm-preference"
 import type { LlmOption, LlmOptionsResponse } from "@/features/analysis/types"
-import { useAppQuery } from "@/hooks/use-app-query"
+import { useAuthenticatedQuery } from "@/hooks/use-authenticated-query"
 import { analysisKeys } from "@/features/analysis/api/query-keys"
 
 const EMPTY_OPTIONS: LlmOption[] = []
@@ -42,7 +42,7 @@ function pickInitial(
 }
 
 export function useLlmOptions() {
-  const query = useAppQuery(() => ({
+  const query = useAuthenticatedQuery(() => ({
     queryKey: analysisKeys.llmOptions(),
     queryFn: fetchLlmOptions,
     staleTime: 5 * 60_000,

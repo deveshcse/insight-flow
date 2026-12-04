@@ -4,6 +4,7 @@ import {
   ChatEmptyState,
   ChatThread,
 } from "@/features/analysis/components/chat-thread"
+import { ChatThreadSkeleton } from "@/features/analysis/components/chat-thread-skeleton"
 import type {
   ChartSpec,
   ChatMessage,
@@ -15,6 +16,7 @@ import type {
 
 type ChatLivePaneProps = {
   isEmpty: boolean
+  isLoadingConversation: boolean
   hasAttachments: boolean
   starters: SuggestedQuestion[]
   startersLoading: boolean
@@ -38,6 +40,7 @@ type ChatLivePaneProps = {
 
 export function ChatLivePane({
   isEmpty,
+  isLoadingConversation,
   hasAttachments,
   starters,
   startersLoading,
@@ -58,6 +61,10 @@ export function ChatLivePane({
   onCancelApproval,
   onSuggestion,
 }: ChatLivePaneProps) {
+  if (isLoadingConversation) {
+    return <ChatThreadSkeleton />
+  }
+
   if (isEmpty) {
     return (
       <ChatEmptyState

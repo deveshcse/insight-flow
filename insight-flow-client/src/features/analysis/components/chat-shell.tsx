@@ -82,6 +82,12 @@ export function ChatShell({
     (!hasAssistantReply &&
       (liveSteps.length > 0 || liveTools.length > 0 || Boolean(statusLabel)))
   const showStreaming = Boolean(streamingText) && !hasAssistantReply
+  const isLoadingConversation =
+    Boolean(conversationId) &&
+    isLoading &&
+    messages.length === 0 &&
+    !showStreaming &&
+    !showLiveTrace
   const isEmpty =
     messages.length === 0 &&
     !showStreaming &&
@@ -136,6 +142,7 @@ export function ChatShell({
       <div className="relative min-h-0 flex-1 overflow-hidden pb-24">
         <ChatLivePane
           isEmpty={isEmpty}
+          isLoadingConversation={isLoadingConversation}
           hasAttachments={attachedDocuments.length > 0}
           starters={starters}
           startersLoading={startersLoading || startersFetching}

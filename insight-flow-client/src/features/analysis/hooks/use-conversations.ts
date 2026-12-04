@@ -1,6 +1,6 @@
 "use client"
 
-import { useAppQuery } from "@/hooks/use-app-query"
+import { useAuthenticatedQuery } from "@/hooks/use-authenticated-query"
 import {
   getConversation,
   listConversations,
@@ -12,7 +12,7 @@ import type {
 } from "@/features/analysis/types"
 
 export function useConversations(enabled = true) {
-  return useAppQuery<Conversation[]>(() => ({
+  return useAuthenticatedQuery<Conversation[]>(() => ({
     queryKey: analysisKeys.conversations(),
     queryFn: listConversations,
     enabled,
@@ -21,7 +21,7 @@ export function useConversations(enabled = true) {
 }
 
 export function useConversation(conversationId: string | null | undefined) {
-  return useAppQuery<ConversationDetail>(() => ({
+  return useAuthenticatedQuery<ConversationDetail>(() => ({
     queryKey: analysisKeys.conversation(conversationId || "none"),
     queryFn: () => getConversation(conversationId!),
     enabled: Boolean(conversationId),

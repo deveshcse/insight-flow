@@ -2,16 +2,16 @@
 
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { LoaderCircleIcon } from "lucide-react"
 
 import { useAuthBootstrap } from "@/features/auth/hooks/use-auth-bootstrap"
 import { useAuthStore } from "@/features/auth/store"
 
 /**
- * Allow /app when an access token exists.
- * Otherwise restore via /auth/refresh; if that fails, go to login.
+ * Renderless session guard for /app routes.
+ * Restores the in-memory access token via /auth/refresh and redirects to
+ * /login if refresh fails, without blocking the dashboard shell from rendering.
  */
-export function RestoreSession({ children }: { children: React.ReactNode }) {
+export function RestoreSession() {
   const router = useRouter()
   const accessToken = useAuthStore((state) => state.accessToken)
   const bootstrap = useAuthBootstrap()
@@ -25,13 +25,5 @@ export function RestoreSession({ children }: { children: React.ReactNode }) {
     }
   }, [refreshFailed, router])
 
-  if (accessToken) {
-    return children
-  }
-
-  return (
-    <div className="flex h-full min-h-0 flex-1 items-center justify-center">
-      <LoaderCircleIcon className="size-6 animate-spin text-muted-foreground" />
-    </div>
-  )
+  return null
 }
