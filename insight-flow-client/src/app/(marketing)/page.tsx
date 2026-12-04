@@ -1,5 +1,5 @@
 import { siteConfig } from "@/config/site"
-import { HeroCharts } from "@/features/marketing/components/hero-charts"
+import { HeroDemo } from "@/features/marketing/components/hero-demo"
 import { MarketingHeroCtas } from "@/features/marketing/components/marketing-hero-ctas"
 import { OnboardingSteps } from "@/features/marketing/components/onboarding-steps"
 import { ProductCapabilities } from "@/features/marketing/components/product-capabilities"
@@ -12,7 +12,7 @@ export default function HomePage() {
           className="pointer-events-none absolute inset-0 marketing-hero-glow"
           aria-hidden
         />
-        <div className="relative mx-auto grid w-full max-w-5xl gap-10 px-4 py-16 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-12 lg:py-24">
+        <div className="relative mx-auto grid w-full max-w-5xl gap-10 px-4 py-16 sm:px-6 sm:py-20 lg:grid-cols-[0.95fr_1.05fr] lg:items-center lg:gap-12 lg:py-24">
           <div className="flex flex-col gap-6">
             <p className="text-sm font-medium tracking-wide text-primary">
               {siteConfig.name}
@@ -29,7 +29,7 @@ export default function HomePage() {
               <MarketingHeroCtas />
             </div>
           </div>
-          <HeroCharts />
+          <HeroDemo />
         </div>
       </section>
       <OnboardingSteps />
