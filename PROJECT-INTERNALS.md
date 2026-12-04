@@ -391,7 +391,7 @@ sequenceDiagram
 
 - Forms call `useLogin` / `useRegister` → store token → redirect `/app`
 - `RedirectIfAuthenticated` wraps `/login` and `/register` forms: waits for bootstrap, then `replace`s to `/app` (or `?next=`) when a session exists — register/login UI is not shown while logged in
-- Marketing surfaces use `useIsLoggedIn` so a signed-in visitor sees **Continue** instead of Log in / register CTAs
+- Marketing surfaces use `useIsLoggedIn` so a signed-in visitor sees **Continue** instead of Log in / register CTAs, with a visible spinner button while session bootstrap is pending
 - Shared `refreshAccessToken`: axios 401 retry, bootstrap, and `useAguiRun` preflight (HttpAgent does not use axios)
 - `ensureAccessToken` refreshes when the JWT is missing or within ~60s of `exp` so long AG-UI runs start with a live Bearer token
 - Failed refresh clears auth only if no still-valid access token remains (avoids race wiping a successful sibling refresh)

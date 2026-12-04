@@ -3,6 +3,7 @@
 import Link from "next/link"
 
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { useIsLoggedIn } from "@/features/auth/hooks/use-is-logged-in"
 
 /** Header CTAs: guest Log in / Get started, or Continue into the app. */
@@ -10,7 +11,12 @@ export function MarketingHeaderActions() {
   const { isLoggedIn, isPending } = useIsLoggedIn()
 
   if (isPending) {
-    return <div className="h-8 w-28" aria-hidden />
+    return (
+      <Button size="sm" variant="outline" disabled>
+        <Spinner className="size-3.5" />
+        Checking…
+      </Button>
+    )
   }
 
   if (isLoggedIn) {
