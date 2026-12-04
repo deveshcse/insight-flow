@@ -74,6 +74,14 @@ export function useUploadDocument() {
     },
     onSuccess: (document) => {
       setProgress(100)
+      queryClient.setQueryData<Document[]>(
+        documentKeys.list(),
+        (existing = []) => [
+          document,
+          ...existing.filter((item) => item.id !== document.id),
+        ]
+      )
+      queryClient.setQueryData(documentKeys.detail(document.id), document)
       void queryClient.invalidateQueries({ queryKey: documentKeys.list() })
       if (document.file_type?.toLowerCase() === "pdf") {
         toast.success("PDF uploaded — indexing for Q&A…")
