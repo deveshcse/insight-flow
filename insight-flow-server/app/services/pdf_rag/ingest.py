@@ -22,6 +22,25 @@ from app.services.pdf_rag.profile import build_pdf_profile
 logger = logging.getLogger(__name__)
 
 EMBED_BATCH = 32
+INCLUDE_HEADING_IN_EMBEDDING = True
+
+
+def build_embedding_text(
+    chunk: dict[str, Any],
+    *,
+    include_heading: bool | None = None,
+) -> str:
+    """Format chunk text for embedding; optionally prepend heading path."""
+    use_heading = (
+        INCLUDE_HEADING_IN_EMBEDDING
+        if include_heading is None
+        else include_heading
+    )
+    content = str(chunk.get("content") or "")
+    heading = str(chunk.get("heading_path") or "").strip()
+    if use_heading and heading:
+        return f"Section: {heading}\n\n{content}"
+    return content
 
 
 async def _set_profile(
@@ -97,7 +116,7 @@ async def index_owned_pdf(
         embeddings = get_embeddings(settings=settings)
         dim = settings.embedding_dimensions
         vectors: list[list[float]] = []
-        texts = [c["content"] for c in chunks]
+        texts = [build_embedding_text(c) for c in chunks]
         for start in range(0, len(texts), EMBED_BATCH):
             batch = texts[start : start + EMBED_BATCH]
             vectors.extend(embeddings.embed_documents(batch))
