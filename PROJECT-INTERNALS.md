@@ -1169,6 +1169,8 @@ npm run dev
 # cp .env.example .env && docker compose up --build
 ```
 
+**Dev test user (seeded in dev DB):** `test@insightflow.com` / `TestUser123!`
+
 **Docker notes:**
 - **No shared root compose / env / `vercel.json`.** Each app owns its `docker-compose.yml` and `.env`.
 - **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only. **Secrets / deploy keys** (`APP_*`, `API_*`, `CORS_ORIGINS`, auth, Brevo SMTP `SMTP_*`/`FROM_EMAIL`, Neon `DATABASE_URL`/`DATABASE_URL_POOLED` + Object Storage `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`/`AWS_ENDPOINT_URL_S3`/`AWS_REGION`/`S3_BUCKET`, encryption, provider API keys) fail at boot if missing. **Product knobs** (default LLM, embeddings/RAG, HITL, critic/explorer retries, quality/file-profile, LangGraph checkpoint, API read cache, logging, LangSmith project/tracing flag) have Field defaults in `app/core/config.py` and need not appear in `.env` unless overriding.

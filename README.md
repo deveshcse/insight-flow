@@ -142,6 +142,11 @@ npm run dev
 
 Point `NEXT_PUBLIC_API_URL` at the API (`http://localhost:8000/api`). Each app owns its Docker Compose; there is no shared root stack.
 
+### Test credentials (dev DB)
+
+- **Email:** `test@insightflow.com`
+- **Password:** `TestUser123!`
+
 ## Environment
 
 ### Server (minimum)
