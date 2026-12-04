@@ -1,8 +1,9 @@
-"""Deterministic work-experience duration calculator (stdlib only)."""
+"""General-purpose deterministic date-range duration calculator (stdlib only)."""
 
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date
 from typing import Any
@@ -10,7 +11,6 @@ from typing import Any
 _PRESENT_TOKENS = frozenset(
     {"present", "current", "ongoing", "till date", "to date", "now", "today"}
 )
-_INTERNSHIP_TOKENS = ("intern", "trainee", "co-op", "coop")
 _DAYS_PER_MONTH = 30.4375
 
 _MONTH_NAMES: dict[str, int] = {
@@ -48,20 +48,13 @@ def is_present_marker(value: str | None) -> bool:
     return not cleaned or cleaned in _PRESENT_TOKENS
 
 
-def is_internship_type(role_type: str | None, role_title: str | None = None) -> bool:
-    combined = f"{role_type or ''} {role_title or ''}".lower()
-    return any(token in combined for token in _INTERNSHIP_TOKENS)
-
-
-def parse_experience_date(
-    raw: str | None, *, is_end: bool, today: date
-) -> date:
-    """Parse a resume date string into a half-open interval boundary date."""
+def parse_range_date(raw: str | None, *, is_end: bool, today: date) -> date:
+    """Parse a date string into a half-open interval boundary date."""
     if is_end and is_present_marker(raw):
         return today
     text = (raw or "").strip()
     if not text:
-        raise ValueError("Missing start date for experience entry.")
+        raise ValueError("Missing start date for range entry.")
 
     if match := _ISO_DATE_RE.match(text):
         return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
@@ -92,8 +85,7 @@ def _interval_months(start: date, end: date) -> float:
     if end <= start:
         return 0.0
     months = (end.year - start.year) * 12 + (end.month - start.month)
-    months_float = months + (end.day - start.day) / _DAYS_PER_MONTH
-    return max(0.0, months_float)
+    return max(0.0, months + (end.day - start.day) / _DAYS_PER_MONTH)
 
 
 def _merge_intervals(intervals: Sequence[tuple[date, date]]) -> list[tuple[date, date]]:
@@ -111,60 +103,76 @@ def _merge_intervals(intervals: Sequence[tuple[date, date]]) -> list[tuple[date,
 
 
 def _sum_merged_months(intervals: Sequence[tuple[date, date]]) -> float:
-    total = sum(_interval_months(s, e) for s, e in _merge_intervals(intervals))
-    return round(total, 1)
+    return round(sum(_interval_months(s, e) for s, e in _merge_intervals(intervals)), 1)
 
 
-def calculate_experience_duration(
-    roles: Sequence[dict[str, Any]],
+def calculate_date_ranges(
+    ranges: Sequence[dict[str, Any]],
     *,
+    exclude_categories: Sequence[str] | None = None,
     today: date | None = None,
 ) -> dict[str, Any]:
-    """Compute per-role months, merged total months, and professional-only months."""
+    """Compute per-item durations, merged total, per-category totals, and optional filtered total."""
     ref_today = today or date.today()
-    per_role: list[dict[str, Any]] = []
+    excluded = {str(c).strip().lower() for c in (exclude_categories or []) if str(c).strip()}
+
+    items: list[dict[str, Any]] = []
     all_intervals: list[tuple[date, date]] = []
-    professional_intervals: list[tuple[date, date]] = []
+    by_category_intervals: dict[str, list[tuple[date, date]]] = defaultdict(list)
+    filtered_intervals: list[tuple[date, date]] = []
 
-    for item in roles:
-        role_name = str(item.get("role") or "").strip()
-        company = str(item.get("company") or "").strip()
-        start_raw = str(item.get("start") or "").strip()
-        end_raw = item.get("end_or_present")
-        role_type = str(item.get("type") or "").strip()
+    for entry in ranges:
+        label = str(entry.get("label") or "").strip()
+        start_raw = str(entry.get("start") or "").strip()
+        end_raw = entry.get("end_or_present")
+        category = str(entry.get("category") or "").strip()
 
-        start_dt = parse_experience_date(start_raw, is_end=False, today=ref_today)
-        end_dt = parse_experience_date(
+        start_dt = parse_range_date(start_raw, is_end=False, today=ref_today)
+        end_dt = parse_range_date(
             None if end_raw is None else str(end_raw),
             is_end=True,
             today=ref_today,
         )
         months = round(_interval_months(start_dt, end_dt), 1)
-        is_intern = is_internship_type(role_type, role_name)
+        days = max(0, (end_dt - start_dt).days)
 
         all_intervals.append((start_dt, end_dt))
-        if not is_intern:
-            professional_intervals.append((start_dt, end_dt))
+        if category:
+            by_category_intervals[category].append((start_dt, end_dt))
+        if category.lower() not in excluded:
+            filtered_intervals.append((start_dt, end_dt))
 
-        per_role.append(
+        end_display = (
+            "Present"
+            if is_present_marker(None if end_raw is None else str(end_raw))
+            else str(end_raw).strip()
+        )
+        items.append(
             {
-                "role": role_name,
-                "company": company,
+                "label": label,
                 "start": start_raw,
-                "end_or_present": "Present" if is_present_marker(None if end_raw is None else str(end_raw)) else str(end_raw).strip(),
-                "type": role_type or ("internship" if is_intern else "professional"),
-                "is_internship": is_intern,
+                "end_or_present": end_display,
+                "category": category or None,
                 "months": months,
+                "days": days,
             }
         )
 
-    total_all = _sum_merged_months(all_intervals)
-    total_prof = _sum_merged_months(professional_intervals)
-    return {
-        "as_of": ref_today.isoformat(),
-        "roles": per_role,
-        "total_months_including_internships": total_all,
-        "total_years_including_internships": round(total_all / 12.0, 2),
-        "total_months_excluding_internships": total_prof,
-        "total_years_excluding_internships": round(total_prof / 12.0, 2),
+    total_months = _sum_merged_months(all_intervals)
+    by_category = {
+        cat: {"months": (m := _sum_merged_months(ivs)), "years": round(m / 12.0, 2)}
+        for cat, ivs in by_category_intervals.items()
     }
+    result: dict[str, Any] = {
+        "as_of": ref_today.isoformat(),
+        "items": items,
+        "total_months": total_months,
+        "total_years": round(total_months / 12.0, 2),
+        "by_category": by_category,
+    }
+    if excluded:
+        filtered_months = _sum_merged_months(filtered_intervals)
+        result["excluded_categories"] = sorted(excluded)
+        result["total_months_excluding"] = filtered_months
+        result["total_years_excluding"] = round(filtered_months / 12.0, 2)
+    return result

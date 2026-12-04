@@ -9,8 +9,8 @@ from langchain_core.tools import BaseTool, tool
 
 from app.connectors.pandas_explorer import PandasExplorerError, execute_pandas_code
 from app.services.pdf_rag.corpus import PdfCorpus
-from app.services.pdf_rag.experience_duration import (
-    calculate_experience_duration as compute_experience_duration,
+from app.services.pdf_rag.date_ranges import (
+    calculate_date_ranges as compute_date_ranges,
 )
 from app.services.pdf_rag.table_parse import table_to_dataframe
 
@@ -145,12 +145,17 @@ def build_pdf_tools(corpus: PdfCorpus) -> list[BaseTool]:
         return _truncate(json.dumps(payload, default=str, ensure_ascii=False), MAX_TOOL_OUTPUT_CHARS)
 
     @tool
-    def calculate_experience_duration(roles: list[dict[str, Any]]) -> str:
-        """Deterministically compute per-role months, merged total months (including internships), and merged professional months (excluding internships). Pass a list of objects with keys: role, company, start, end_or_present (use 'Present' for ongoing roles), and type (e.g. 'internship', 'full-time', 'freelance'). Never do date math in your head."""
+    def calculate_date_ranges(
+        ranges: list[dict[str, Any]],
+        exclude_categories: list[str] | None = None,
+    ) -> str:
+        """Deterministically compute per-item durations, merged total duration (overlaps merged), per-category totals, and optional filtered totals for any date ranges (work history, contracts, leases, project phases, etc.). Each item has keys: label, start, end_or_present (use 'Present' for ongoing), and optional category. Never do date math in your head."""
         try:
-            summary = compute_experience_duration(roles)
+            summary = compute_date_ranges(
+                ranges, exclude_categories=exclude_categories
+            )
         except (ValueError, TypeError) as exc:
-            return f"Duration error: {exc}"
+            return f"Date range error: {exc}"
         return _truncate(
             json.dumps(summary, default=str, ensure_ascii=False),
             MAX_TOOL_OUTPUT_CHARS,
@@ -163,5 +168,5 @@ def build_pdf_tools(corpus: PdfCorpus) -> list[BaseTool]:
         list_table_chunks,
         read_table,
         compute_over_tables,
-        calculate_experience_duration,
+        calculate_date_ranges,
     ]

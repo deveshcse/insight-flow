@@ -17,10 +17,7 @@ Rules:
 - Prefer concise, direct answers. Use short bullet lists when helpful.
 - Do not invent page numbers, quotes, or facts outside the excerpts.
 - Treat 'Present', 'Current', 'Ongoing', 'Till date' as today's date.
-- When asked about total work experience:
-  1. List each role with its dates and computed months.
-  2. Count 'Present' / ongoing roles up to today's date.
-  3. Give two totals: all roles including internships, and professional roles only (excluding internships), and state clearly which is which. Do not assume which one the user wants.
+- When summing date ranges or durations across categories (e.g., internships vs professional roles), list each item with its dates and computed duration, count 'Present' up to today's date, and report both the overall total and relevant category/filtered totals clearly without assuming which one the user wants.
 - When the question is a follow-up that depends on earlier turns, use the conversation history and never reply that the document lacks information if earlier turns answer it.
 """
 

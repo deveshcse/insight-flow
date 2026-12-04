@@ -1,4 +1,4 @@
-"""Tests for PDF follow-up query rewriting, date-aware prompts, and duration math."""
+"""Tests for PDF follow-up query rewriting, date-aware prompts, and date-range math."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from app.services.pdf_rag import query_rewrite
 from app.services.pdf_rag.answer import build_pdf_rag_system_prompt
 from app.services.pdf_rag.corpus import build_pdf_corpus
-from app.services.pdf_rag.experience_duration import calculate_experience_duration
+from app.services.pdf_rag.date_ranges import calculate_date_ranges
 from app.services.pdf_rag.tool_loop import build_pdf_tool_system_prompt
 from app.services.pdf_rag.tools import build_pdf_tools
 
@@ -83,82 +83,80 @@ def test_rewriter_falls_back_to_original_on_error(monkeypatch) -> None:
     )
 
 
-def test_duration_helper_counts_present_merges_overlaps_and_excludes_internships() -> None:
+def test_date_ranges_counts_present_merges_overlaps_and_filters_categories() -> None:
     fixed_today = date(2026, 12, 4)
-    roles = [
+    ranges = [
         {
-            "role": "Software Intern",
-            "company": "Alpha",
+            "label": "Software Intern at Alpha",
             "start": "Jan 2024",
             "end_or_present": "Jun 2024",
-            "type": "internship",
+            "category": "internship",
         },
         {
-            "role": "Engineer",
-            "company": "Beta",
+            "label": "Engineer at Beta",
             "start": "Apr 2024",
             "end_or_present": "Sep 2024",
-            "type": "full-time",
+            "category": "full-time",
         },
         {
-            "role": "Senior Engineer",
-            "company": "Gamma",
+            "label": "Senior Engineer at Gamma",
             "start": "Mar 2026",
             "end_or_present": "Present",
-            "type": "full-time",
+            "category": "full-time",
         },
     ]
 
-    result = calculate_experience_duration(roles, today=fixed_today)
+    result = calculate_date_ranges(
+        ranges, exclude_categories=["internship"], today=fixed_today
+    )
 
     assert result["as_of"] == "2026-12-04"
     # Alpha (Jan-Jun 2024) + Beta (Apr-Sep 2024) merge to Jan-Sep 2024 = 9.0 months
     # Gamma (Mar 2026 - 2026-12-04) = 9.1 months -> merged total = 18.1 months
-    assert result["roles"][0]["months"] == 6.0
-    assert result["roles"][1]["months"] == 6.0
-    assert 9.0 <= result["roles"][2]["months"] <= 9.2
-    assert 18.0 <= result["total_months_including_internships"] <= 18.2
-    # Professional only: Beta (6.0) + Gamma (9.1) = 15.1 months
-    assert 15.0 <= result["total_months_excluding_internships"] <= 15.2
+    assert result["items"][0]["months"] == 6.0
+    assert result["items"][1]["months"] == 6.0
+    assert 9.0 <= result["items"][2]["months"] <= 9.2
+    assert 18.0 <= result["total_months"] <= 18.2
+    # Excluding internship: Beta (6.0) + Gamma (9.1) = 15.1 months
+    assert 15.0 <= result["total_months_excluding"] <= 15.2
+    assert result["by_category"]["internship"]["months"] == 6.0
 
 
 def test_regression_resume_dates_as_of_2026_12_04() -> None:
     fixed_today = date(2026, 12, 4)
-    roles = [
+    ranges = [
         {
-            "role": "Software Intern",
-            "company": "Co 1",
+            "label": "Software Intern (Co 1)",
             "start": "Jan 2024",
             "end_or_present": "Jun 2024",
-            "type": "internship",
+            "category": "internship",
         },
         {
-            "role": "Engineering Intern",
-            "company": "Co 2",
+            "label": "Engineering Intern (Co 2)",
             "start": "Jan 2025",
             "end_or_present": "Aug 2025",
-            "type": "internship",
+            "category": "internship",
         },
         {
-            "role": "Software Engineer",
-            "company": "Co 3",
+            "label": "Software Engineer (Co 3)",
             "start": "Sep 2025",
             "end_or_present": "Dec 2025",
-            "type": "full-time",
+            "category": "full-time",
         },
         {
-            "role": "Freelance Developer",
-            "company": "Self",
+            "label": "Freelance Developer (Self)",
             "start": "Mar 2026",
             "end_or_present": "Present",
-            "type": "freelance",
+            "category": "freelance",
         },
     ]
 
-    result = calculate_experience_duration(roles, today=fixed_today)
+    result = calculate_date_ranges(
+        ranges, exclude_categories=["internship"], today=fixed_today
+    )
 
-    assert 26.5 <= result["total_months_including_internships"] <= 27.5
-    assert 12.5 <= result["total_months_excluding_internships"] <= 13.5
+    assert 26.5 <= result["total_months"] <= 27.5
+    assert 12.5 <= result["total_months_excluding"] <= 13.5
 
 
 def test_system_prompts_inject_iso_date_and_present_rule() -> None:
@@ -166,28 +164,26 @@ def test_system_prompts_inject_iso_date_and_present_rule() -> None:
         assert re.search(r"Current date: \d{4}-\d{2}-\d{2} \([^)]+\)\.", prompt)
         assert "Present" in prompt
         assert "Till date" in prompt
-        assert "internships" in prompt.lower()
 
 
-def test_experience_duration_tool_is_registered() -> None:
+def test_calculate_date_ranges_tool_is_registered() -> None:
     corpus = build_pdf_corpus(
-        [], filename_by_id={"doc-1": "resume.pdf"}, embed_query=lambda _t: [1.0]
+        [], filename_by_id={"doc-1": "contract.pdf"}, embed_query=lambda _t: [1.0]
     )
     tools = {t.name: t for t in build_pdf_tools(corpus)}
-    assert "calculate_experience_duration" in tools
-    raw = tools["calculate_experience_duration"].invoke(
+    assert "calculate_date_ranges" in tools
+    raw = tools["calculate_date_ranges"].invoke(
         {
-            "roles": [
+            "ranges": [
                 {
-                    "role": "Engineer",
-                    "company": "Acme",
+                    "label": "Phase 1",
                     "start": "Jan 2025",
                     "end_or_present": "Jun 2025",
-                    "type": "full-time",
+                    "category": "build",
                 }
             ]
         }
     )
     parsed = json.loads(raw)
-    assert parsed["total_months_including_internships"] == 6.0
-    assert parsed["total_months_excluding_internships"] == 6.0
+    assert parsed["total_months"] == 6.0
+    assert parsed["by_category"]["build"]["months"] == 6.0
