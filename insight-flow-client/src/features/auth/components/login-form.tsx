@@ -1,7 +1,9 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import { cn } from "cn"
+import { Eye, EyeOff } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -27,6 +29,7 @@ type LoginFormProps = {
 
 export function LoginForm({ className, redirectTo }: LoginFormProps) {
   const login = useLogin(redirectTo)
+  const [isPasswordVisible, setIsPasswordVisible] = useState(false)
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -70,12 +73,28 @@ export function LoginForm({ className, redirectTo }: LoginFormProps) {
                     Forgot your password?
                   </Link>
                 </div>
-                <Input
-                  id="password"
-                  name="password"
-                  type="password"
-                  required
-                />
+                <div className="relative">
+                  <Input
+                    id="password"
+                    name="password"
+                    type={isPasswordVisible ? "text" : "password"}
+                    className="pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setIsPasswordVisible((visible) => !visible)}
+                    aria-label={isPasswordVisible ? "Hide password" : "Show password"}
+                    aria-pressed={isPasswordVisible}
+                    className="text-muted-foreground hover:text-foreground absolute top-0 right-0 flex h-full items-center justify-center px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-r-md"
+                  >
+                    {isPasswordVisible ? (
+                      <EyeOff className="size-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="size-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               </Field>
               <Field>
                 <Button type="submit" disabled={login.isPending}>
