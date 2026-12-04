@@ -427,7 +427,7 @@ flowchart LR
 2. **Chunk:** LangChain `MarkdownHeaderTextSplitter` (carrying heading hierarchy across pages) → table-aware splitting (`table_chunks.py`, whole-row splits repeating header + separator, `chunk_type="table"`) and `RecursiveCharacterTextSplitter.from_language(Language.MARKDOWN)` (`CHUNK_SIZE=1200`, `CHUNK_OVERLAP=200`, `chunk_type="text"`).
 3. **Embed:** Gemini `EMBEDDING_MODEL` at `EMBEDDING_DIMENSIONS` (default **768**) via `get_embeddings`, optionally prepending `Section: <heading_path>` to embedded text only (`INCLUDE_HEADING_IN_EMBEDDING`).
 4. **Store:** `document_chunks` (with `chunk_type` column) + pgvector HNSW cosine index (no in-memory vector store).
-5. **Ask:** AG-UI / REST detect all-PDF attachments → retrieve top-k → stream cited answer (`pdf_rag_path` / `ask_rest`). CSV+PDF mix rejected in v1.
+5. **Ask (AG-UI, tool-assisted):** `pdf_rag_path` loads all owned chunks + embeddings (`chunk_repo.load_chunks_with_embeddings`) into an in-memory `PdfCorpus` (`corpus.py`, cosine search), seeds top-k excerpts, then runs a bounded LLM tool loop (`tool_loop.py`, `PDF_RAG_MAX_TOOL_ROUNDS`, default 4). LangChain `@tool` functions (`tools.py`): `search_document_chunks`, `get_page_text`, `get_section_text`, `list_table_chunks`, `read_table`, `compute_over_tables` (pandas sandbox over parsed tables, `table_parse.py`). Citations = chunks the model actually saw. Falls back to the single-shot answer (`answer.py`) if tool calling fails before any text. **REST `ask_rest` still single-shot** (not yet migrated). CSV+PDF mix rejected in v1.
 6. **Status:** `profile.rag_status` = `indexing` \| `ready` \| `failed` \| `needs_ocr`; picker polls while indexing.
 
 **Frontend:** Paperclip picker attaches ready CSV **or** ready PDF (not mixed). CSV still uses column-review sheet; PDFs show index status. Composer placeholder covers both. Live streaming in `ChatLivePane`; `PromptComposer` unchanged structurally. Assistant replies render via `AssistantMarkdown` (`react-markdown` + `remark-gfm`) so bold/lists/citations are not shown as raw `**` asterisks.
@@ -1188,7 +1188,7 @@ Minimum env to actually answer questions:
 Product knobs (defaults in `app/core/config.py`; env override optional):
 
 - `DEFAULT_LLM_PROVIDER=google` / `DEFAULT_LLM_MODEL=gemini-3.1-flash-lite`
-- `EMBEDDING_MODEL=models/gemini-embedding-001` / `EMBEDDING_DIMENSIONS=768` / `PDF_RAG_TOP_K=8` / `QUESTION_SIMILARITY_THRESHOLD=0.975`
+- `EMBEDDING_MODEL=models/gemini-embedding-001` / `EMBEDDING_DIMENSIONS=768` / `PDF_RAG_TOP_K=8` / `PDF_RAG_MAX_TOOL_ROUNDS=4` / `QUESTION_SIMILARITY_THRESHOLD=0.975`
 - `LANGGRAPH_CHECKPOINT=postgres` (or `memory`)
 - `HITL_ENABLED=true` / `HITL_ROW_THRESHOLD=25000` (set `0` to always require AG-UI approval)
 - `CRITIC_MAX_REVISIONS=0` (no explorer bounce by default) / `EXPLORER_MAX_RETRIES=1`

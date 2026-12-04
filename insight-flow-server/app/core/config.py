@@ -83,6 +83,7 @@ class Settings(BaseSettings):
     # Must match document_chunks.embedding Vector(n) + alembic migration.
     embedding_dimensions: int = Field(default=768, alias="EMBEDDING_DIMENSIONS")
     pdf_rag_top_k: int = Field(default=8, alias="PDF_RAG_TOP_K")
+    pdf_rag_max_tool_rounds: int = Field(default=4, alias="PDF_RAG_MAX_TOOL_ROUNDS")
     question_similarity_threshold: float = Field(
         default=0.975, alias="QUESTION_SIMILARITY_THRESHOLD"
     )

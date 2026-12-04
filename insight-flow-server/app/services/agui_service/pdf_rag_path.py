@@ -1,4 +1,4 @@
-"""AG-UI path: retrieve PDF chunks from pgvector and stream a cited answer."""
+"""AG-UI path: PDF tool-assisted answer over an in-memory chunk corpus."""
 
 from __future__ import annotations
 
@@ -14,12 +14,33 @@ from ag_ui.core import (
     TextMessageStartEvent,
 )
 
+from app.core.config import get_settings
+from app.llm.embeddings import get_embeddings
 from app.llm.runtime import llm_override_scope
+from app.repositories import document_chunks as chunk_repo
 from app.services.agui_service.context import AguiRunContext
 from app.services.agui_service.persist import persist_assistant_and_finish
 from app.services.agui_service.steps import STEP_PROGRESS_DETAIL
-from app.services.pdf_rag.answer import citations_from_chunks, iter_pdf_rag_answer
-from app.services.pdf_rag.retrieve import retrieve_chunks
+from app.services.pdf_rag.answer import citations_from_chunks
+from app.services.pdf_rag.corpus import PdfCorpus, build_pdf_corpus
+from app.services.pdf_rag.tool_loop import iter_pdf_answer_events
+from app.services.pdf_rag.tools import build_pdf_tools
+
+NO_EXCERPTS_MESSAGE = (
+    "I could not find relevant passages in the attached PDF(s). "
+    "Try rephrasing, or confirm the document has a text layer."
+)
+
+
+def _build_corpus(
+    chunks: list[dict[str, Any]], filename_by_id: dict[str, str]
+) -> PdfCorpus:
+    embeddings = get_embeddings(settings=get_settings())
+    return build_pdf_corpus(
+        chunks,
+        filename_by_id=filename_by_id,
+        embed_query=embeddings.embed_query,
+    )
 
 
 async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
@@ -30,32 +51,24 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
     filename_by_id = {str(doc.id): doc.filename for doc in ctx.docs}
 
     for chunk in tracker.start(
-        "data_prep", detail="Retrieving PDF excerpts from pgvector…"
+        "data_prep", detail="Loading PDF excerpts…"
     ):
         yield chunk
 
-    hits = await retrieve_chunks(
-        ctx.session,
-        user_id=ctx.user.id,
-        document_ids=document_ids,
-        question=ctx.question,
+    chunks = await chunk_repo.load_chunks_with_embeddings(
+        ctx.session, user_id=ctx.user.id, document_ids=document_ids
     )
-    citations = citations_from_chunks(hits, filename_by_id=filename_by_id)
-    used_documents = [
-        {
-            "document_id": c["document_id"],
-            "filename": c.get("filename"),
-            "page": c.get("page"),
-            "heading_path": c.get("heading_path"),
-        }
-        for c in citations
-    ]
+    corpus = await loop.run_in_executor(
+        None, lambda: _build_corpus(chunks, filename_by_id)
+    )
+    top_k = get_settings().pdf_rag_top_k
+    hits = await loop.run_in_executor(
+        None, lambda: corpus.search(ctx.question, top_k=top_k)
+    )
 
     for chunk in tracker.finish(
         "data_prep",
-        metadata={
-            "detail": f"Retrieved {len(hits)} excerpt(s)",
-        },
+        metadata={"detail": f"Retrieved {len(hits)} excerpt(s)"},
     ):
         yield chunk
 
@@ -84,23 +97,27 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
             try:
                 parts: list[str] = []
                 if not hits:
-                    text = (
-                        "I could not find relevant passages in the attached PDF(s). "
-                        "Try rephrasing, or confirm the document has a text layer."
-                    )
-                    parts.append(text)
-                    _enqueue(("token", text))
+                    parts.append(NO_EXCERPTS_MESSAGE)
+                    _enqueue(("token", NO_EXCERPTS_MESSAGE))
                 else:
-                    for delta in iter_pdf_rag_answer(
+                    events = iter_pdf_answer_events(
                         question=ctx.question,
-                        chunks=hits,
-                        filename_by_id=filename_by_id,
-                    ):
-                        parts.append(delta)
-                        _enqueue(("token", delta))
+                        hits=hits,
+                        corpus=corpus,
+                        tools=build_pdf_tools(corpus),
+                        max_rounds=get_settings().pdf_rag_max_tool_rounds,
+                    )
+                    for event in events:
+                        if event.kind == "token":
+                            parts.append(event.value)
+                            _enqueue(("token", event.value))
+                        else:
+                            _enqueue(("tool", event.value))
                 _enqueue(("done", {"answer": "".join(parts).strip()}))
             except Exception as exc:  # noqa: BLE001
                 _enqueue(("error", str(exc) or exc.__class__.__name__))
+            finally:
+                _enqueue(None)
 
     loop.run_in_executor(None, _synthesize)
 
@@ -114,6 +131,11 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
             yield encode(
                 TextMessageContentEvent(message_id=message_id, delta=str(payload))
             )
+        elif kind == "tool":
+            for chunk in tracker.start(
+                "synthesizer", detail=f"Using tool · {payload}"
+            ):
+                yield chunk
         elif kind == "error":
             raise RuntimeError(str(payload))
         elif kind == "done":
@@ -122,13 +144,21 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
             )
             break
 
-    yield encode(TextMessageEndEvent(message_id=message_id))
-    yield encode(
-        CustomEvent(
-            name="pdf_citations",
-            value={"citations": citations},
-        )
+    citations = citations_from_chunks(
+        corpus.touched_chunks(), filename_by_id=filename_by_id
     )
+    used_documents = [
+        {
+            "document_id": c["document_id"],
+            "filename": c.get("filename"),
+            "page": c.get("page"),
+            "heading_path": c.get("heading_path"),
+        }
+        for c in citations
+    ]
+
+    yield encode(TextMessageEndEvent(message_id=message_id))
+    yield encode(CustomEvent(name="pdf_citations", value={"citations": citations}))
 
     for chunk in tracker.finish(
         "synthesizer",
@@ -146,7 +176,7 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
             {
                 "agent": "synthesizer",
                 "status": "completed",
-                "detail": f"PDF RAG · {len(citations)} citation(s)",
+                "detail": f"PDF tools · {len(citations)} citation(s)",
             },
         ],
         "used_documents": used_documents,

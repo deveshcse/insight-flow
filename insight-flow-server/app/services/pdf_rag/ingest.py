@@ -16,33 +16,16 @@ from app.repositories import document_chunks as chunk_repo
 from app.repositories import documents as document_repo
 from app.services import storage_service
 from app.services.pdf_rag.chunk_markdown import chunk_markdown_pages
+from app.services.pdf_rag.embedding_text import (  # noqa: F401 (re-export)
+    INCLUDE_HEADING_IN_EMBEDDING,
+    build_embedding_text,
+)
 from app.services.pdf_rag.load_markdown import load_pdf_markdown_pages
 from app.services.pdf_rag.profile import build_pdf_profile
 
 logger = logging.getLogger(__name__)
 
 EMBED_BATCH = 32
-INCLUDE_HEADING_IN_EMBEDDING = True
-
-
-def build_embedding_text(
-    chunk: dict[str, Any],
-    *,
-    include_heading: bool | None = None,
-) -> str:
-    """Format chunk text for embedding; optionally prepend heading path."""
-    use_heading = (
-        INCLUDE_HEADING_IN_EMBEDDING
-        if include_heading is None
-        else include_heading
-    )
-    content = str(chunk.get("content") or "")
-    heading = str(chunk.get("heading_path") or "").strip()
-    if use_heading and heading:
-        return f"Section: {heading}\n\n{content}"
-    return content
-
-
 async def _set_profile(
     session: AsyncSession,
     *,

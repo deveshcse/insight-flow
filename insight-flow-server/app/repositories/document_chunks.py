@@ -103,3 +103,44 @@ async def count_for_document(
         select(DocumentChunk.id).where(DocumentChunk.document_id == document_id)
     )
     return len(result.all())
+
+
+async def load_chunks_with_embeddings(
+    session: AsyncSession,
+    *,
+    user_id: UUID,
+    document_ids: list[UUID],
+) -> list[dict[str, Any]]:
+    """Load all owned chunks (with embeddings) for in-memory PDF tool retrieval."""
+    if not document_ids:
+        return []
+    result = await session.execute(
+        select(
+            DocumentChunk.id,
+            DocumentChunk.document_id,
+            DocumentChunk.page_number,
+            DocumentChunk.content,
+            DocumentChunk.heading_path,
+            DocumentChunk.chunk_type,
+            DocumentChunk.chunk_index,
+            DocumentChunk.embedding,
+        )
+        .where(
+            DocumentChunk.user_id == user_id,
+            DocumentChunk.document_id.in_(document_ids),
+        )
+        .order_by(DocumentChunk.document_id, DocumentChunk.chunk_index)
+    )
+    return [
+        {
+            "id": str(row.id),
+            "document_id": str(row.document_id),
+            "page_number": int(row.page_number),
+            "content": row.content,
+            "heading_path": row.heading_path,
+            "chunk_type": row.chunk_type,
+            "chunk_index": int(row.chunk_index),
+            "embedding": list(row.embedding),
+        }
+        for row in result.all()
+    ]
