@@ -328,7 +328,7 @@ flowchart TB
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
 | Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
-| Marketing | `app/(marketing)` layout wraps header/footer; home is header + hero (CSV/PDF agent copy, CTAs, CSS-animated SVG charts) + Upload/Ask/Keep onboarding + capability strip (CSV pipeline, PDF RAG, live steps, charts/reports, prep, BYOK); auth-aware CTAs via `useIsLoggedIn` (`MarketingHeaderActions` / `MarketingHeroCtas` / `MarketingFooterLinks`) show **Continue → `/app`** when logged in (hide Log in / Get started / Sign up); `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
+| Marketing | `app/(marketing)` layout wraps header/footer; home is header + hero (CSV/PDF agent copy, CTAs, animated Stageshow product demo `HeroDemo` using `components/stageshow/`) + Upload/Ask/Keep onboarding + capability strip (CSV pipeline, PDF RAG, live steps, charts/reports, prep, BYOK); auth-aware CTAs via `useIsLoggedIn` (`MarketingHeaderActions` / `MarketingHeroCtas` / `MarketingFooterLinks`) show **Continue → `/app`** when logged in (hide Log in / Get started / Sign up); `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
 
 ---
 
@@ -423,10 +423,10 @@ flowchart LR
 
 ### PDF RAG (native text PDFs)
 
-1. **Load:** `PyMuPDF4LLMParser` on in-memory PDF bytes (`mode=page`) → Markdown pages (`app/services/pdf_rag/load_markdown.py`). No temp file (avoids Windows WinError 32 file locks).
-2. **Chunk:** LangChain `MarkdownHeaderTextSplitter` → `RecursiveCharacterTextSplitter.from_language(Language.MARKDOWN)` (`chunk_markdown.py`). Thin/empty pages skipped (OCR later).
-3. **Embed:** Gemini `EMBEDDING_MODEL` at `EMBEDDING_DIMENSIONS` (default **768**) via `get_embeddings`.
-4. **Store:** `document_chunks` + pgvector HNSW cosine index (no in-memory vector store).
+1. **Load:** `PyMuPDF4LLMParser` on in-memory PDF bytes (`mode=page`) → Markdown pages (`app/services/pdf_rag/load_markdown.py`). No temp file (avoids Windows WinError 32 file locks). PyMuPDF inspects pages under `MIN_PAGE_CHARS` (40) for embedded images or large drawings to classify each page as `ok`, `empty`, or `needs_ocr`.
+2. **Chunk:** LangChain `MarkdownHeaderTextSplitter` (carrying heading hierarchy across pages) → table-aware splitting (`table_chunks.py`, whole-row splits repeating header + separator, `chunk_type="table"`) and `RecursiveCharacterTextSplitter.from_language(Language.MARKDOWN)` (`CHUNK_SIZE=1200`, `CHUNK_OVERLAP=200`, `chunk_type="text"`).
+3. **Embed:** Gemini `EMBEDDING_MODEL` at `EMBEDDING_DIMENSIONS` (default **768**) via `get_embeddings`, optionally prepending `Section: <heading_path>` to embedded text only (`INCLUDE_HEADING_IN_EMBEDDING`).
+4. **Store:** `document_chunks` (with `chunk_type` column) + pgvector HNSW cosine index (no in-memory vector store).
 5. **Ask:** AG-UI / REST detect all-PDF attachments → retrieve top-k → stream cited answer (`pdf_rag_path` / `ask_rest`). CSV+PDF mix rejected in v1.
 6. **Status:** `profile.rag_status` = `indexing` \| `ready` \| `failed` \| `needs_ocr`; picker polls while indexing.
 
@@ -940,6 +940,7 @@ Alembic migration chain (high level):
 9. report_items.explorer_code  
 10. user_llm_credentials (BYOK)  
 11. `document_chunks` + `CREATE EXTENSION vector` (pgvector, dim 768)
+12. `document_chunks.chunk_type` (`text` \| `table`)
 
 
 ---

@@ -82,15 +82,25 @@ async def index_owned_pdf(
         pages = load_pdf_markdown_pages(pdf_bytes, filename=doc.filename)
         page_count = len(pages)
         thin_pages = sum(1 for p in pages if p["is_thin"])
+        needs_ocr_pages = sum(
+            1 for p in pages if p.get("page_status") == "needs_ocr"
+        )
+        empty_pages = sum(1 for p in pages if p.get("page_status") == "empty")
         usable = [p for p in pages if not p["is_thin"]]
 
         if page_count == 0 or not usable:
+            is_scan = needs_ocr_pages > 0
             profile = build_pdf_profile(
                 page_count=page_count,
                 thin_pages=thin_pages,
-                rag_status="needs_ocr",
+                needs_ocr_pages=needs_ocr_pages,
+                empty_pages=empty_pages,
+                rag_status="needs_ocr" if is_scan else "failed",
+                rag_error=None if is_scan else "PDF has no extractable text or visual content",
                 warnings=[
                     "No extractable text layer — scanned PDFs need OCR (not yet supported)."
+                    if is_scan
+                    else "PDF pages appear blank with no extractable text or images."
                 ],
             )
             await chunk_repo.delete_for_document(session, document_id=doc.id)
@@ -137,15 +147,19 @@ async def index_owned_pdf(
             rows=rows,
         )
         warnings: list[str] = []
-        if thin_pages:
+        if needs_ocr_pages:
             warnings.append(
-                f"{thin_pages} page(s) had little/no text and were skipped "
-                "(OCR not enabled yet)."
+                f"{needs_ocr_pages} page(s) contain images/drawings without text "
+                "and need OCR (not enabled yet)."
             )
+        if empty_pages:
+            warnings.append(f"{empty_pages} blank page(s) skipped.")
         profile = build_pdf_profile(
             page_count=page_count,
             chunk_count=len(rows),
             thin_pages=thin_pages,
+            needs_ocr_pages=needs_ocr_pages,
+            empty_pages=empty_pages,
             rag_status="ready",
             warnings=warnings,
         )
