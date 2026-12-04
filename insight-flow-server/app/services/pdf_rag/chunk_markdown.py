@@ -11,6 +11,12 @@ from langchain_text_splitters import (
     RecursiveCharacterTextSplitter,
 )
 
+# Tunable chunking defaults (characters).
+CHUNK_SIZE = 1200
+CHUNK_OVERLAP = 200
+
+_HEADING_KEYS = ("h1", "h2", "h3")
+
 # Structure-aware split on Markdown headings (LangChain MarkdownHeaderTextSplitter).
 _HEADER_SPLITTER = MarkdownHeaderTextSplitter(
     headers_to_split_on=[
@@ -24,18 +30,36 @@ _HEADER_SPLITTER = MarkdownHeaderTextSplitter(
 # Size/overlap split with Markdown-aware separators (LangChain from_language).
 _MARKDOWN_SIZE_SPLITTER = RecursiveCharacterTextSplitter.from_language(
     language=Language.MARKDOWN,
-    chunk_size=1200,
-    chunk_overlap=200,
+    chunk_size=CHUNK_SIZE,
+    chunk_overlap=CHUNK_OVERLAP,
 )
 
 
 def _heading_path(metadata: dict[str, Any]) -> str | None:
     parts = [
         str(metadata[key]).strip()
-        for key in ("h1", "h2", "h3")
+        for key in _HEADING_KEYS
         if metadata.get(key)
     ]
     return " > ".join(parts) if parts else None
+
+
+def _merge_heading_state(
+    carried: dict[str, str], doc_meta: dict[str, Any]
+) -> dict[str, str]:
+    """Carry heading hierarchy across pages; reset lower levels on new headers."""
+    present = [key for key in _HEADING_KEYS if doc_meta.get(key)]
+    if not present:
+        return dict(carried)
+    merged = dict(carried)
+    highest_idx = _HEADING_KEYS.index(present[0])
+    for key in _HEADING_KEYS[highest_idx:]:
+        merged.pop(key, None)
+    for key in present:
+        value = str(doc_meta[key]).strip()
+        if value:
+            merged[key] = value
+    return merged
 
 
 def _split_page_markdown(text: str) -> list[Document]:
@@ -52,6 +76,7 @@ def _split_page_markdown(text: str) -> list[Document]:
 def chunk_markdown_pages(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build chunk dicts with page_number, content, heading_path (no embeddings yet)."""
     chunks: list[dict[str, Any]] = []
+    carried_headings: dict[str, str] = {}
     for page in pages:
         if page.get("is_thin"):
             continue
@@ -63,11 +88,14 @@ def chunk_markdown_pages(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             content = str(doc.page_content or "").strip()
             if not content:
                 continue
+            carried_headings = _merge_heading_state(
+                carried_headings, dict(doc.metadata or {})
+            )
             chunks.append(
                 {
                     "page_number": page_number,
                     "content": content,
-                    "heading_path": _heading_path(dict(doc.metadata or {})),
+                    "heading_path": _heading_path(carried_headings),
                     "token_estimate": max(1, len(content) // 4),
                 }
             )
