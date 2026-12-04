@@ -97,7 +97,7 @@ export function HeroDemo() {
   const isPinned = phase === "pinned"
 
   return (
-    <div className="flex h-[420px] w-full flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm">
+    <div className="flex h-105 w-full flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm">
       {/* Window chrome */}
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-border/60 bg-muted/40 px-4">
         <div className="flex items-center gap-1.5">
