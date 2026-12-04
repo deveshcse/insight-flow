@@ -5,8 +5,11 @@ import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 
 import { cn } from "cn"
+import { rehypeWordFade } from "@/features/analysis/lib/rehype-word-fade"
 
 const remarkPlugins = [remarkGfm]
+const streamingRehypePlugins = [rehypeWordFade]
+const settledRehypePlugins: never[] = []
 
 const markdownComponents: Components = {
   p: ({ children }) => (
@@ -94,13 +97,23 @@ const markdownComponents: Components = {
 type AssistantMarkdownProps = {
   content: string
   className?: string
+  /** Fade in words as they stream; leave off for finished replies. */
+  animateWords?: boolean
 }
 
 /** Renders assistant reply markdown (bold, lists, citations) without raw `**`. */
-export function AssistantMarkdown({ content, className }: AssistantMarkdownProps) {
+export function AssistantMarkdown({
+  content,
+  className,
+  animateWords = false,
+}: AssistantMarkdownProps) {
   return (
     <div className={cn("min-w-0 text-sm leading-6 text-foreground", className)}>
-      <ReactMarkdown remarkPlugins={remarkPlugins} components={markdownComponents}>
+      <ReactMarkdown
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={animateWords ? streamingRehypePlugins : settledRehypePlugins}
+        components={markdownComponents}
+      >
         {content}
       </ReactMarkdown>
     </div>

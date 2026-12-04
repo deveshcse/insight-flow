@@ -50,7 +50,7 @@ export function AssistantMessage({
           <BubbleContent className="w-full max-w-full">
             {content ? (
               <div className="relative">
-                <AssistantMarkdown content={content} />
+                <AssistantMarkdown content={content} animateWords={streaming} />
                 {streaming ? (
                   <span
                     aria-hidden
