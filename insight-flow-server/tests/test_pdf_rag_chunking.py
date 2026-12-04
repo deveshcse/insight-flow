@@ -70,3 +70,53 @@ def test_heading_continuity_resets_per_document() -> None:
 
     assert chunks1[0]["heading_path"] == "Doc One"
     assert chunks2[0]["heading_path"] is None
+
+
+def test_small_table_stays_whole_and_tagged() -> None:
+    md = (
+        "# Metrics\n\n"
+        "Summary before table.\n\n"
+        "| Region | Sales |\n"
+        "| --- | ---: |\n"
+        "| North | 100 |\n"
+        "| South | 200 |\n\n"
+        "Summary after table."
+    )
+    pages = [{"page_number": 1, "content": md, "is_thin": False}]
+
+    chunks = chunk_markdown_pages(pages)
+
+    table_chunks = [c for c in chunks if c["chunk_type"] == "table"]
+    text_chunks = [c for c in chunks if c["chunk_type"] == "text"]
+    assert len(table_chunks) == 1
+    assert "| North | 100 |" in table_chunks[0]["content"]
+    assert "| South | 200 |" in table_chunks[0]["content"]
+    assert table_chunks[0]["heading_path"] == "Metrics"
+    assert len(text_chunks) == 2
+
+
+def test_large_table_splits_by_whole_rows_with_repeated_header() -> None:
+    header = "| Item | Description | Amount |"
+    sep = "| --- | --- | ---: |"
+    rows = [
+        f"| Row{i:03d} | {'x' * 60} | {i * 10} |"
+        for i in range(30)
+    ]
+    md = "# Large Table\n\n" + "\n".join([header, sep, *rows])
+    pages = [{"page_number": 2, "content": md, "is_thin": False}]
+
+    chunks = chunk_markdown_pages(pages)
+    table_chunks = [c for c in chunks if c["chunk_type"] == "table"]
+
+    assert len(table_chunks) > 1
+    seen_rows: list[str] = []
+    for piece in table_chunks:
+        lines = piece["content"].splitlines()
+        assert lines[0] == header
+        assert lines[1] == sep
+        assert len(piece["content"]) <= CHUNK_SIZE
+        assert piece["page_number"] == 2
+        assert piece["heading_path"] == "Large Table"
+        seen_rows.extend(lines[2:])
+
+    assert seen_rows == rows

@@ -47,6 +47,9 @@ class DocumentChunk(Base):
     page_number: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     heading_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    chunk_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="text", server_default="text"
+    )
     token_estimate: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     embedding: Mapped[list[float]] = mapped_column(
         Vector(EMBEDDING_DIMENSIONS), nullable=False

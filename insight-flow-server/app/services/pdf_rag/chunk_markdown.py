@@ -11,6 +11,11 @@ from langchain_text_splitters import (
     RecursiveCharacterTextSplitter,
 )
 
+from app.services.pdf_rag.table_chunks import (
+    split_markdown_segments,
+    split_table_by_rows,
+)
+
 # Tunable chunking defaults (characters).
 CHUNK_SIZE = 1200
 CHUNK_OVERLAP = 200
@@ -63,18 +68,39 @@ def _merge_heading_state(
 
 
 def _split_page_markdown(text: str) -> list[Document]:
-    """LangChain pipeline: headers first, then Markdown recursive size split."""
+    """LangChain header split, then table-aware or Markdown recursive size split."""
     try:
         header_docs = _HEADER_SPLITTER.split_text(text)
     except Exception:  # noqa: BLE001
         header_docs = []
     if not header_docs:
-        return _MARKDOWN_SIZE_SPLITTER.create_documents([text])
-    return _MARKDOWN_SIZE_SPLITTER.split_documents(header_docs)
+        header_docs = [Document(page_content=text, metadata={})]
+
+    result: list[Document] = []
+    for section in header_docs:
+        section_meta = dict(section.metadata or {})
+        for kind, segment in split_markdown_segments(str(section.page_content or "")):
+            if kind == "table":
+                for piece in split_table_by_rows(segment, max_chars=CHUNK_SIZE):
+                    result.append(
+                        Document(
+                            page_content=piece,
+                            metadata={**section_meta, "chunk_type": "table"},
+                        )
+                    )
+            else:
+                for piece in _MARKDOWN_SIZE_SPLITTER.split_text(segment):
+                    result.append(
+                        Document(
+                            page_content=piece,
+                            metadata={**section_meta, "chunk_type": "text"},
+                        )
+                    )
+    return result
 
 
 def chunk_markdown_pages(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Build chunk dicts with page_number, content, heading_path (no embeddings yet)."""
+    """Build chunk dicts with page_number, content, heading_path, chunk_type."""
     chunks: list[dict[str, Any]] = []
     carried_headings: dict[str, str] = {}
     for page in pages:
@@ -88,14 +114,14 @@ def chunk_markdown_pages(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             content = str(doc.page_content or "").strip()
             if not content:
                 continue
-            carried_headings = _merge_heading_state(
-                carried_headings, dict(doc.metadata or {})
-            )
+            doc_meta = dict(doc.metadata or {})
+            carried_headings = _merge_heading_state(carried_headings, doc_meta)
             chunks.append(
                 {
                     "page_number": page_number,
                     "content": content,
                     "heading_path": _heading_path(carried_headings),
+                    "chunk_type": str(doc_meta.get("chunk_type") or "text"),
                     "token_estimate": max(1, len(content) // 4),
                 }
             )

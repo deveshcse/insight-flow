@@ -42,6 +42,7 @@ async def insert_chunks(
             page_number=int(row["page_number"]),
             content=str(row["content"]),
             heading_path=row.get("heading_path"),
+            chunk_type=str(row.get("chunk_type") or "text"),
             token_estimate=int(row.get("token_estimate") or 0),
             embedding=list(row["embedding"]),
         )
@@ -75,6 +76,7 @@ async def similarity_search(
                 page_number,
                 content,
                 heading_path,
+                chunk_type,
                 chunk_index,
                 1 - (embedding <=> CAST(:emb AS vector)) AS score
             FROM document_chunks
