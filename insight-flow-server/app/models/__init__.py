@@ -1,3 +1,5 @@
+from app.auth.models import User
+from app.auth.token_models import PasswordResetToken, RefreshToken
 from app.models.conversation import (
     Conversation,
     ConversationDocument,
@@ -5,11 +7,8 @@ from app.models.conversation import (
 )
 from app.models.document import Document, DocumentColumn
 from app.models.document_chunk import DocumentChunk
-from app.settings.models import UserLlmCredential
-from app.models.password_reset import PasswordResetToken
-from app.models.refresh_token import RefreshToken
 from app.reports.models import Report, ReportItem
-from app.models.user import User
+from app.settings.models import UserLlmCredential
 
 __all__ = [
     "User",
