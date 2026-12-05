@@ -1,13 +1,14 @@
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import analysis, auth, documents, llm_credentials
+from app.api.routes import analysis, auth, documents
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging_setup import configure_logging
 from app.health.router import router as health_router
 from app.observability import apply_langsmith_env
 from app.reports.router import router as reports_router
+from app.settings.router import router as settings_router
 
 settings = get_settings()
 configure_logging(settings)
@@ -41,7 +42,7 @@ api_router.include_router(auth.router)
 api_router.include_router(documents.router)
 api_router.include_router(analysis.router)
 api_router.include_router(reports_router)
-api_router.include_router(llm_credentials.router)
+api_router.include_router(settings_router)
 
 
 @api_router.get("/")
