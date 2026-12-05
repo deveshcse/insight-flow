@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.llm.provider import get_chat_model
-from app.models.conversation import ConversationMessage
+from app.analysis.models import ConversationMessage
 
 logger = logging.getLogger(__name__)
 

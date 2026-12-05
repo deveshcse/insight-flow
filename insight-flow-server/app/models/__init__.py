@@ -1,10 +1,10 @@
-from app.auth.models import User
-from app.auth.token_models import PasswordResetToken, RefreshToken
-from app.models.conversation import (
+from app.analysis.models import (
     Conversation,
     ConversationDocument,
     ConversationMessage,
 )
+from app.auth.models import User
+from app.auth.token_models import PasswordResetToken, RefreshToken
 from app.documents.chunk_models import DocumentChunk
 from app.documents.models import Document, DocumentColumn
 from app.reports.models import Report, ReportItem

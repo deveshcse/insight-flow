@@ -1,7 +1,7 @@
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import analysis
+from app.analysis.router import router as analysis_router
 from app.auth.router import router as auth_router
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
@@ -42,7 +42,7 @@ api_router = APIRouter(prefix=API_PREFIX)
 api_router.include_router(health_router)
 api_router.include_router(auth_router)
 api_router.include_router(documents_router)
-api_router.include_router(analysis.router)
+api_router.include_router(analysis_router)
 api_router.include_router(reports_router)
 api_router.include_router(settings_router)
 

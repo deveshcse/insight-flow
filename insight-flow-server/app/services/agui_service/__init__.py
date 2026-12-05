@@ -1,5 +1,5 @@
-"""Stream CSV Q&A as AG-UI SSE events."""
+"""Compatibility shim — prefer ``app.analysis.agui``."""
 
-from app.services.agui_service.run import stream_agui_run
+from app.analysis.agui import stream_agui_run
 
 __all__ = ["stream_agui_run"]

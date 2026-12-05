@@ -12,7 +12,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.auth.token_models import PasswordResetToken, RefreshToken
-    from app.models.conversation import Conversation
+    from app.analysis.models import Conversation
     from app.documents.models import Document
     from app.reports.models import Report
     from app.settings.models import UserLlmCredential

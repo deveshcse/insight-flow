@@ -11,9 +11,9 @@ from app.llm.runtime import llm_override_scope
 from app.llm.user_credentials import resolve_user_llm_credentials
 from app.documents.models import Document
 from app.auth.models import User
-from app.repositories import conversations as conversation_repo
-from app.schemas.analysis import AgentStepPublic, AskResponse
-from app.services.conversation_docs import attach_and_set_active
+from app.analysis import repository as conversation_repo
+from app.analysis.conversation_docs import attach_and_set_active
+from app.analysis.schemas import AgentStepPublic, AskResponse
 from app.documents.pdf_rag.answer import citations_from_chunks, iter_pdf_rag_answer
 from app.documents.pdf_rag.query_rewrite import (
     load_recent_chat_history,
