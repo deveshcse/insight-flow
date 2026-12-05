@@ -5,8 +5,8 @@ from app.models.conversation import (
     ConversationDocument,
     ConversationMessage,
 )
-from app.models.document import Document, DocumentColumn
-from app.models.document_chunk import DocumentChunk
+from app.documents.chunk_models import DocumentChunk
+from app.documents.models import Document, DocumentColumn
 from app.reports.models import Report, ReportItem
 from app.settings.models import UserLlmCredential
 
