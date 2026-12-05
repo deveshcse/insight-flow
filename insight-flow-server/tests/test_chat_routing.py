@@ -1,5 +1,5 @@
 from app.agents.suggestions import _append_current_ask
-from app.services.agui_service.chat_path import format_conversational_answer
+from app.analysis.agui.chat_path import format_conversational_answer
 
 
 def test_append_current_ask_avoids_self_duplicate() -> None:

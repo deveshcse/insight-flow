@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from app.services.pdf_rag.corpus import build_pdf_corpus
-from app.services.pdf_rag.tools import build_pdf_tools
+from app.documents.pdf_rag.corpus import build_pdf_corpus
+from app.documents.pdf_rag.tools import build_pdf_tools
 
 DOC_ID = "doc-1"
 TABLE_TEXT = (

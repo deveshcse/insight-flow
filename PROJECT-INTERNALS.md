@@ -182,19 +182,24 @@ insight-flow/
 
 ### Server packages (`insight-flow-server/app/`)
 
+Feature packages co-locate `router` / `service` / `repository` / `schemas` / `models` (and feature-owned helpers). Shared infra stays outside features.
+
 | Package | Responsibility |
 |---------|----------------|
-| `api/routes/` | Thin HTTP routers (`auth`, `documents`, `analysis`, `health`) |
-| `services/` | Business logic (auth, documents, analysis, AG-UI, storage, email, CSV profile, `pdf_rag/`) |
-| `repositories/` | DB access helpers |
-| `models/` | SQLAlchemy ORM |
-| `schemas/` | Pydantic request/response DTOs |
-| `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions |
+| `health/` | Liveness + DB ping (`/api/health`) |
+| `tenants/` | Reserved stub for future multi-tenancy (no runtime wiring yet) |
+| `auth/` | Register/login/refresh/logout/password reset + user/token models |
+| `documents/` | Upload/list/profile/columns/reindex + storage + CSV profilers + `pdf_rag/` |
+| `analysis/` | Chat/ask REST + AG-UI SSE (`agui/`) + conversations/memory |
+| `reports/` | User-owned reports and chart items |
+| `settings/` | BYOK LLM credentials (`/api/settings/llm-credentials`) |
+| `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions (shared by analysis) |
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
-| `tests/quality/` | File-profile + legacy DQ unit/property/regression tests |
-| `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure); encrypted user keys via `settings/llm-credentials` |
+| `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure) |
 | `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`) |
 | `db/` | Async engine + session |
+| `models/` | Thin re-export registry for Alembic / SQLAlchemy metadata imports |
+| `tests/quality/` | File-profile + legacy DQ unit/property/regression tests |
 
 ### Client features (`insight-flow-client/src/`)
 
@@ -247,16 +252,18 @@ Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO
 
 ## 5. How the backend is layered
 
+Backend layout is **feature-based**: each domain package owns its router + service + repository + schemas + models. Cross-cutting code stays in `core/`, `db/`, `llm/`, `agents/`, `connectors/`.
+
 ```mermaid
 flowchart LR
-  HTTP[HTTP request] --> Route
-  Route --> Deps["Depends(get_current_user, get_db)"]
-  Deps --> Service
-  Service --> ReadCache["api_read_cache (TTL)"]
-  Service --> Repo
-  Service --> AgentOrStorage["Agents / Storage / LLM / Email"]
-  Repo --> DB[(Postgres)]
-  Repo --> ReadCache
+  HTTP[HTTP request] --> FeatureRouter["feature/router.py"]
+  FeatureRouter --> Deps["Depends(get_current_user, get_db)"]
+  Deps --> FeatureService["feature/service.py"]
+  FeatureService --> ReadCache["api_read_cache (TTL)"]
+  FeatureService --> FeatureRepo["feature/repository.py"]
+  FeatureService --> Shared["Agents / LLM / Connectors"]
+  FeatureRepo --> DB[(Postgres)]
+  FeatureRepo --> ReadCache
 ```
 
 **API read cache (DB-backed GETs):** in-process TTL store (`core/ttl_memory_cache.py` + `core/api_read_cache.py`) keyed by `user_id` + resource namespace. Caches list/detail for documents, conversations, reports, and LLM credential/provider lookups. Writes invalidate via service helpers or conversation repository mutations (`create_conversation` / `attach_document` / `add_message` / `set_last_active_document`). Not used for SSE, signed download URLs, or `/health`. Toggle/TTL: `API_READ_CACHE_*`.
@@ -265,24 +272,25 @@ flowchart LR
 
 **Example — ask a question (REST):**
 
-1. `POST /analysis/ask` in `api/routes/analysis.py`
+1. `POST /analysis/ask` in `analysis/router.py`
 2. Auth via `get_current_user`
-3. `analysis_service` creates/loads conversation, downloads CSV
+3. `analysis/service` creates/loads conversation, downloads CSV
 4. `run_csv_qa` in `agents/graph.py` runs the full graph
 5. Assistant message persisted with rich `meta`
 6. `AskResponse` returned
 
 **Example — ask via UI (streaming):**
 
-Same ownership/conversation logic, but `agui_service` streams AG-UI events and runs the synthesizer outside the graph so tokens can stream.
+Same ownership/conversation logic, but `analysis/agui` streams AG-UI events and runs the synthesizer outside the graph so tokens can stream.
 
 Boot (`main.py`):
 
 - Load settings  
 - Create FastAPI app  
 - CORS (credentials allowed)  
-- Mount routers under `/api`: `/api/health`, `/api/auth`, `/api/documents`, `/api/analysis` (same prefix on Vercel public rewrite) 
+- Mount feature routers under `/api`: health, auth, documents, analysis, reports, settings  
 - No global auth middleware — each protected route uses `Depends`
+- `tenants/` exists as a reserved stub (not mounted)
 
 ---
 
@@ -377,8 +385,8 @@ sequenceDiagram
 | Deps | `core/dependencies.py` | `get_current_user` from Bearer JWT claims only (no DB) |
 | Access JWT | `core/security.py` | `sub` + `email` + optional `name`; `user_from_access_payload` |
 | `/auth/me` | `auth_service.get_me` | DB profile + `auth_user_cache` |
-| Service | `services/auth_service.py` | register/login/refresh/logout/forgot/reset |
-| Routes | `api/routes/auth.py` | `/auth/*` |
+| Service | `auth/service.py` | register/login/refresh/logout/forgot/reset |
+| Routes | `auth/router.py` | `/auth/*` |
 | Client refresh | `features/auth/lib/refresh-access-token.ts` | `refreshAccessToken` / `ensureAccessToken` (JWT exp skew ~60s) |
 
 ### Password reset
@@ -423,7 +431,7 @@ flowchart LR
 
 ### PDF RAG (native text PDFs)
 
-1. **Load:** `PyMuPDF4LLMParser` on in-memory PDF bytes (`mode=page`) → Markdown pages (`app/services/pdf_rag/load_markdown.py`). No temp file (avoids Windows WinError 32 file locks). PyMuPDF inspects pages under `MIN_PAGE_CHARS` (40) for embedded images or large drawings to classify each page as `ok`, `empty`, or `needs_ocr`.
+1. **Load:** `PyMuPDF4LLMParser` on in-memory PDF bytes (`mode=page`) → Markdown pages (`app/documents/pdf_rag/load_markdown.py`). No temp file (avoids Windows WinError 32 file locks). PyMuPDF inspects pages under `MIN_PAGE_CHARS` (40) for embedded images or large drawings to classify each page as `ok`, `empty`, or `needs_ocr`.
 2. **Chunk:** LangChain `MarkdownHeaderTextSplitter` (carrying heading hierarchy across pages) → table-aware splitting (`table_chunks.py`, whole-row splits repeating header + separator, `chunk_type="table"`) and `RecursiveCharacterTextSplitter.from_language(Language.MARKDOWN)` (`CHUNK_SIZE=1200`, `CHUNK_OVERLAP=200`, `chunk_type="text"`).
 3. **Embed:** Gemini `EMBEDDING_MODEL` at `EMBEDDING_DIMENSIONS` (default **768**) via `get_embeddings`, optionally prepending `Section: <heading_path>` to embedded text only (`INCLUDE_HEADING_IN_EMBEDDING`).
 4. **Store:** `document_chunks` (with `chunk_type` column) + pgvector HNSW cosine index (no in-memory vector store).
@@ -551,7 +559,7 @@ Entry points in `agents/graph.py`:
 | Function | Used by | Behavior |
 |----------|---------|----------|
 | `run_csv_qa` | `analysis_service` (`POST /analysis/ask`) | `invoke` full graph **including** synthesizer; **auto-approves HITL**; checkpointer + unique `thread_id` |
-| `stream_csv_qa` | `agui_service` (`POST /analysis/agui`) | `stream(mode="updates")` with checkpointer; may yield `__interrupt__` for HITL; usually `include_synthesizer=False` so AG-UI token-streams synthesizer via `iter_synthesizer_answer`; resume via `Command(resume=…)` |
+| `stream_csv_qa` | `analysis/agui` (`POST /analysis/agui`) | `stream(mode="updates")` with checkpointer; may yield `__interrupt__` for HITL; usually `include_synthesizer=False` so AG-UI token-streams synthesizer via `iter_synthesizer_answer`; resume via `Command(resume=…)` |
 
 Important implementation details:
 
@@ -674,7 +682,7 @@ Side modules (not separate graph nodes, but part of the agent system):
 | `agents/suggestions.py` | Starter / follow-up question suggestions from a profile (slim profile + capped `already_asked`) |
 | `agents/intent.py` | Deterministic chat intent (`suggest_questions` / `conversational` / `analysis`) |
 | `agents/question_similarity.py` | Help suggestions avoid near-duplicate asks (candidates only — never self-compare the live ask) |
-| `repositories/conversation_memory.py` | Asked denylist (skips chitchat), prior-answer reuse lookup, STEP 0 preamble flag |
+| `analysis/memory.py` | Asked denylist (skips chitchat), prior-answer reuse lookup, STEP 0 preamble flag |
 | `connectors/pandas_explorer.py` | Load DF + sandboxed exec + boolean-context AST lint |
 | `connectors/jsonable.py` | Coerce numpy/pandas scalars → builtins for checkpoint/JSON safety |
 | `connectors/llm_file_profile.py` | Full-file markdown Documents → LLM usability verdict |
@@ -695,7 +703,7 @@ Not on the live path yet: DuckDB SQL explorer (connector exists, unused by this 
 ```mermaid
 sequenceDiagram
   participant UI as ChatShell / useAguiRun
-  participant AG as agui_service
+  participant AG as analysis_agui
   participant G as LangGraph
   participant Syn as synthesizer stream
 
@@ -739,7 +747,7 @@ sequenceDiagram
 
 **Prepare data sheet:** `document-column-review-sheet` + `useColumnReview` / `ColumnReviewFileContext` / `ColumnReviewColumnCard` — structure STEP 0 + column descriptions, **About this file** (`user_context`), per-column empty-fill policies, read-only ignore summary (no Data tab / no per-row toggles).
 
-**Package layout (`app/services/agui_service/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `chat_path.py` (conversational), `suggest_path.py`, `reuse_path.py` (repeat-question replay), `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.services.agui_service import stream_agui_run`.
+**Package layout (`app/analysis/agui/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `chat_path.py` (conversational), `suggest_path.py`, `reuse_path.py` (repeat-question replay), `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.analysis.agui import stream_agui_run`.
 
 **Client package layout (`features/analysis/hooks/agui/`):** same ≤200-line rule — `types.ts`, `helpers.ts`, `create-http-agent.ts`, `run-ask.ts` / `settle-ask-result.ts`, `run-resume.ts`, `seed-conversation-cache.ts`, `build-agui-subscriber.ts` + `subscriber-steps-tools.ts` / `subscriber-custom.ts` / `subscriber-lifecycle.ts`. Public import stays `useAguiRun` from `hooks/use-agui-run`.
 
@@ -788,7 +796,7 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 
 **Short-term graph memory:** LangGraph checkpointer keyed by `conversation.thread_id` (Postgres preferred; MemorySaver fallback). Powers HITL interrupt/resume across the AG-UI round-trip.
 
-**Thread memory helpers (`repositories/conversation_memory.py`):**
+**Thread memory helpers (`analysis/memory.py`):**
 - `list_asked_questions` — denylist for follow-up chips; **excludes** conversational user turns
 - `find_reusable_answer` — exact normalized match to an earlier analysis ask → replay answer + charts
 - `has_prior_analysis` — drives `include_data_handling` so STEP 0 caveats are not repeated every turn

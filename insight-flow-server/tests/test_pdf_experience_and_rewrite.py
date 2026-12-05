@@ -8,12 +8,12 @@ import re
 from datetime import date
 from types import SimpleNamespace
 
-from app.services.pdf_rag import query_rewrite
-from app.services.pdf_rag.answer import build_pdf_rag_system_prompt
-from app.services.pdf_rag.corpus import build_pdf_corpus
-from app.services.pdf_rag.date_ranges import calculate_date_ranges
-from app.services.pdf_rag.tool_loop import build_pdf_tool_system_prompt
-from app.services.pdf_rag.tools import build_pdf_tools
+from app.documents.pdf_rag import query_rewrite
+from app.documents.pdf_rag.answer import build_pdf_rag_system_prompt
+from app.documents.pdf_rag.corpus import build_pdf_corpus
+from app.documents.pdf_rag.date_ranges import calculate_date_ranges
+from app.documents.pdf_rag.tool_loop import build_pdf_tool_system_prompt
+from app.documents.pdf_rag.tools import build_pdf_tools
 
 
 def test_rewriter_turns_followup_into_standalone_experience_query(

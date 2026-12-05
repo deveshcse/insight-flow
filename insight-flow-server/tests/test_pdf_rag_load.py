@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import fitz
 
-from app.services.pdf_rag.load_markdown import (
+from app.documents.pdf_rag.load_markdown import (
     MIN_PAGE_CHARS,
     classify_page_status,
     load_pdf_markdown_pages,

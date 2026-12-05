@@ -8,7 +8,7 @@ from uuid import UUID
 
 from app.core.config import get_settings
 from app.core.ttl_memory_cache import TtlMemoryCache
-from app.models.user import User
+from app.auth.models import User
 
 _auth_store: TtlMemoryCache | None = None
 

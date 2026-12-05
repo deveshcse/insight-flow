@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from langchain_core.messages import AIMessageChunk, ToolMessage
 
-from app.services.pdf_rag import tool_loop
-from app.services.pdf_rag.corpus import build_pdf_corpus
-from app.services.pdf_rag.tools import build_pdf_tools
+from app.documents.pdf_rag import tool_loop
+from app.documents.pdf_rag.corpus import build_pdf_corpus
+from app.documents.pdf_rag.tools import build_pdf_tools
 
 
 class ScriptedChatModel:

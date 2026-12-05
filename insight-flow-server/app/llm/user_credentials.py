@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.llm.providers import normalize_provider
-from app.services import llm_credential_service
+from app.settings import service as llm_credential_service
 
 
 async def resolve_user_llm_credentials(

@@ -85,7 +85,7 @@ def verify_access_token(token: str) -> dict[str, Any]:
 
 def user_from_access_payload(payload: dict[str, Any]) -> "User":
     """Build a detached User from verified access-token claims (no DB)."""
-    from app.models.user import User
+    from app.auth.models import User
 
     try:
         user_id = UUID(str(payload["sub"]))

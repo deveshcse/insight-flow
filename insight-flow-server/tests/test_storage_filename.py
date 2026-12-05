@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from app.services.storage_service import build_storage_path, sanitize_storage_filename
+from app.documents.storage import build_storage_path, sanitize_storage_filename
 
 
 def test_sanitize_strips_em_dash_and_spaces() -> None:

@@ -21,7 +21,7 @@ from app.llm.runtime import llm_override_scope
 from app.llm.user_credentials import resolve_user_llm_credentials
 from app.auth.models import User
 from app.analysis import repository as conversation_repo
-from app.repositories import documents as document_repo
+from app.documents import repository as document_repo
 from app.analysis.schemas import (
     AgentStepPublic,
     AskRequest,

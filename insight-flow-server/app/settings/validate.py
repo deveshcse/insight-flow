@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import User
+from app.auth.models import User
 from app.settings.schemas import (
     LlmCredentialValidateRequest,
     LlmCredentialValidateResponse,

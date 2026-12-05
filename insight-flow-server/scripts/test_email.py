@@ -20,7 +20,7 @@ if str(SERVER_ROOT) not in sys.path:
 load_dotenv(SERVER_ROOT / ".env")
 
 from app.core.config import get_settings  # noqa: E402
-from app.services.email_service import send_password_reset_email  # noqa: E402
+from app.auth.email import send_password_reset_email  # noqa: E402
 
 
 async def _run(to_email: str) -> None:

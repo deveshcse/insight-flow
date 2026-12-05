@@ -2,7 +2,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import user_from_access_payload, verify_access_token
-from app.models.user import User
+from app.auth.models import User
 
 security = HTTPBearer(auto_error=False)
 

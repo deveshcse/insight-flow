@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from app.services.column_profiler import scan_csv_columns
+from app.documents.column_profiler import scan_csv_columns
 
 
 def test_scan_ignores_mostly_empty_columns() -> None:

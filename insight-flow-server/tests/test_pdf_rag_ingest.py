@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.services.pdf_rag import ingest
+from app.documents.pdf_rag import ingest
 
 
 def test_build_embedding_text_prepends_heading_when_enabled() -> None:

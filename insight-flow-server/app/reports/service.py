@@ -16,7 +16,7 @@ from app.core.api_read_cache import (
     set_model,
     set_model_list,
 )
-from app.models.user import User
+from app.auth.models import User
 from app.reports import repository as report_repo
 from app.reports.schemas import (
     ReportCreate,

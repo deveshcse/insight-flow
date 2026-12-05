@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
-from app.models.user import User
+from app.auth.models import User
 from app.reports import service as report_service
 from app.reports.schemas import (
     ReportCreate,

@@ -13,9 +13,9 @@ from app.analysis.models import Conversation
 from app.documents.models import Document
 from app.auth.models import User
 from app.analysis import repository as conversation_repo
-from app.repositories import documents as document_repo
+from app.documents import repository as document_repo
 from app.analysis.schemas import ConversationDocumentPublic
-from app.services import storage_service
+from app.documents import storage as storage_service
 from app.documents.service import (
     _column_dicts_for_analysis,
     build_analysis_profile,

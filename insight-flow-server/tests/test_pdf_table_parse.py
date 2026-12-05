@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services.pdf_rag.table_parse import parse_markdown_table, table_to_dataframe
+from app.documents.pdf_rag.table_parse import parse_markdown_table, table_to_dataframe
 
 TABLE = (
     "| Quarter | Revenue | Cost |\n"

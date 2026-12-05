@@ -23,7 +23,7 @@ from app.llm.providers import (
     is_supported_provider,
     normalize_provider,
 )
-from app.models.user import User
+from app.auth.models import User
 from app.settings import repository as cred_repo
 from app.settings.public import decrypt_extras, public_row
 from app.settings.schemas import (

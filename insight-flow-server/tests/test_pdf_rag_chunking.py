@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.services.pdf_rag.chunk_markdown import (
+from app.documents.pdf_rag.chunk_markdown import (
     CHUNK_OVERLAP,
     CHUNK_SIZE,
     chunk_markdown_pages,

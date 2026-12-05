@@ -17,7 +17,7 @@ from ag_ui.core import (
 from app.core.config import get_settings
 from app.llm.embeddings import get_embeddings
 from app.llm.runtime import llm_override_scope
-from app.repositories import document_chunks as chunk_repo
+from app.documents import chunks as chunk_repo
 from app.analysis.agui.context import AguiRunContext
 from app.analysis.agui.persist import persist_assistant_and_finish
 from app.analysis.agui.steps import STEP_PROGRESS_DETAIL
