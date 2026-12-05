@@ -43,7 +43,7 @@ export function ProductOutcomeTiles() {
             Ask the questions you&apos;d ask an analyst
           </h3>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Plain-language questions over your CSVs—get numbers back without
+            Plain-language questions over your CSVs. Get numbers back without
             writing SQL or building another pivot.
           </p>
         </div>
@@ -67,7 +67,7 @@ export function ProductOutcomeTiles() {
             Quotes with page citations
           </h3>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Pull grounded excerpts from native PDFs—see which pages backed the
+            Pull grounded excerpts from native PDFs. See which pages backed the
             answer.
           </p>
         </div>
@@ -136,7 +136,7 @@ export function ProductOutcomeTiles() {
               Your keys, optional
             </div>
             <h3 className="text-lg font-semibold tracking-tight">
-              Start on server defaults—or bring your own model keys
+              Start on server defaults, or bring your own model keys
             </h3>
             <p className="text-sm leading-relaxed text-muted-foreground">
               Use InsightFlow out of the box, then connect Gemini, OpenAI, or

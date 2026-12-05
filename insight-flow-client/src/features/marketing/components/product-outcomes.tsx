@@ -19,7 +19,7 @@ export function ProductOutcomes() {
             Built for the job
           </h2>
           <p className="max-w-xl text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
-            Answers, citations, and reports—not a tour of the pipeline.
+            Answers, citations, and reports, not a tour of the pipeline.
           </p>
         </FadeUp>
         <ProductOutcomeTiles />

@@ -26,7 +26,7 @@ export default function HomePage() {
             </HeroReveal>
             <HeroReveal delay={0.06}>
               <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-                Get clear answers from your files—then keep the charts in a
+                Get clear answers from your files, then keep the charts in a
                 report.
               </h1>
             </HeroReveal>

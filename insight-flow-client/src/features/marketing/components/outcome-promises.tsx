@@ -6,7 +6,7 @@ const OUTCOME_PROMISES = [
   {
     title: "Answers you can trust",
     description:
-      "Numbers and quotes come from your CSVs and PDFs—with page citations when it matters.",
+      "Numbers and quotes come from your CSVs and PDFs, with page citations when it matters.",
     howItHappens: "Upload → Ask",
   },
   {
@@ -18,12 +18,12 @@ const OUTCOME_PROMISES = [
   {
     title: "Reports that travel",
     description:
-      "Export what you built for the next meeting—answers and charts in one place.",
+      "Export what you built for the next meeting: answers and charts in one place.",
     howItHappens: "Keep → Share",
   },
 ] as const
 
-/** Three outcome promises visitors leave with—not process steps. */
+/** Three outcome promises visitors leave with, not process steps. */
 export function OutcomePromises() {
   return (
     <section

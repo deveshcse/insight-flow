@@ -22,7 +22,7 @@ export default function TermsPage() {
         {siteConfig.name} provides AI-assisted analysis of data you upload
         (currently CSV analysis and native-PDF Q&A). Features may change as the
         product evolves.
-        Outputs are assistive and may contain errors—you remain responsible for
+        Outputs are assistive and may contain errors. You remain responsible for
         how you use results.
       </p>
 
