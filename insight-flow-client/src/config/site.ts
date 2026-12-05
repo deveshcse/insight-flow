@@ -1,7 +1,7 @@
 export const siteConfig = {
   name: "InsightFlow",
   description:
-    "Agentic analysis for CSVs and PDFs—live plans, charts, and reports.",
+    "Clear answers from your CSVs and PDFs—pin charts into reports you can share.",
   legal: {
     operatorName: "[Your Company Name]",
     contactEmail: "privacy@example.com",

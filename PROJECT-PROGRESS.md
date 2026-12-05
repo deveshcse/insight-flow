@@ -25,7 +25,7 @@ Related specs:
 | Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
 | Deploy + polish | Per-app Docker/env (no shared root stack); separate Vercel projects + `Dockerfile.vercel` — wire env + verify deploy |
-| Marketing / legal pages | Minimal `/` landing + `/privacy` + `/terms` + SVG logo; no GA / cookie banner yet |
+| Marketing / legal pages | Outcome-oriented `/` landing + `/privacy` + `/terms` + SVG logo; no GA / cookie banner yet |
 | LLM BYOK / settings | `user_llm_credentials` migrated; settings shows server defaults; composer brain icon picks active model |
 
 ---
@@ -228,7 +228,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Production env secrets (JWT, Neon DB + Object Storage, Brevo SMTP, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)
 - [x] Refresh cookie always `SameSite=None; Secure` (SPA/API separate origins locally and on Vercel)
 - [ ] Confirm Vercel API env: `CORS_ORIGINS` + `PASSWORD_RESET_URL_BASE` match the live client origin; `APP_ENV=production`
-- [x] Minimal marketing landing (`/`) with SVG logo + animated SVG hero charts + onboarding strip
+- [x] Outcome-oriented marketing landing (`/`) with SVG logo + result-focused `HeroDemo` + outcome promises / before→after / job bento
 - [x] Privacy Policy + Terms pages (placeholder operator details in `siteConfig.legal`)
 - [ ] Cookie consent banner + GA4 (when Measurement ID exists)
 - [ ] Replace legal placeholders with real company name / email / jurisdiction

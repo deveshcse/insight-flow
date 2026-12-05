@@ -1,12 +1,13 @@
 import { siteConfig } from "@/config/site"
+import { BeforeAfterStrip } from "@/features/marketing/components/before-after-strip"
 import { HeroDemo } from "@/features/marketing/components/hero-demo"
 import { MarketingHeroCtas } from "@/features/marketing/components/marketing-hero-ctas"
 import {
   HeroReveal,
   MarketingMotionProvider,
 } from "@/features/marketing/components/marketing-motion"
-import { OnboardingSteps } from "@/features/marketing/components/onboarding-steps"
-import { ProductCapabilities } from "@/features/marketing/components/product-capabilities"
+import { OutcomePromises } from "@/features/marketing/components/outcome-promises"
+import { ProductOutcomes } from "@/features/marketing/components/product-outcomes"
 
 export default function HomePage() {
   return (
@@ -25,14 +26,14 @@ export default function HomePage() {
             </HeroReveal>
             <HeroReveal delay={0.06}>
               <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-                Ask CSVs and PDFs. Watch agents deliver answers.
+                Get clear answers from your files—then keep the charts in a
+                report.
               </h1>
             </HeroReveal>
             <HeroReveal delay={0.12}>
               <p className="max-w-md text-base leading-relaxed text-muted-foreground text-pretty sm:text-lg">
-                Multi-agent analysis for tabular data, RAG for native PDFs, live
-                steps in chat, charts you can pin to reports—and your own LLM keys
-                when you want them.
+                Upload a CSV or PDF, ask in plain language, and leave with an
+                answer you can pin and export.
               </p>
             </HeroReveal>
             <HeroReveal delay={0.18} className="flex flex-wrap gap-3">
@@ -44,8 +45,9 @@ export default function HomePage() {
           </HeroReveal>
         </div>
       </section>
-      <OnboardingSteps />
-      <ProductCapabilities />
+      <OutcomePromises />
+      <BeforeAfterStrip />
+      <ProductOutcomes />
     </MarketingMotionProvider>
   )
 }

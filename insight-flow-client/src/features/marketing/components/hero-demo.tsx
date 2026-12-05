@@ -25,9 +25,9 @@ const HERO_CHART_SPEC: ChartSpec = {
   ],
 }
 
-type DemoPhase = "typing" | "profiling" | "analyzing" | "streaming" | "chart" | "pinned"
+type DemoPhase = "typing" | "finding" | "streaming" | "chart" | "pinned"
 
-/** Tailwind-only animated hero product demo using the real ChartBody (zero CLS). */
+/** Outcome-focused hero demo: question → answer → chart → pinned report. */
 export function HeroDemo() {
   const [phase, setPhase] = useState<DemoPhase>("pinned")
   const [typedCount, setTypedCount] = useState(0)
@@ -56,15 +56,11 @@ export function HeroDemo() {
           setTypedCount(i)
           await sleep(38)
         }
-        await sleep(320)
+        await sleep(280)
         if (cancelled) break
 
-        setPhase("profiling")
-        await sleep(800)
-        if (cancelled) break
-
-        setPhase("analyzing")
-        await sleep(850)
+        setPhase("finding")
+        await sleep(700)
         if (cancelled) break
 
         setPhase("streaming")
@@ -91,14 +87,13 @@ export function HeroDemo() {
   }, [])
 
   const isSent = phase !== "typing"
-  const isWorking = phase === "profiling" || phase === "analyzing"
+  const isFinding = phase === "finding"
   const hasAnswer = phase === "streaming" || phase === "chart" || phase === "pinned"
   const showChart = phase === "chart" || phase === "pinned"
   const isPinned = phase === "pinned"
 
   return (
     <div className="flex h-105 w-full flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm">
-      {/* Window chrome */}
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-border/60 bg-muted/40 px-4">
         <div className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-full bg-border" />
@@ -109,7 +104,6 @@ export function HeroDemo() {
         <span className="w-10" aria-hidden />
       </div>
 
-      {/* Chat body (fixed flex-1 so height never shifts) */}
       <div className="flex min-h-0 flex-1 flex-col justify-between p-4">
         <div className="flex min-h-0 flex-1 flex-col justify-end gap-3 overflow-hidden">
           {isSent && (
@@ -120,14 +114,10 @@ export function HeroDemo() {
             </div>
           )}
 
-          {isWorking && (
+          {isFinding && (
             <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
               <span className="size-2 animate-pulse rounded-full bg-primary" />
-              <span>
-                {phase === "profiling"
-                  ? "Profiling q4_revenue.csv…"
-                  : "Running Python analysis…"}
-              </span>
+              <span>Finding the answer…</span>
             </div>
           )}
 
@@ -171,14 +161,19 @@ export function HeroDemo() {
           )}
         </div>
 
-        {/* Composer */}
         <div className="mt-3 flex shrink-0 flex-col gap-2 border-t border-border/60 pt-3">
           <div className="inline-flex w-fit items-center gap-1.5 rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 text-[11px] text-muted-foreground">
             <FileSpreadsheetIcon className="size-3 text-primary" />
             q4_revenue.csv
           </div>
           <div className="flex h-9 items-center justify-between rounded-lg border border-border/80 bg-background px-3 text-xs">
-            <span className={typedCount > 0 && !isSent ? "text-foreground" : "text-muted-foreground"}>
+            <span
+              className={
+                typedCount > 0 && !isSent
+                  ? "text-foreground"
+                  : "text-muted-foreground"
+              }
+            >
               {!isSent && typedCount > 0
                 ? QUESTION.slice(0, typedCount)
                 : "Ask your CSVs or PDFs…"}
