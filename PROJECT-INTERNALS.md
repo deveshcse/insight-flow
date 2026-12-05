@@ -866,6 +866,7 @@ erDiagram
     string name
     string password_hash
     bool is_active
+    bool is_admin
   }
 
   user_llm_credentials {
@@ -954,6 +955,7 @@ Alembic migration chain (high level):
 10. user_llm_credentials (BYOK)  
 11. `document_chunks` + `CREATE EXTENSION vector` (pgvector, dim 768)
 12. `document_chunks.chunk_type` (`text` \| `table`)
+13. `users.is_admin` (admin panel gate)
 
 
 ---
@@ -965,6 +967,7 @@ Alembic migration chain (high level):
 | Health | GET | `/api/health` | No |
 | Auth | POST | `/api/auth/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password` | Mixed |
 | Auth | GET | `/api/auth/me` | Bearer |
+| Admin | GET | `/api/admin/users` | Bearer + `is_admin` (DB) |
 | Docs | POST/GET/DELETE | `/api/documents`, `/api/documents/{id}`, `.../download` | Bearer |
 | Docs | POST/PUT/GET | `/api/documents/{id}/prepare-columns`, `.../columns` | Bearer |
 | Docs | POST | `/api/documents/{id}/reindex` (PDF RAG re-index) | Bearer |
@@ -993,6 +996,13 @@ Interactive docs: `http://127.0.0.1:8000/api/docs`
 1. Visit `/` → header (logo, Log in / Get started), hero (CSV + PDF agent copy), Upload → Ask → Keep strip, capability strip, footer (Privacy / Terms)  
 2. Open Privacy / Terms as needed (placeholder legal operator fields in `siteConfig.legal`)  
 3. **Get started** → `/register` (or **Log in** → `/login`); both show `SiteLogo` linking home  
+
+### Journey Admin — Staff users list
+
+1. Account has `users.is_admin = true` (set in DB for now)  
+2. Log in → open `/admin` (separate layout + `AdminSidebar`, not the product chat shell)  
+3. `RequireAdmin` restores session; non-admins go to `/app`  
+4. Page loads `GET /api/admin/users` → shadcn table (name, email, status, role, joined)  
 
 ### Journey A — Sign up → first answer
 
@@ -1118,7 +1128,8 @@ flowchart TB
 | LangSmith tracing hooks (`LANGSMITH_*`, `@traceable` on prep/sandbox/synth) | AgentTrace UI step durations; OpenTelemetry collector export |
 | Rotating file logs (`logs/insight-flow.log`, `LOG_*` env) | Central log shipping / log UI |
 | In-process API read cache for DB list/detail GETs (`api_read_cache`, `API_READ_CACHE_*`) | Shared Redis/multi-worker cache if API scales horizontally |
-| JWT-only `get_current_user` (`sub`/`email`/`name` claims; no DB) + `/auth/me` profile cache | Access-token denylist for instant revoke before `exp` |
+| JWT-only `get_current_user` (`sub`/`email`/`name`/`is_admin` claims; no DB) + `/auth/me` profile cache | Access-token denylist for instant revoke before `exp` |
+| Admin panel MVP (`/admin` + `GET /api/admin/users`; `users.is_admin`; shadcn sidebar + table) | More admin sections (runs, ingestion, system health); promote-admin UI |
 | Starter + follow-up suggestions | |
 | Quality unit/property/regression tests (`tests/quality/`) | Broader auth/isolation automated suite |
 
@@ -1138,7 +1149,7 @@ Use this as a spoken outline.
 
 ### Level 2 — Auth deep dive
 
-> Register/login create a user with Argon2 password hashing, return a JWT, and set a refresh cookie whose raw value is never stored — only a hash. Access renewal is a client responsibility: shared single-flight `refreshAccessToken` is used by axios 401 retries, session bootstrap, and AG-UI preflight against `POST /auth/refresh`. Password reset uses Brevo SMTP (`SMTP_*` + `FROM_EMAIL`) and revokes all sessions after a successful reset.
+> Register/login create a user with Argon2 password hashing, return a JWT, and set a refresh cookie whose raw value is never stored — only a hash. Access renewal is a client responsibility: shared single-flight `refreshAccessToken` is used by axios 401 retries, session bootstrap, and AG-UI preflight against `POST /auth/refresh`. Password reset uses Brevo SMTP (`SMTP_*` + `FROM_EMAIL`) and revokes all sessions after a successful reset. Staff access is a boolean `users.is_admin`; product routes stay JWT-only, while `/api/admin/*` re-checks the flag in Postgres. The `/admin` UI is a separate Next.js route group with its own sidebar.
 
 ### Level 3 — Data plane
 
@@ -1183,6 +1194,8 @@ npm run dev
 ```
 
 **Dev test user (seeded in dev DB):** `test@insightflow.com` / `TestUser123!`
+
+**Promote an admin** (no UI yet): `UPDATE users SET is_admin = true WHERE email = 'you@example.com';` then log out/in (or refresh) and open `/admin`.
 
 **Docker notes:**
 - **No shared root compose / env / `vercel.json`.** Each app owns its `docker-compose.yml` and `.env`.
@@ -1242,7 +1255,8 @@ Optional LangSmith latency tracing:
 | **Checkpointer** | Persists graph state by `thread_id` so interrupt/resume works |
 | **API read cache** | In-process TTL map for user-scoped DB list/detail responses (`api_read_cache`) |
 | **Auth user cache** | Short-TTL profile snapshot for `GET /auth/me` only |
-| **JWT identity** | Protected routes trust signed access claims (`sub`/`email`) until `exp` |
+| **JWT identity** | Protected routes trust signed access claims (`sub`/`email`/`is_admin`) until `exp` |
+| **Admin** | Staff-only `/admin` UI + `/api/admin/*`; gated by `users.is_admin` (DB on API) |
 | **LangSmith** | Optional cloud traces for LangGraph/LLM latency (`LANGSMITH_TRACING`) |
 
 ---

@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
-**Last updated:** 2026-11-25  
-**Current focus:** Verify conversational / reuse routing on a live chat; then Phase 6 chart polish
+**Last updated:** 2026-12-05  
+**Current focus:** Admin panel MVP (users list) shipped; next optional admin sections or CSV polish
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -27,6 +27,26 @@ Related specs:
 | Deploy + polish | Per-app Docker/env (no shared root stack); separate Vercel projects + `Dockerfile.vercel` — wire env + verify deploy |
 | Marketing / legal pages | Outcome-oriented `/` landing + `/privacy` + `/terms` + SVG logo; no GA / cookie banner yet |
 | LLM BYOK / settings | `user_llm_credentials` migrated; settings shows server defaults; composer brain icon picks active model |
+| Admin panel | MVP: `/admin` users table + `GET /api/admin/users` + `users.is_admin` |
+
+---
+
+## Admin panel (MVP)
+
+### Backend
+
+- [x] `users.is_admin` column + Alembic migration
+- [x] `admin/` feature package (`router` / `service` / `repository` / `schemas` / `dependencies`)
+- [x] `GET /api/admin/users` gated by `get_current_admin` (DB re-check)
+- [x] `UserPublic.is_admin` + JWT `is_admin` claim on login/refresh
+
+### Frontend
+
+- [x] Isolated `features/admin/` + `app/(admin)` route group (separate from dashboard)
+- [x] shadcn `Sidebar` admin shell + shadcn `Table` users list
+- [x] `RequireAdmin` redirect for non-admins
+- [ ] Promote/demote admin from UI
+- [ ] Additional admin sections (runs, ingestion, system health)
 
 ---
 
