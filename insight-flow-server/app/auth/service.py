@@ -61,7 +61,10 @@ async def _issue_token_pair(session: AsyncSession, user: User) -> TokenPairRespo
         expires_at=expires_at,
     )
     access = create_access_token(
-        user_id=user.id, email=user.email, name=user.name
+        user_id=user.id,
+        email=user.email,
+        name=user.name,
+        is_admin=bool(user.is_admin),
     )
     set_cached_auth_user(user)
     return TokenPairResponse(

@@ -41,6 +41,7 @@ def snapshot_auth_user(user: User) -> dict[str, Any]:
         "email": user.email,
         "name": user.name,
         "is_active": bool(user.is_active),
+        "is_admin": bool(user.is_admin),
         "created_at": user.created_at.isoformat(),
         "updated_at": user.updated_at.isoformat(),
     }
@@ -54,6 +55,7 @@ def user_from_auth_snapshot(snapshot: dict[str, Any]) -> User:
         name=snapshot.get("name"),
         password_hash="",
         is_active=bool(snapshot.get("is_active")),
+        is_admin=bool(snapshot.get("is_admin")),
         created_at=datetime.fromisoformat(str(snapshot["created_at"])),
         updated_at=datetime.fromisoformat(str(snapshot["updated_at"])),
     )

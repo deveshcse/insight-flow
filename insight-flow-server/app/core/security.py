@@ -24,7 +24,11 @@ def verify_password(password_hash: str, password: str) -> bool:
 
 
 def create_access_token(
-    *, user_id: UUID, email: str, name: str | None = None
+    *,
+    user_id: UUID,
+    email: str,
+    name: str | None = None,
+    is_admin: bool = False,
 ) -> str:
     """Issue a short-lived access JWT. Identity claims are trusted until exp."""
     settings = get_settings()
@@ -38,6 +42,7 @@ def create_access_token(
     payload: dict[str, Any] = {
         "sub": str(user_id),
         "email": email.strip().lower(),
+        "is_admin": bool(is_admin),
         "type": "access",
         "iat": now,
         "exp": now + timedelta(minutes=settings.jwt_access_token_expire_minutes),
@@ -116,6 +121,7 @@ def user_from_access_payload(payload: dict[str, Any]) -> "User":
         name=name,
         password_hash="",
         is_active=True,
+        is_admin=bool(payload.get("is_admin")),
         created_at=issued_at,
         updated_at=issued_at,
     )

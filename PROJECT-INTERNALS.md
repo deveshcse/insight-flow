@@ -188,7 +188,8 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 |---------|----------------|
 | `health/` | Liveness + DB ping (`/api/health`) |
 | `tenants/` | Reserved stub for future multi-tenancy (no runtime wiring yet) |
-| `auth/` | Register/login/refresh/logout/password reset + user/token models |
+| `auth/` | Register/login/refresh/logout/password reset + user/token models (`is_admin`) |
+| `admin/` | Staff-only ops (`/api/admin/*`); DB-checked `get_current_admin`; users list |
 | `documents/` | Upload/list/profile/columns/reindex + storage + CSV profilers + `pdf_rag/` |
 | `analysis/` | Chat/ask REST + AG-UI SSE (`agui/`) + conversations/memory |
 | `reports/` | User-owned reports and chart items |
@@ -206,14 +207,16 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Area | Path | Responsibility |
 |------|------|----------------|
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
+| Admin | `features/admin/` | Isolated `/admin` shell: sidebar, users table, `RequireAdmin` gate |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI (CSV ready + PDF rag_status) |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
 | Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; key forms only for non-server providers (and saved user keys); server defaults listed read-only |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Outcome-oriented landing (`MarketingHeader` / `HeroDemo` / `OutcomePromises` / `BeforeAfterStrip` / `ProductOutcomes` + `ProductOutcomeTiles` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
-| App routes | `app/(auth)`, `app/(dashboard)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id` (`/app/reports` redirects to `/app`) |
+| App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin` (users list; separate layout) |
 | Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `RestoreSession` leaf restores session without blocking layout/pages; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
-| Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `User`→`NavUser` → Settings, prompt composer, shadcn primitives |
+| Admin shell | `(admin)/layout` + `AdminSidebar` | Isolated from dashboard: `RequireAdmin` + shadcn `Sidebar` + users table; non-admins redirected to `/app` |
+| Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `User`→`NavUser` → Settings, prompt composer, shadcn primitives (`table`, `sidebar`, …) |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 
@@ -268,7 +271,7 @@ flowchart LR
 
 **API read cache (DB-backed GETs):** in-process TTL store (`core/ttl_memory_cache.py` + `core/api_read_cache.py`) keyed by `user_id` + resource namespace. Caches list/detail for documents, conversations, reports, and LLM credential/provider lookups. Writes invalidate via service helpers or conversation repository mutations (`create_conversation` / `attach_document` / `add_message` / `set_last_active_document`). Not used for SSE, signed download URLs, or `/health`. Toggle/TTL: `API_READ_CACHE_*`.
 
-**JWT identity (no DB on protected routes):** access tokens carry `sub` (user id), `email`, optional `name`, `type=access`, `iat`, `exp`. `get_current_user` verifies the signature and builds a detached `User` from claims — **no Postgres**. `is_active` is enforced at login/refresh (inactive users never get tokens); a stolen/disabled access token remains valid until `exp` (~15m). `GET /auth/me` still loads the profile from DB (warmed via `auth_user_cache`, TTL `AUTH_USER_CACHE_TTL_SECONDS`), invalidated on password reset.
+**JWT identity (no DB on protected routes):** access tokens carry `sub` (user id), `email`, optional `name`, `is_admin`, `type=access`, `iat`, `exp`. `get_current_user` verifies the signature and builds a detached `User` from claims — **no Postgres**. `is_active` is enforced at login/refresh (inactive users never get tokens); a stolen/disabled access token remains valid until `exp` (~15m). **Admin routes** re-load the user from Postgres via `get_current_admin` so demotion applies immediately. `GET /auth/me` still loads the profile from DB (warmed via `auth_user_cache`, TTL `AUTH_USER_CACHE_TTL_SECONDS`), invalidated on password reset. `UserPublic` includes `is_admin` for client gating of `/admin`.
 
 **Example — ask a question (REST):**
 
@@ -288,8 +291,9 @@ Boot (`main.py`):
 - Load settings  
 - Create FastAPI app  
 - CORS (credentials allowed)  
-- Mount feature routers under `/api`: health, auth, documents, analysis, reports, settings  
+- Mount feature routers under `/api`: health, auth, admin, documents, analysis, reports, settings  
 - No global auth middleware — each protected route uses `Depends`
+- Admin routes use `get_current_admin` (DB re-check of `users.is_admin`)
 - `tenants/` exists as a reserved stub (not mounted)
 
 ---
