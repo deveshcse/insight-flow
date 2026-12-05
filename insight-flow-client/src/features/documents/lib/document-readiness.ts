@@ -46,7 +46,7 @@ export function pdfStatusLabel(document: Document): string {
     return "Ready for Q&A"
   }
   if (status === "indexing") return "Indexing…"
-  if (status === "needs_ocr") return "Needs OCR (not supported yet)"
+  if (status === "needs_ocr") return "OCR needed (unavailable or failed)"
   if (status === "failed") return "Index failed"
   return "Not indexed"
 }

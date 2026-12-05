@@ -95,7 +95,7 @@ flowchart LR
   App -->|"live steps + stream"| User
 ```
 
-**Current live paths:** CSV Q&A (LangGraph + pandas) and native-PDF Q&A RAG (Markdown → pgvector). Excel upload shell and OCR/scanned PDFs are deferred; MySQL/Postgres user DB connectors are deferred.
+**Current live paths:** CSV Q&A (LangGraph + pandas) and PDF Q&A RAG (Markdown → optional Gemini OCR for scans → pgvector). Excel upload shell is deferred; MySQL/Postgres user DB connectors are deferred.
 
 ---
 
@@ -429,14 +429,15 @@ flowchart LR
 | PDF reindex | `POST /documents/{id}/reindex` (sync re-run of Markdown→pgvector) |
 | Delete | DB delete (cascades `document_chunks`) + storage remove |
 
-### PDF RAG (native text PDFs)
+### PDF RAG (native text + scanned pages)
 
 1. **Load:** `PyMuPDF4LLMParser` on in-memory PDF bytes (`mode=page`) → Markdown pages (`app/documents/pdf_rag/load_markdown.py`). No temp file (avoids Windows WinError 32 file locks). PyMuPDF inspects pages under `MIN_PAGE_CHARS` (40) for embedded images or large drawings to classify each page as `ok`, `empty`, or `needs_ocr`.
+1b. **OCR (scanned / image-only pages):** For `needs_ocr` pages, render PNG via PyMuPDF (`page_images.py`) and extract Markdown with Gemini multimodal (`ocr.py`, `PDF_OCR_ENABLED` / `PDF_OCR_MODEL` / `PDF_OCR_MAX_PAGES`). Requires server `GOOGLE_API_KEY` (no extra OCR vendor or Tesseract). Successful text flips the page to `ok`; then chunk/embed as usual. If OCR is disabled, uncapped key missing, or all OCR fails on a scan-only PDF, `rag_status` stays `needs_ocr` with a clear warning.
 2. **Chunk:** LangChain `MarkdownHeaderTextSplitter` (carrying heading hierarchy across pages) → table-aware splitting (`table_chunks.py`, whole-row splits repeating header + separator, `chunk_type="table"`) and `RecursiveCharacterTextSplitter.from_language(Language.MARKDOWN)` (`CHUNK_SIZE=1200`, `CHUNK_OVERLAP=200`, `chunk_type="text"`).
 3. **Embed:** Gemini `EMBEDDING_MODEL` at `EMBEDDING_DIMENSIONS` (default **768**) via `get_embeddings`, optionally prepending `Section: <heading_path>` to embedded text only (`INCLUDE_HEADING_IN_EMBEDDING`).
 4. **Store:** `document_chunks` (with `chunk_type` column) + pgvector HNSW cosine index (no in-memory vector store).
 5. **Ask (AG-UI, tool-assisted):** `pdf_rag_path` loads recent chat history (`query_rewrite.py`), rewrites follow-up queries into standalone retrieval queries when history exists (logging original/rewritten at `DEBUG`, falling back to original on failure), loads all owned chunks + embeddings (`chunk_repo.load_chunks_with_embeddings`) into an in-memory `PdfCorpus` (`corpus.py`, cosine search), seeds top-k excerpts, then runs a bounded LLM tool loop (`tool_loop.py`, `PDF_RAG_MAX_TOOL_ROUNDS`, default 4) with the server's current ISO date + timezone injected into the system prompt and prior turns passed to answer generation. LangChain `@tool` functions (`tools.py`): `search_document_chunks`, `get_page_text`, `get_section_text`, `list_table_chunks`, `read_table`, `compute_over_tables` (pandas sandbox over parsed tables, `table_parse.py`), and `calculate_date_ranges` (general-purpose stdlib duration math in `date_ranges.py` with overlap merging, `"Present"` counted to today, per-category totals, and optional category exclusion). Citations = chunks the model actually saw. Falls back to the single-shot answer (`answer.py`) if tool calling fails before any text. **REST `ask_rest` still single-shot** (also uses follow-up query rewriting, current-date prompt, and chat history). CSV+PDF mix rejected in v1.
-6. **Status:** `profile.rag_status` = `indexing` \| `ready` \| `failed` \| `needs_ocr`; picker polls while indexing.
+6. **Status:** `profile.rag_status` = `indexing` \| `ready` \| `failed` \| `needs_ocr` (`needs_ocr` = OCR unavailable or failed on a scan, not “feature missing”); profile also tracks `ocr_pages_succeeded` / `ocr_pages_failed`; picker polls while indexing.
 
 **Frontend:** Paperclip picker attaches ready CSV **or** ready PDF (not mixed). CSV still uses column-review sheet; PDFs show index status. Composer placeholder covers both. Live streaming in `ChatLivePane`; `PromptComposer` unchanged structurally. Assistant replies render via `AssistantMarkdown` (`react-markdown` + `remark-gfm`) so bold/lists/citations are not shown as raw `**` asterisks. While a reply streams (`animateWords`), `rehypeWordFade` (`features/analysis/lib/rehype-word-fade.ts`) wraps prose words in spans and `.assistant-word-fade` (globals.css) fades each new word in with a blur-to-sharp reveal; code blocks are left verbatim and settled replies are not wrapped. Reduced motion disables the fade.
 
@@ -1089,7 +1090,7 @@ flowchart TB
 |-----------|--------------------|
 | Custom auth + refresh cookies + Brevo SMTP reset | Full auth acceptance checklist polish |
 | CSV upload, profile, ownership APIs | Excel deep ingestion |
-| Native PDF upload → PyMuPDF4LLM Markdown → pgvector chunks + Q&A RAG (AG-UI + REST) | OCR / scanned / mixed-page PDFs; PDF table→analytics bridge; CSV+PDF mix in one ask |
+| PDF upload → PyMuPDF4LLM Markdown → Gemini OCR for scans → pgvector chunks + Q&A RAG (AG-UI + REST) | PDF table→analytics bridge; CSV+PDF mix in one ask |
 | Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
 | LangGraph CSV path (discovery→planner→approval→explorer→critic→synth, multi-frame; blocked short-circuit) | Live DuckDB SQL path / user MySQL/Postgres connectors |
 | Structure STEP 0 (detectors + ≤48-row sample LLM; cached `file_profile`) | Richer HITL cards for ambiguous block choice; Excel structure profile |
@@ -1137,7 +1138,7 @@ Use this as a spoken outline.
 
 ### Level 3 — Data plane
 
-> Uploads go to Neon Object Storage under `{user}/{doc}/{file}` with a documents row + JSON profile. CSVs use prepare-data (STEP 0 + columns + fills, cached `file_profile`). Native PDFs auto-index: PyMuPDF4LLM Markdown → chunks → Gemini embeddings in `document_chunks` (pgvector); `rag_status` tracks readiness. A conversation can attach many CSVs **or** many PDFs (not mixed yet). CSV ask reuses the cached STEP 0 verdict and hands named DataFrames to the graph. PDF ask retrieves top-k chunks and synthesizes with page citations.
+> Uploads go to Neon Object Storage under `{user}/{doc}/{file}` with a documents row + JSON profile. CSVs use prepare-data (STEP 0 + columns + fills, cached `file_profile`). PDFs auto-index: PyMuPDF4LLM Markdown → Gemini OCR for scanned pages when `GOOGLE_API_KEY` is set → chunks → Gemini embeddings in `document_chunks` (pgvector); `rag_status` tracks readiness. A conversation can attach many CSVs **or** many PDFs (not mixed yet). CSV ask reuses the cached STEP 0 verdict and hands named DataFrames to the graph. PDF ask retrieves top-k chunks and synthesizes with page citations.
 
 ### Level 4 — Agents
 
@@ -1198,7 +1199,7 @@ Minimum env to actually answer questions:
 Product knobs (defaults in `app/core/config.py`; env override optional):
 
 - `DEFAULT_LLM_PROVIDER=google` / `DEFAULT_LLM_MODEL=gemini-3.1-flash-lite`
-- `EMBEDDING_MODEL=models/gemini-embedding-001` / `EMBEDDING_DIMENSIONS=768` / `PDF_RAG_TOP_K=8` / `PDF_RAG_MAX_TOOL_ROUNDS=4` / `QUESTION_SIMILARITY_THRESHOLD=0.975`
+- `EMBEDDING_MODEL=models/gemini-embedding-001` / `EMBEDDING_DIMENSIONS=768` / `PDF_RAG_TOP_K=8` / `PDF_RAG_MAX_TOOL_ROUNDS=4` / `PDF_OCR_ENABLED=true` / `PDF_OCR_MODEL=gemini-3.1-flash-lite` / `PDF_OCR_MAX_PAGES=40` / `QUESTION_SIMILARITY_THRESHOLD=0.975`
 - `LANGGRAPH_CHECKPOINT=postgres` (or `memory`)
 - `HITL_ENABLED=true` / `HITL_ROW_THRESHOLD=25000` (set `0` to always require AG-UI approval)
 - `CRITIC_MAX_REVISIONS=0` (no explorer bounce by default) / `EXPLORER_MAX_RETRIES=1`
@@ -1221,7 +1222,7 @@ Optional LangSmith latency tracing:
 | **Agent** | A LangGraph node with a specialized job |
 | **AG-UI** | Protocol + SSE events for live agent UIs |
 | **PDF RAG** | Native PDF → Markdown pages → chunks + Gemini embeddings in pgvector → cited Q&A |
-| **rag_status** | PDF index lifecycle: `indexing` / `ready` / `failed` / `needs_ocr` |
+| **rag_status** | PDF index lifecycle: `indexing` / `ready` / `failed` / `needs_ocr` (OCR unavailable or failed) |
 | **STEP 0** | Detectors + sample LLM rules → usable/ignored ranges (cached at column review) → slice → light prep |
 | **analysis_status** | `ready` / `partial` / `blocked` — graph gate from STEP 0 |
 | **data_handling** | Disclosure note: which ranges used/ignored and why |

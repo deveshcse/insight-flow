@@ -101,8 +101,9 @@ async def load_ask_docs_for_user(
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=(
-                        f"{doc.filename} has no extractable text. "
-                        "Scanned PDFs need OCR (not yet supported)."
+                        f"{doc.filename} still has no extractable text "
+                        "(OCR unavailable or failed). Reindex after setting "
+                        "GOOGLE_API_KEY, or upload a text-based PDF."
                     ),
                 )
             if status_value != "ready":

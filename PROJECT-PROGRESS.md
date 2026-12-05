@@ -6,6 +6,7 @@
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
 Related specs:
+
 - `project-plan.md` — product + architecture
 - `project-auth-plan.md` — auth / ownership / storage
 
@@ -63,6 +64,7 @@ Docs: http://127.0.0.1:8000/api/docs
 ## Phase 1 — Authentication & isolation
 
 ### Backend
+
 - [x] Users / refresh_tokens / password_reset_tokens models + migration
 - [x] Register / login / logout / refresh / `/auth/me`
 - [x] Access JWT + DB-backed refresh tokens (rotation)
@@ -70,10 +72,11 @@ Docs: http://127.0.0.1:8000/api/docs
 - [x] Shared client single-flight refresh + AG-UI `ensureAccessToken` preflight
 - [x] `get_current_user` dependency
 - [x] Password hashing (Argon2)
-- [x] Forgot-password email via **Brevo SMTP** (`SMTP_*` + `FROM_EMAIL`; stdlib `smtplib` in `email_service.py`)
+- [x] Forgot-password email via **Brevo SMTP** (`SMTP_`* + `FROM_EMAIL`; stdlib `smtplib` in `email_service.py`)
 - [x] Reset-password API + session revoke after reset
 
 ### Frontend
+
 - [x] Login / register UI calling FastAPI
 - [x] Auth store + API client (Bearer + `withCredentials` + shared refresh helper)
 - [x] Protected dashboard shell / session restore
@@ -104,7 +107,7 @@ Goal: after upload, user can inspect dataset shape (columns, types, nulls, sampl
 - [ ] Excel profiling (`.xlsx` / `.xls`) — later
 - [x] Persist profile on `documents.profile` / `profiled_at` (JSONB + migration)
 - [x] PDF native text: Markdown load → chunk → Gemini embeddings → `document_chunks` (pgvector); `rag_status` on profile; `POST /documents/{id}/reindex`
-- [ ] PDF OCR / scanned / mixed pages — later
+- [x] PDF OCR / scanned / mixed pages — Gemini multimodal on `needs_ocr` pages (PyMuPDF render; `PDF_OCR_*` + `GOOGLE_API_KEY`); blank pages still fail; `needs_ocr` only when OCR unavailable/fails
 - [ ] PDF structured tables → analytics (pandas bridge) — later
 - [x] Frontend: show CSV profile summary + PDF index status in document picker
 - [x] Reject/handle malformed CSV cleanly (400 before storage)
@@ -138,7 +141,7 @@ Goal: user connects MySQL/Postgres and browses schema (read-only).
 Goal: natural-language question runs a multi-agent graph for an owned document/source.
 
 - [x] Model provider abstraction (Gemini / Groq; OpenRouter stubbed)
-- [x] Env keys wired (`GOOGLE_API_KEY` etc. — **set a real key in `.env`**)
+- [x] Env keys wired (`GOOGLE_API_KEY` etc. — **set a real key in** `.env`)
 - [x] LangGraph shared state (`CsvQAState`)
 - [x] Discovery + Planner + **CSV Explorer (pandas)** + Synthesizer (SQL analyst removed from CSV path)
 - [x] Data Analyst instructions: STEP 0 prep/profile + critical rules in agent prompts
@@ -168,7 +171,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] JWT-only `get_current_user` (`sub`/`email`/`name` claims; no DB) + `/auth/me` profile cache (`AUTH_USER_CACHE_TTL_SECONDS`)
 
 **Done when:** ask “total rows?” on an uploaded CSV and get a correct answer.  
-*(Needs a configured LLM key — `GOOGLE_API_KEY` or `GROQ_API_KEY`.)*
+*(Needs a configured LLM key —* `GOOGLE_API_KEY` *or* `GROQ_API_KEY`*.)*
 
 ---
 
@@ -236,9 +239,10 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 
 ## Suggested next 3 tasks (in order)
 
-1. **Verify** DQ on a real messy CSV via AG-UI (discovery shows DQ summary; answer cites cleaning)  
-2. **Phase 6 polish** — chart specs / reports on the cleaned multi-file path  
-3. **Phase 2 leftover** — Confirm document isolation (User B cannot access User A’s files)  
+1. **Verify** DQ on a real messy CSV via AG-UI (discovery shows DQ summary; answer cites cleaning)
+2. **Phase 6 polish** — chart specs / reports on the cleaned multi-file path
+3. **Phase 2 leftover** — Confirm document isolation (User B cannot access User A’s files)
+
    *(Phase 4 DB connectors stay deferred until CSV answer path is solid)*
 
 ---

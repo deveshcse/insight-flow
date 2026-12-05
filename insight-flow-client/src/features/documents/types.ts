@@ -39,10 +39,14 @@ export type DocumentProfile = {
   user_context?: string | null
   /** Cached STEP 0 structure verdict (set during prepare-columns). */
   file_profile?: FileProfileVerdict | null
-  /** PDF RAG index metadata (native text PDFs). */
+  /** PDF RAG index metadata (text + optional Gemini OCR). */
   page_count?: number | null
   chunk_count?: number | null
   thin_page_count?: number | null
+  needs_ocr_page_count?: number | null
+  empty_page_count?: number | null
+  ocr_pages_succeeded?: number | null
+  ocr_pages_failed?: number | null
   rag_status?: RagStatus | null
   rag_error?: string | null
 }

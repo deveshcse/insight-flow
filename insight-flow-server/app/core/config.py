@@ -84,6 +84,12 @@ class Settings(BaseSettings):
     embedding_dimensions: int = Field(default=768, alias="EMBEDDING_DIMENSIONS")
     pdf_rag_top_k: int = Field(default=8, alias="PDF_RAG_TOP_K")
     pdf_rag_max_tool_rounds: int = Field(default=4, alias="PDF_RAG_MAX_TOOL_ROUNDS")
+    pdf_ocr_enabled: bool = Field(default=True, alias="PDF_OCR_ENABLED")
+    pdf_ocr_model: str = Field(
+        default="gemini-3.1-flash-lite", alias="PDF_OCR_MODEL"
+    )
+    pdf_ocr_max_pages: int = Field(default=40, alias="PDF_OCR_MAX_PAGES")
+
     question_similarity_threshold: float = Field(
         default=0.975, alias="QUESTION_SIMILARITY_THRESHOLD"
     )

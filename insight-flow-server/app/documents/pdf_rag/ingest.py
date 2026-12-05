@@ -1,4 +1,4 @@
-"""Index a native PDF into pgvector (Markdown load → chunk → embed)."""
+"""Index a PDF into pgvector (Markdown load → optional OCR → chunk → embed)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.api_read_cache import invalidate_documents
 from app.core.config import get_settings
-from app.llm.embeddings import get_embeddings
 from app.documents import chunks as chunk_repo
 from app.documents import repository as document_repo
 from app.documents import storage as storage_service
@@ -21,16 +20,21 @@ from app.documents.pdf_rag.embedding_text import (  # noqa: F401 (re-export)
     build_embedding_text,
 )
 from app.documents.pdf_rag.load_markdown import load_pdf_markdown_pages
-from app.documents.pdf_rag.profile import build_pdf_profile
+from app.documents.pdf_rag.ocr import enrich_pages_with_ocr
+from app.documents.pdf_rag.profile import (
+    build_pdf_profile,
+    ocr_warning_messages,
+    page_counts,
+)
+from app.llm.embeddings import get_embeddings
 
 logger = logging.getLogger(__name__)
 
 EMBED_BATCH = 32
+
+
 async def _set_profile(
-    session: AsyncSession,
-    *,
-    doc: Any,
-    profile: dict[str, Any],
+    session: AsyncSession, *, doc: Any, profile: dict[str, Any]
 ) -> None:
     doc.profile = profile
     doc.profiled_at = datetime.now(UTC)
@@ -39,12 +43,9 @@ async def _set_profile(
 
 
 async def index_owned_pdf(
-    session: AsyncSession,
-    *,
-    document_id: UUID,
-    user_id: UUID,
+    session: AsyncSession, *, document_id: UUID, user_id: UUID
 ) -> dict[str, Any]:
-    """Download, parse, chunk, embed, and store vectors for one owned PDF."""
+    """Download, parse, OCR if needed, chunk, embed, and store vectors."""
     doc = await document_repo.get_for_user(
         session, document_id=document_id, user_id=user_id
     )
@@ -55,36 +56,42 @@ async def index_owned_pdf(
         return {"rag_status": "failed", "rag_error": "Not a PDF"}
 
     await _set_profile(
-        session,
-        doc=doc,
-        profile=build_pdf_profile(rag_status="indexing"),
+        session, doc=doc, profile=build_pdf_profile(rag_status="indexing")
     )
 
     try:
+        settings = get_settings()
         pdf_bytes = storage_service.download_bytes(doc.storage_path)
         pages = load_pdf_markdown_pages(pdf_bytes, filename=doc.filename)
-        page_count = len(pages)
-        thin_pages = sum(1 for p in pages if p["is_thin"])
-        needs_ocr_pages = sum(
-            1 for p in pages if p.get("page_status") == "needs_ocr"
+        ocr_stats = enrich_pages_with_ocr(pdf_bytes, pages, settings=settings)
+        counts = page_counts(pages)
+        usable = [page for page in pages if not page["is_thin"]]
+        ocr_warnings = ocr_warning_messages(
+            ocr_stats=ocr_stats,
+            remaining_needs_ocr=counts["needs_ocr_pages"],
         )
-        empty_pages = sum(1 for p in pages if p.get("page_status") == "empty")
-        usable = [p for p in pages if not p["is_thin"]]
 
-        if page_count == 0 or not usable:
-            is_scan = needs_ocr_pages > 0
+        if counts["page_count"] == 0 or not usable:
+            is_scan = counts["needs_ocr_pages"] > 0
+            if is_scan and ocr_stats.skipped_reason == "missing_google_api_key":
+                status, error = "needs_ocr", "OCR requires GOOGLE_API_KEY"
+            elif is_scan and ocr_stats.attempted:
+                status, error = "needs_ocr", "OCR could not extract text from scanned pages"
+            elif is_scan:
+                status, error = "needs_ocr", None
+            else:
+                status, error = "failed", "PDF has no extractable text or visual content"
+            if not ocr_warnings:
+                ocr_warnings = [
+                    "PDF pages appear blank with no extractable text or images."
+                    if not is_scan
+                    else "Scanned pages have no extractable text after OCR."
+                ]
             profile = build_pdf_profile(
-                page_count=page_count,
-                thin_pages=thin_pages,
-                needs_ocr_pages=needs_ocr_pages,
-                empty_pages=empty_pages,
-                rag_status="needs_ocr" if is_scan else "failed",
-                rag_error=None if is_scan else "PDF has no extractable text or visual content",
-                warnings=[
-                    "No extractable text layer — scanned PDFs need OCR (not yet supported)."
-                    if is_scan
-                    else "PDF pages appear blank with no extractable text or images."
-                ],
+                **_profile_counts(counts, ocr_stats),
+                rag_status=status,
+                rag_error=error,
+                warnings=ocr_warnings,
             )
             await chunk_repo.delete_for_document(session, document_id=doc.id)
             await session.commit()
@@ -94,8 +101,7 @@ async def index_owned_pdf(
         chunks = chunk_markdown_pages(pages)
         if not chunks:
             profile = build_pdf_profile(
-                page_count=page_count,
-                thin_pages=thin_pages,
+                **_profile_counts(counts, ocr_stats),
                 rag_status="failed",
                 rag_error="Markdown produced no chunks",
                 warnings=["Could not split PDF text into retrieval chunks."],
@@ -105,15 +111,14 @@ async def index_owned_pdf(
             await _set_profile(session, doc=doc, profile=profile)
             return profile
 
-        settings = get_settings()
         embeddings = get_embeddings(settings=settings)
         dim = settings.embedding_dimensions
+        texts = [build_embedding_text(chunk) for chunk in chunks]
         vectors: list[list[float]] = []
-        texts = [build_embedding_text(c) for c in chunks]
         for start in range(0, len(texts), EMBED_BATCH):
-            batch = texts[start : start + EMBED_BATCH]
-            vectors.extend(embeddings.embed_documents(batch))
-
+            vectors.extend(
+                embeddings.embed_documents(texts[start : start + EMBED_BATCH])
+            )
         rows: list[dict[str, Any]] = []
         for chunk, vector in zip(chunks, vectors, strict=True):
             if len(vector) != dim:
@@ -124,34 +129,24 @@ async def index_owned_pdf(
 
         await chunk_repo.delete_for_document(session, document_id=doc.id)
         await chunk_repo.insert_chunks(
-            session,
-            document_id=doc.id,
-            user_id=user_id,
-            rows=rows,
+            session, document_id=doc.id, user_id=user_id, rows=rows
         )
-        warnings: list[str] = []
-        if needs_ocr_pages:
-            warnings.append(
-                f"{needs_ocr_pages} page(s) contain images/drawings without text "
-                "and need OCR (not enabled yet)."
-            )
-        if empty_pages:
-            warnings.append(f"{empty_pages} blank page(s) skipped.")
+        warnings = list(ocr_warnings)
+        if counts["empty_pages"]:
+            warnings.append(f"{counts['empty_pages']} blank page(s) skipped.")
         profile = build_pdf_profile(
-            page_count=page_count,
+            **_profile_counts(counts, ocr_stats),
             chunk_count=len(rows),
-            thin_pages=thin_pages,
-            needs_ocr_pages=needs_ocr_pages,
-            empty_pages=empty_pages,
             rag_status="ready",
             warnings=warnings,
         )
         await _set_profile(session, doc=doc, profile=profile)
         logger.info(
-            "PDF indexed document_id=%s pages=%s chunks=%s",
+            "PDF indexed document_id=%s pages=%s chunks=%s ocr_ok=%s",
             doc.id,
-            page_count,
+            counts["page_count"],
             len(rows),
+            ocr_stats.pages_succeeded,
         )
         return profile
     except Exception as exc:  # noqa: BLE001
@@ -172,6 +167,17 @@ async def index_owned_pdf(
         except Exception:  # noqa: BLE001
             logger.exception("Could not persist failed PDF profile")
         return profile
+
+
+def _profile_counts(counts: dict[str, int], ocr_stats: Any) -> dict[str, int]:
+    return {
+        "page_count": counts["page_count"],
+        "thin_pages": counts["thin_pages"],
+        "needs_ocr_pages": counts["needs_ocr_pages"],
+        "empty_pages": counts["empty_pages"],
+        "ocr_pages_succeeded": int(getattr(ocr_stats, "pages_succeeded", 0) or 0),
+        "ocr_pages_failed": int(getattr(ocr_stats, "pages_failed", 0) or 0),
+    }
 
 
 async def run_index_pdf_task(*, document_id: UUID, user_id: UUID) -> None:

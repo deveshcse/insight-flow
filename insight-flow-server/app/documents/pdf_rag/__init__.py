@@ -1,4 +1,4 @@
-"""Native PDF → Markdown → pgvector RAG (Q&A). OCR / analytics later."""
+"""PDF → Markdown (+ Gemini OCR for scans) → pgvector RAG (Q&A)."""
 
 from app.documents.pdf_rag.ingest import index_owned_pdf, run_index_pdf_task
 from app.documents.pdf_rag.retrieve import retrieve_chunks
