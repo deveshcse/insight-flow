@@ -64,7 +64,10 @@ export function NavReports({ shareMode = false }: NavReportsProps) {
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="group/collapsible">
-      <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+      <SidebarGroup
+        data-tour="nav-reports"
+        className="group-data-[collapsible=icon]:hidden"
+      >
         <SidebarGroupLabel asChild>
           <CollapsibleTrigger className="flex w-full items-center gap-1 hover:text-sidebar-foreground">
             <ChevronRightIcon

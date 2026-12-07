@@ -130,6 +130,7 @@ export function AddToReportMenu({
           size="sm"
           className="h-7 shrink-0 gap-1.5 text-xs"
           disabled={disabled || busy}
+          data-tour="add-to-report"
         >
           {busy ? (
             <LoaderCircleIcon className="size-3.5 animate-spin" />

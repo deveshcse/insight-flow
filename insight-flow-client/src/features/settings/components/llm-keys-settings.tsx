@@ -2,6 +2,7 @@
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
+import { ReplayTourCard } from "@/features/product-tour/replay-tour-card"
 import { LlmProviderKeyCard } from "@/features/settings/components/llm-provider-key-card"
 import { useLlmCredentialsList } from "@/features/settings/hooks/use-llm-credentials"
 import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
@@ -34,6 +35,8 @@ export function LlmKeysSettings() {
   return (
     <div className="h-full min-h-0 overflow-y-auto">
       <div className="mx-auto w-full max-w-2xl space-y-8 px-4 py-6 sm:px-6">
+        <ReplayTourCard />
+
         <p className="text-muted-foreground text-sm leading-relaxed">
           Add keys only for providers that are not already available from the
           server. Saved keys are encrypted and override server defaults for your

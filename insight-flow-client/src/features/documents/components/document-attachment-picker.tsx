@@ -64,7 +64,13 @@ export function DocumentAttachmentPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" aria-label="Attach document">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Attach document"
+          data-tour="attach-document"
+        >
           <PaperclipIcon />
         </Button>
       </PopoverTrigger>

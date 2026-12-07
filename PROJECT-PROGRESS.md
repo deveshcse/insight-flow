@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
-**Last updated:** 2026-12-05  
-**Current focus:** Admin panel MVP (users list) shipped; next optional admin sections or CSV polish
+**Last updated:** 2026-12-07  
+**Current focus:** Zero-dep first-run product tour shipped; next optional admin sections or CSV polish
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -26,7 +26,8 @@ Related specs:
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
 | Deploy + polish | Per-app Docker/env (no shared root stack); separate Vercel projects + `Dockerfile.vercel` — wire env + verify deploy |
 | Marketing / legal pages | Outcome-oriented `/` landing + `/privacy` + `/terms` + SVG logo; no GA / cookie banner yet |
-| LLM BYOK / settings | `user_llm_credentials` migrated; settings shows server defaults; composer brain icon picks active model |
+| LLM BYOK / settings | `user_llm_credentials` migrated; settings shows server defaults; composer brain icon picks active model; Settings can replay product tour |
+| Product tour | Done (zero-dep spotlight on `/app`; localStorage completion; Settings replay) |
 | Admin panel | MVP: `/admin` users table + `GET /api/admin/users` + `users.is_admin` |
 
 ---
@@ -239,6 +240,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 ## Phase 8 — Harden, demo, deploy
 
 - [ ] Auth + isolation automated/manual acceptance tests
+- [x] Zero-dep first-run product tour (`features/product-tour/` + Settings replay)
 - [ ] Synthetic demo dataset + scripted demo path
 - [x] Conversation share links (owner Share → `/share/c/:token`; public view in app chrome with `AppSidebar mode="share"` (Reports/Conversations headings, share-scoped lists only) + follow-up ask + upload/attach docs + pin charts to owner reports; badge shows ask + add to report)
 - [x] Feature-colocated server tests (`app/<feature>/tests/`; legacy root `tests/` removed)

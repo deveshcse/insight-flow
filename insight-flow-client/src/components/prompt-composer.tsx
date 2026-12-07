@@ -94,7 +94,10 @@ function PromptComposerInner({
             <span className="shimmer">{statusLabel}</span>
           </p>
         ) : null}
-        <div className="border-input bg-background flex w-full items-center gap-1 rounded-xl border p-1.5 shadow-xs sm:gap-2 sm:p-2">
+        <div
+          data-tour="ask-composer"
+          className="border-input bg-background flex w-full items-center gap-1 rounded-xl border p-1.5 shadow-xs sm:gap-2 sm:p-2"
+        >
           {attachmentsLocked ? null : (
             <DocumentAttachmentPicker
               onSelect={attachments.handleSelectDocument}

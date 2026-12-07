@@ -5,6 +5,7 @@ import {
   SidebarProvider,
 } from "@/components/ui/sidebar"
 import { RestoreSession } from "@/features/auth/components/restore-session"
+import { ProductTourHost } from "@/features/product-tour/product-tour-host"
 
 export default function DashboardLayout({
   children,
@@ -14,6 +15,7 @@ export default function DashboardLayout({
   return (
     <SidebarProvider>
       <RestoreSession />
+      <ProductTourHost />
       <AppSidebar />
       <SidebarInset className="relative min-h-0 overflow-hidden md:h-[calc(100svh-1rem)]">
         <div className="absolute inset-0 flex flex-col overflow-hidden">
