@@ -240,7 +240,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Auth + isolation automated/manual acceptance tests
 - [ ] Synthetic demo dataset + scripted demo path
 - [x] Conversation share links (owner Share → `/share/c/:token`; public view + follow-up ask + pin charts to owner reports)
-- [x] Share AG-UI unit tests (`tests/test_share_agui.py`)
+- [x] Share AG-UI unit tests (`app/analysis/tests/test_share_agui.py`; pytest also discovers `app/<feature>/tests/`)
 - [ ] Root README (setup, env, run, migrate)
 - [x] Frontend Dockerfile (Next standalone, Node 24) + per-app `docker-compose.yml`
 - [x] Removed shared root `vercel.json` / root env — deploy each app as its own project

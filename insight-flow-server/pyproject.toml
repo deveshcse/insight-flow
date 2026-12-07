@@ -54,7 +54,9 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# Root `tests/` for legacy/shared suites; prefer `app/<feature>/tests/` for new feature tests.
+testpaths = ["tests", "app"]
+python_files = ["test_*.py"]
 pythonpath = ["."]
 
 [tool.uv]
