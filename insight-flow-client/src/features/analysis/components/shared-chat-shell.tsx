@@ -4,6 +4,8 @@ import { useCallback, useMemo } from "react"
 import Link from "next/link"
 
 import { SiteLogo } from "@/components/site-logo"
+import { DashboardHeaderActions } from "@/components/dashboard-header-actions"
+import { Badge } from "@/components/ui/badge"
 import { ChatComposerDock } from "@/features/analysis/components/chat-composer-dock"
 import { ChatLivePane } from "@/features/analysis/components/chat-live-pane"
 import { useChatAsk } from "@/features/analysis/hooks/use-chat-ask"
@@ -12,6 +14,7 @@ import { useSharedConversation } from "@/features/analysis/hooks/use-shared-conv
 import { documentsFromConversation } from "@/features/analysis/lib/conversation-documents"
 import { ShareSessionProvider } from "@/features/analysis/share-session"
 import type { SuggestedQuestion } from "@/features/analysis/types"
+import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
 import type { Document } from "@/features/documents/types"
 
 type SharedChatShellProps = {
@@ -77,6 +80,11 @@ export function SharedChatShell({ shareToken }: SharedChatShellProps) {
   const isBusy = isRunning || Boolean(pendingApproval)
   const allowAsk = data?.allow_ask !== false
 
+  useDashboardHeader({
+    title: data?.title || "Shared conversation",
+    busy: isLoading && !data,
+  })
+
   const onSuggestion = useCallback(
     (suggestion: SuggestedQuestion) => {
       void askSuggestion(suggestion, attachedDocuments)
@@ -94,7 +102,7 @@ export function SharedChatShell({ shareToken }: SharedChatShellProps) {
 
   if (isError) {
     return (
-      <div className="mx-auto flex min-h-svh w-full max-w-lg flex-col justify-center gap-3 px-4">
+      <div className="mx-auto flex h-full w-full max-w-lg flex-col justify-center gap-3 px-4">
         <SiteLogo />
         <h1 className="text-lg font-semibold">Shared chat unavailable</h1>
         <p className="text-sm text-muted-foreground">
@@ -109,81 +117,69 @@ export function SharedChatShell({ shareToken }: SharedChatShellProps) {
 
   return (
     <ShareSessionProvider shareToken={shareToken}>
-      <div className="flex h-svh min-h-0 flex-col bg-background">
-        <header className="flex items-center justify-between gap-3 border-b px-4 py-3">
-          <Link href="/" className="min-w-0">
-            <SiteLogo markClassName="size-7" />
-          </Link>
-          <div className="min-w-0 text-right">
-            <p className="truncate text-sm font-medium">
-              {data?.title || "Shared conversation"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {allowAsk
-                ? "View, ask follow-ups, and pin charts — no account needed"
-                : "View only"}
-            </p>
-          </div>
-        </header>
+      <div className="relative flex h-full min-h-0 flex-1 flex-col">
+        <DashboardHeaderActions>
+          <Badge variant="secondary" className="font-normal">
+            {allowAsk ? "Shared · ask enabled" : "Shared · view only"}
+          </Badge>
+        </DashboardHeaderActions>
 
-        <div className="relative min-h-0 flex-1 overflow-hidden">
-          <div
-            className={
-              allowAsk
-                ? "relative h-full min-h-0 overflow-hidden pb-24"
-                : "relative h-full min-h-0 overflow-hidden"
-            }
-          >
-            <ChatLivePane
-              isEmpty={isEmpty}
-              isLoadingConversation={isLoadingConversation}
-              hasAttachments={attachedDocuments.length > 0}
-              starters={[]}
-              startersLoading={false}
-              isRunning={isRunning}
-              messages={messages}
-              showLiveTrace={showLiveTrace}
-              showStreaming={showStreaming}
-              streamingText={streamingText}
-              liveCharts={liveCharts}
-              liveSteps={liveSteps}
-              liveTools={liveTools}
-              statusLabel={statusLabel}
-              pendingApproval={pendingApproval}
-              approvalBusy={isResuming}
-              followUp={followUp}
-              conversationId={conversationId}
-              enableAddToReport
-              onApprove={() => void approve(true)}
-              onCancelApproval={() => void approve(false)}
-              onSuggestion={onSuggestion}
-            />
-          </div>
-
-          {allowAsk ? (
-            <ChatComposerDock
-              conversationId={conversationId}
-              attachedDocuments={attachedDocuments}
-              isBusy={isBusy}
-              statusLabel={statusLabel}
-              llmOptions={[]}
-              llmChoice={null}
-              canRetry={canRetry}
-              retryQuestion={retryQuestion}
-              error={error}
-              showStarterChips={false}
-              starters={[]}
-              attachmentsLocked
-              onLlmChange={() => undefined}
-              onDocumentsChange={() => undefined}
-              onAsk={onAsk}
-              onStop={onStop}
-              onRetry={() => void retryAsk()}
-              onDismissRetry={dismissRetry}
-              onSuggestion={onSuggestion}
-            />
-          ) : null}
+        <div
+          className={
+            allowAsk
+              ? "relative min-h-0 flex-1 overflow-hidden pb-24"
+              : "relative min-h-0 flex-1 overflow-hidden"
+          }
+        >
+          <ChatLivePane
+            isEmpty={isEmpty}
+            isLoadingConversation={isLoadingConversation}
+            hasAttachments={attachedDocuments.length > 0}
+            starters={[]}
+            startersLoading={false}
+            isRunning={isRunning}
+            messages={messages}
+            showLiveTrace={showLiveTrace}
+            showStreaming={showStreaming}
+            streamingText={streamingText}
+            liveCharts={liveCharts}
+            liveSteps={liveSteps}
+            liveTools={liveTools}
+            statusLabel={statusLabel}
+            pendingApproval={pendingApproval}
+            approvalBusy={isResuming}
+            followUp={followUp}
+            conversationId={conversationId}
+            enableAddToReport
+            onApprove={() => void approve(true)}
+            onCancelApproval={() => void approve(false)}
+            onSuggestion={onSuggestion}
+          />
         </div>
+
+        {allowAsk ? (
+          <ChatComposerDock
+            conversationId={conversationId}
+            attachedDocuments={attachedDocuments}
+            isBusy={isBusy}
+            statusLabel={statusLabel}
+            llmOptions={[]}
+            llmChoice={null}
+            canRetry={canRetry}
+            retryQuestion={retryQuestion}
+            error={error}
+            showStarterChips={false}
+            starters={[]}
+            attachmentsLocked
+            onLlmChange={() => undefined}
+            onDocumentsChange={() => undefined}
+            onAsk={onAsk}
+            onStop={onStop}
+            onRetry={() => void retryAsk()}
+            onDismissRetry={dismissRetry}
+            onSuggestion={onSuggestion}
+          />
+        ) : null}
       </div>
     </ShareSessionProvider>
   )

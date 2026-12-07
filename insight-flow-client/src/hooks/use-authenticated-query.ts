@@ -9,6 +9,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query"
 
+import { useAuthBootstrap } from "@/features/auth/hooks/use-auth-bootstrap"
 import { useAuthStore } from "@/features/auth/store"
 
 type QueryHelpers = {
@@ -17,8 +18,9 @@ type QueryHelpers = {
 
 /**
  * Like `useAppQuery`, but waits for the in-memory access token before firing
- * and keeps `isLoading` true while waiting so components show scoped loaders
- * instead of flashing empty/error states or firing 401s on page refresh.
+ * and keeps `isLoading` true while bootstrap is pending so components show
+ * scoped loaders instead of flashing empty/error states. Once bootstrap
+ * finishes without a token (guest), queries stay disabled and not loading.
  */
 export function useAuthenticatedQuery<
   TQueryFnData = unknown,
@@ -32,9 +34,11 @@ export function useAuthenticatedQuery<
 ): UseQueryResult<TData, TError> {
   const queryClient = useQueryClient()
   const hasAccessToken = useAuthStore((state) => Boolean(state.accessToken))
+  const bootstrap = useAuthBootstrap()
   const resolved = options({ queryClient })
   const callerEnabled = resolved.enabled ?? true
-  const isWaitingForAuth = callerEnabled !== false && !hasAccessToken
+  const isWaitingForAuth =
+    callerEnabled !== false && !hasAccessToken && !bootstrap.isFetched
 
   const enabledOption =
     typeof callerEnabled === "function"

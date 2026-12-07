@@ -25,6 +25,7 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { NavReportItem } from "@/features/reports/components/nav-report-item"
+import { useIsLoggedIn } from "@/features/auth/hooks/use-is-logged-in"
 import {
   useReportMutations,
   useReports,
@@ -36,9 +37,11 @@ export function NavReports() {
   const [open, setOpen] = useState(true)
   const [createOpen, setCreateOpen] = useState(false)
   const [title, setTitle] = useState("")
+  const { isLoggedIn, isPending } = useIsLoggedIn()
   const { data: reports = [], isLoading, isError } = useReports()
   const { create } = useReportMutations()
   const creating = create.isPending
+  const showLoading = isPending || (isLoggedIn && isLoading)
 
   const createReport = async () => {
     const nextTitle = title.trim() || "Untitled report"
@@ -69,60 +72,68 @@ export function NavReports() {
           </CollapsibleTrigger>
         </SidebarGroupLabel>
 
-        <Popover
-          open={createOpen}
-          onOpenChange={(next) => {
-            if (creating) return
-            setCreateOpen(next)
-            if (!next) setTitle("")
-          }}
-        >
-          <PopoverTrigger asChild>
-            <SidebarGroupAction title="New report" aria-label="New report">
-              {creating ? (
-                <LoaderCircleIcon className="animate-spin" />
-              ) : (
-                <PlusIcon />
-              )}
-            </SidebarGroupAction>
-          </PopoverTrigger>
-          <PopoverContent align="start" side="right" className="w-64 gap-2 p-3">
-            <p className="text-xs font-medium">New report</p>
-            <Input
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="Report name"
-              disabled={creating}
-              autoFocus
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault()
-                  void createReport()
-                }
-              }}
-            />
-            <Button
-              type="button"
-              size="sm"
-              className="w-full gap-1.5"
-              disabled={creating}
-              onClick={() => void createReport()}
-            >
-              {creating ? (
-                <LoaderCircleIcon className="size-3.5 animate-spin" />
-              ) : null}
-              {creating ? "Creating…" : "Create"}
-            </Button>
-          </PopoverContent>
-        </Popover>
+        {isLoggedIn ? (
+          <Popover
+            open={createOpen}
+            onOpenChange={(next) => {
+              if (creating) return
+              setCreateOpen(next)
+              if (!next) setTitle("")
+            }}
+          >
+            <PopoverTrigger asChild>
+              <SidebarGroupAction title="New report" aria-label="New report">
+                {creating ? (
+                  <LoaderCircleIcon className="animate-spin" />
+                ) : (
+                  <PlusIcon />
+                )}
+              </SidebarGroupAction>
+            </PopoverTrigger>
+            <PopoverContent align="start" side="right" className="w-64 gap-2 p-3">
+              <p className="text-xs font-medium">New report</p>
+              <Input
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder="Report name"
+                disabled={creating}
+                autoFocus
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault()
+                    void createReport()
+                  }
+                }}
+              />
+              <Button
+                type="button"
+                size="sm"
+                className="w-full gap-1.5"
+                disabled={creating}
+                onClick={() => void createReport()}
+              >
+                {creating ? (
+                  <LoaderCircleIcon className="size-3.5 animate-spin" />
+                ) : null}
+                {creating ? "Creating…" : "Create"}
+              </Button>
+            </PopoverContent>
+          </Popover>
+        ) : null}
 
         <CollapsibleContent>
           <SidebarMenu>
-            {isLoading ? (
+            {showLoading ? (
               <SidebarMenuItem>
                 <span className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
                   <LoaderCircleIcon className="size-3.5 animate-spin" />
                   Loading…
+                </span>
+              </SidebarMenuItem>
+            ) : !isLoggedIn ? (
+              <SidebarMenuItem>
+                <span className="px-2 text-xs text-muted-foreground">
+                  Sign in to see your reports
                 </span>
               </SidebarMenuItem>
             ) : isError ? (

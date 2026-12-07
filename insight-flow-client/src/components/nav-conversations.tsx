@@ -12,18 +12,27 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { useConversations } from "@/features/analysis/hooks/use-conversations"
+import { useIsLoggedIn } from "@/features/auth/hooks/use-is-logged-in"
 
 export function NavConversations() {
   const pathname = usePathname()
+  const { isLoggedIn, isPending } = useIsLoggedIn()
   const { data: conversations = [], isLoading, isError } = useConversations()
+  const showLoading = isPending || (isLoggedIn && isLoading)
 
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
       <SidebarGroupLabel>Conversations</SidebarGroupLabel>
       <SidebarMenu>
-        {isLoading ? (
+        {showLoading ? (
           <SidebarMenuItem>
             <span className="px-2 text-xs text-muted-foreground">Loading…</span>
+          </SidebarMenuItem>
+        ) : !isLoggedIn ? (
+          <SidebarMenuItem>
+            <span className="px-2 text-xs text-muted-foreground">
+              Sign in to see your chats
+            </span>
           </SidebarMenuItem>
         ) : isError ? (
           <SidebarMenuItem>

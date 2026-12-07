@@ -209,15 +209,16 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Admin | `features/admin/` | Isolated `/admin` shell: sidebar, users table, `RequireAdmin` gate |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI (CSV ready + PDF rag_status) |
-| Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations, **share link** (`ConversationShareMenu` + public `SharedChatShell` at `/share/c/:token`); share URL helper `lib/absolute-share-url` |
+| Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations, **share link** (`ConversationShareMenu` + public `SharedChatShell` at `/share/c/:token` inside app chrome); share URL helper `lib/absolute-share-url` |
 | Client unit tests | colocated `*.test.ts(x)` under `src/` | Vitest + jsdom + Testing Library; `npm test` / `npm run test:watch`; prefer pure helpers / query keys / parsers (not e2e) |
 | Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; key forms only for non-server providers (and saved user keys); server defaults listed read-only |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Outcome-oriented landing (`MarketingHeader` / `HeroDemo` / `OutcomePromises` / `BeforeAfterStrip` / `ProductOutcomes` + `ProductOutcomeTiles` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
-| App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)`, `app/(share)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin`; **share**: `/share/c/:token` (no dashboard auth gate) |
+| App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)`, `app/(share)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin`; **share**: `/share/c/:token` (same app chrome, no login redirect) |
 | Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `RestoreSession` leaf restores session without blocking layout/pages; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
+| Share shell | `(share)/layout` | Same inset chrome as dashboard (`ShareSidebar` + `DashboardHeader`); `ShareSidebar` never lists private chats/reports (only “this shared conversation”); `BootstrapSession` soft-restores cookie for footer user/guest CTAs (no redirect); `SharedChatShell` uses `useDashboardHeader` + shared badge |
 | Admin shell | `(admin)/layout` + `AdminSidebar` | Isolated from dashboard: `RequireAdmin` + shadcn `Sidebar` + users table; non-admins redirected to `/app` |
-| Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `User`→`NavUser` → Settings, prompt composer, shadcn primitives (`table`, `sidebar`, …) |
+| Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `User`→`NavUser` (or `SidebarGuestFooter` when logged out), prompt composer, shadcn primitives (`table`, `sidebar`, …) |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 
@@ -334,7 +335,7 @@ flowchart TB
 |---------|-----------|
 | Access token | Zustand only (memory) — never localStorage |
 | Refresh token | HTTP-only cookie from API |
-| Session restore | `AuthBootstrap` + renderless dashboard `RestoreSession` leaf → shared `refreshAccessToken`; authenticated queries use `useAuthenticatedQuery` (waits for access token + preserves `isLoading` for scoped skeletons) |
+| Session restore | `AuthBootstrap` + renderless dashboard `RestoreSession` (redirect on failure) or share `BootstrapSession` (no redirect) → shared `refreshAccessToken`; `useAuthenticatedQuery` waits only while bootstrap is pending, then fires with token or stays idle for guests |
 | Token renewal | Shared single-flight refresh (`features/auth/lib/refresh-access-token.ts`); axios 401 + AG-UI preflight + bootstrap all use it |
 | Shell SSR | `AppSidebar` and `DashboardHeader` are Server Components; only dynamic leaves (`DashboardHeaderTitle`, `NavReports`, `NavConversations`, `User`, `RestoreSession`) are Client Components |
 | Route protection | Client-side gate (not edge middleware). `proxy.ts` is currently a passthrough |
@@ -792,12 +793,12 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 ### Share links (view + follow-up ask)
 
 1. Owner opens a conversation → header **Share** → create/rotate copies `/share/c/{token}`  
-2. Reviewer opens public route (outside dashboard `RestoreSession`) → `GET /analysis/share/{token}` loads history + attached doc names (`rag_status` on links for PDF readiness)  
+2. Reviewer opens `/share/c/{token}` in app chrome (`ShareSidebar` + header; soft auth, no private lists) → `GET /analysis/share/{token}` loads history + attached doc names (`rag_status` on links for PDF readiness)  
 3. Follow-ups: `POST /analysis/share/{token}/agui` (no Bearer) resolves the share, runs AG-UI as the **owner** (owner LLM keys / docs), clamps `document_ids` to attachments already on that conversation  
 4. **Add to Report** on the share page uses public report routes under the same token and writes into the **owner’s** reports (list/create/add item)  
 5. Revoke: `DELETE /analysis/conversations/{id}/share`  
 
-Guest cannot upload or open the owner’s sidebar. Shared asks append to the **same** conversation thread.
+Guest or logged-in visitor sees layout chrome only — `ShareSidebar` never loads other chats/reports. Footer shows guest CTAs or the signed-in user menu. Shared asks append to the **same** conversation thread.
 
 ### Persistence on ask / AG-UI
 
@@ -1064,7 +1065,7 @@ flowchart TB
 
 1. Owner prepares a real chat (upload, ask, charts) on `/app/c/:id`  
 2. Header **Share** → create/rotate link → clipboard gets `{origin}/share/c/{token}`  
-3. Reviewer opens link (no login) → sees history + charts; may ask follow-ups via share AG-UI (owner docs + LLM)  
+3. Reviewer opens link (no login) → app chrome with `ShareSidebar` (no private chats) → history + charts; may ask follow-ups via share AG-UI (owner docs + LLM)  
 4. Owner can revoke from the same Share menu  
 
 ### Journey B — Refresh page mid-session
