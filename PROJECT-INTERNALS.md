@@ -209,7 +209,8 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Admin | `features/admin/` | Isolated `/admin` shell: sidebar, users table, `RequireAdmin` gate |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI (CSV ready + PDF rag_status) |
-| Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations, **share link** (`ConversationShareMenu` + public `SharedChatShell` at `/share/c/:token`) |
+| Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations, **share link** (`ConversationShareMenu` + public `SharedChatShell` at `/share/c/:token`); share URL helper `lib/absolute-share-url` |
+| Client unit tests | colocated `*.test.ts(x)` under `src/` | Vitest + jsdom + Testing Library; `npm test` / `npm run test:watch`; prefer pure helpers / query keys / parsers (not e2e) |
 | Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; key forms only for non-server providers (and saved user keys); server defaults listed read-only |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Outcome-oriented landing (`MarketingHeader` / `HeroDemo` / `OutcomePromises` / `BeforeAfterStrip` / `ProductOutcomes` + `ProductOutcomeTiles` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
@@ -250,6 +251,7 @@ Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO
 | `@ag-ui/client` | Live agent streaming |
 | Recharts | Chart rendering from JSON specs |
 | shadcn / Radix / Tailwind 4 | UI system |
+| Vitest + Testing Library + jsdom | Frontend unit tests (`vitest.config.ts`, colocated `src/**/*.test.ts(x)`) |
 
 ---
 
@@ -339,6 +341,7 @@ flowchart TB
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatThreadSkeleton` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
+| Unit tests | Vitest only (no Playwright/Cypress yet). Colocate next to pure modules (`query-keys`, `chart-spec`, `conversation-documents`, `absolute-share-url`). Scope: regression on shared logic — not full UI/e2e |
 | Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
 | Marketing | `app/(marketing)` layout wraps header/footer; home is outcome-oriented: hero (clear answers / pin charts copy, CTAs, Tailwind-only animated `HeroDemo` as question→answer→pinned report with real `ChartBody`) + `OutcomePromises` (trust / keep / share) + `BeforeAfterStrip` + job-focused `ProductOutcomes` bento (`ProductOutcomeTiles`: ask data, PDF citations, charts & reports, prep once, optional BYOK); auth-aware CTAs via `useIsLoggedIn` (`MarketingHeaderActions` / `MarketingHeroCtas` / `MarketingFooterLinks`) show **Continue → `/app`** when logged in (hide Log in / Get started / Sign up); `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
 
@@ -1168,6 +1171,7 @@ flowchart TB
 | Admin panel MVP (`/admin` + `GET /api/admin/users`; `users.is_admin`; shadcn sidebar + table) | More admin sections (runs, ingestion, system health); promote-admin UI |
 | Starter + follow-up suggestions | |
 | Feature-colocated unit tests (`app/<feature>/tests/`, incl. connectors quality suite) | Broader auth/isolation automated suite |
+| Client Vitest unit tests (analysis query keys, chart-spec, conversation-documents, absolute-share-url) | Broader frontend coverage for auth/share hooks and agui helpers |
 
 ---
 
@@ -1225,6 +1229,7 @@ cp .env.example .env.local
 npm install
 # ensure NEXT_PUBLIC_API_URL=http://localhost:8000/api
 npm run dev
+# Unit tests (Vitest): npm test   /   npm run test:watch
 # Or Docker (this folder only; API must already be reachable):
 # cp .env.example .env && docker compose up --build
 ```

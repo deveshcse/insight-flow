@@ -9,6 +9,7 @@ import {
   revokeConversationShare,
 } from "@/features/analysis/api/analysis"
 import { analysisKeys } from "@/features/analysis/api/query-keys"
+import { absoluteShareUrl } from "@/features/analysis/lib/absolute-share-url"
 import { useAuthStore } from "@/features/auth/store"
 
 export function useConversationShareStatus(conversationId: string | null) {
@@ -30,7 +31,7 @@ export function useConversationShareActions(conversationId: string | null) {
       return createConversationShare(conversationId, true)
     },
     onSuccess: async (data) => {
-      const url = `${window.location.origin}${data.path}`
+      const url = absoluteShareUrl(data.path)
       try {
         await navigator.clipboard.writeText(url)
         toast.success("Share link copied")
