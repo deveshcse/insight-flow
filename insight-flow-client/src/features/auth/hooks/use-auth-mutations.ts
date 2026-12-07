@@ -1,6 +1,5 @@
 "use client"
 
-import { isAxiosError } from "axios"
 import { toast } from "sonner"
 
 import {
@@ -21,27 +20,21 @@ import type {
   ResetPasswordPayload,
 } from "@/features/auth/types"
 import { useAppMutation } from "@/hooks/use-app-mutation"
+import { apiErrorMessage } from "@/lib/api-error-message"
 
 const DEFAULT_REDIRECT = "/app"
-
-function apiErrorMessage(error: unknown, fallback: string) {
-  if (!isAxiosError(error)) return fallback
-  const detail = error.response?.data?.detail
-  if (typeof detail === "string" && detail.trim()) return detail
-  return fallback
-}
 
 function useCredentialMutation<TPayload>({
   key,
   mutationFn,
   successMessage,
-  errorMessage,
+  errorFallback,
   redirectTo = DEFAULT_REDIRECT,
 }: {
   key: string
   mutationFn: (payload: TPayload) => Promise<AuthResponse>
   successMessage: string
-  errorMessage: string
+  errorFallback: string
   redirectTo?: string
 }) {
   const setAuth = useAuthStore((state) => state.setAuth)
@@ -58,8 +51,8 @@ function useCredentialMutation<TPayload>({
         toast.success(successMessage)
         router.replace(destination)
       },
-      onError: () => {
-        toast.error(errorMessage)
+      onError: (error) => {
+        toast.error(apiErrorMessage(error, errorFallback))
       },
     })
   )
@@ -70,7 +63,7 @@ export function useLogin(redirectTo = DEFAULT_REDIRECT) {
     key: "login",
     mutationFn: login,
     successMessage: "Logged in successfully",
-    errorMessage: "Invalid email or password",
+    errorFallback: "Invalid email or password",
     redirectTo,
   })
 }
@@ -80,7 +73,7 @@ export function useRegister(redirectTo = DEFAULT_REDIRECT) {
     key: "register",
     mutationFn: register,
     successMessage: "Account created",
-    errorMessage: "Could not create account",
+    errorFallback: "Could not create account",
     redirectTo,
   })
 }

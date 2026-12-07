@@ -406,6 +406,7 @@ sequenceDiagram
 ### Frontend auth UX
 
 - Forms call `useLogin` / `useRegister` → store token → redirect `/app`
+- Auth mutation toasts use shared `apiErrorMessage` (`lib/api-error-message.ts`): FastAPI string `detail` when present; network/CORS (no response) surfaces a reachability/CORS hint instead of a hardcoded credentials message
 - `RedirectIfAuthenticated` wraps `/login` and `/register` forms: waits for bootstrap, then `replace`s to `/app` (or `?next=`) when a session exists — register/login UI is not shown while logged in
 - Marketing surfaces use `useIsLoggedIn` so a signed-in visitor sees **Continue** instead of Log in / register CTAs, with a visible spinner button while session bootstrap is pending
 - Shared `refreshAccessToken`: axios 401 retry, bootstrap, and `useAguiRun` preflight (HttpAgent does not use axios)
