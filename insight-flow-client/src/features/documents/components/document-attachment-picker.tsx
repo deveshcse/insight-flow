@@ -5,7 +5,6 @@ import {
   FileIcon,
   LoaderCircleIcon,
   PaperclipIcon,
-  Trash2Icon,
   UploadIcon,
 } from "lucide-react"
 
@@ -28,24 +27,11 @@ import {
 import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import {
-  useDeleteDocument,
-  useDocuments,
-  useUploadDocument,
-} from "@/features/documents/hooks/use-documents"
-import {
-  isCsvAskReady,
-  isPdfAskReady,
-  pdfStatusLabel,
-} from "@/features/documents/lib/document-readiness"
+  DocumentAttachmentList,
+  formatBytes,
+} from "@/features/documents/components/document-attachment-list"
+import { useDocumentLibrary } from "@/features/documents/hooks/use-document-library"
 import type { Document } from "@/features/documents/types"
-import { cn } from "@/lib/utils"
-
-function formatBytes(size: number | null) {
-  if (size == null || size <= 0) return null
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`
-}
 
 type DocumentAttachmentPickerProps = {
   onSelect: (document: Document) => void
@@ -56,11 +42,8 @@ export function DocumentAttachmentPicker({
 }: DocumentAttachmentPickerProps) {
   const [open, setOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const { data: documents = [], isLoading, isError } = useDocuments(open, {
-    refetchWhileIndexing: true,
-  })
-  const upload = useUploadDocument()
-  const remove = useDeleteDocument()
+  const { documents, isLoading, isError, canDelete, upload, remove } =
+    useDocumentLibrary(open)
 
   function handleSelect(document: Document) {
     onSelect(document)
@@ -71,8 +54,9 @@ export function DocumentAttachmentPicker({
     const file = files?.[0]
     if (!file) return
     upload.mutate(file, {
-      onSuccess: () => {
+      onSuccess: (document) => {
         if (fileInputRef.current) fileInputRef.current.value = ""
+        handleSelect(document)
       },
     })
   }
@@ -92,8 +76,9 @@ export function DocumentAttachmentPicker({
         <PopoverHeader className="gap-0.5 px-1">
           <PopoverTitle>Documents</PopoverTitle>
           <PopoverDescription>
-            Select a ready CSV or PDF to attach, or delete uploads you no longer
-            need.
+            {canDelete
+              ? "Select a ready CSV or PDF to attach, or delete uploads you no longer need."
+              : "Upload a CSV or PDF for this shared chat, or pick one already attached."}
           </PopoverDescription>
         </PopoverHeader>
 
@@ -133,83 +118,19 @@ export function DocumentAttachmentPicker({
                 No documents uploaded yet.
               </p>
             ) : (
-              <ul className="flex flex-col gap-1 pe-3">
-                {documents.map((document) => {
-                  const sizeLabel = formatBytes(document.size_bytes)
-                  const deleting =
-                    remove.isPending && remove.variables === document.id
-                  const isCsv = document.file_type?.toLowerCase() === "csv"
-                  const isPdf = document.file_type?.toLowerCase() === "pdf"
-                  const configured = isCsvAskReady(document)
-                  const pdfReady = isPdfAskReady(document)
-                  const usedCount = document.columns?.filter(
-                    (column) => !column.is_ignored
-                  ).length
-                  const ignoredCount = document.columns?.filter(
-                    (column) => column.is_ignored
-                  ).length
-                  const statusLine = isCsv
-                    ? configured
-                      ? `${usedCount ?? 0} cols${
-                          ignoredCount ? ` · ${ignoredCount} ignored` : ""
-                        }`
-                      : "Needs column review"
-                    : isPdf
-                      ? pdfStatusLabel(document)
-                      : null
-
-                  return (
-                    <li
-                      key={document.id}
-                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-transparent px-1 py-1 hover:border-border hover:bg-muted/60"
-                    >
-                      <button
-                        type="button"
-                        className={cn(
-                          "flex min-w-0 items-center gap-2 rounded-md px-1 py-1.5 text-left outline-none",
-                          "focus-visible:ring-2 focus-visible:ring-ring/50",
-                          isPdf && !pdfReady && "opacity-80"
-                        )}
-                        onClick={() => handleSelect(document)}
-                      >
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                          <FileIcon className="size-4" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium text-foreground">
-                            {document.filename}
-                          </span>
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {[
-                              document.file_type?.toUpperCase(),
-                              sizeLabel,
-                              statusLine,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ") || "Document"}
-                          </span>
-                        </span>
-                      </button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        className="shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        aria-label={`Delete ${document.filename}`}
-                        title={`Delete ${document.filename}`}
-                        disabled={deleting}
-                        onClick={() => remove.mutate(document.id)}
-                      >
-                        {deleting ? (
-                          <LoaderCircleIcon className="size-3.5 animate-spin" />
-                        ) : (
-                          <Trash2Icon className="size-3.5" />
-                        )}
-                      </Button>
-                    </li>
-                  )
-                })}
-              </ul>
+              <DocumentAttachmentList
+                documents={documents}
+                deletingId={
+                  remove?.isPending && remove.variables
+                    ? remove.variables
+                    : null
+                }
+                canDelete={canDelete}
+                onSelect={handleSelect}
+                onDelete={
+                  remove ? (documentId) => remove.mutate(documentId) : undefined
+                }
+              />
             )}
           </ScrollArea>
         ) : null}

@@ -9,10 +9,7 @@ import {
   reviewSnapshot,
   withUserContext,
 } from "@/features/documents/hooks/column-review-state"
-import {
-  usePrepareColumns,
-  useSaveColumns,
-} from "@/features/documents/hooks/use-documents"
+import { useColumnReviewMutations } from "@/features/documents/hooks/use-column-review-mutations"
 import type {
   Document,
   DocumentColumn,
@@ -24,8 +21,7 @@ export function useColumnReview(
   onSaved: (document: Document) => void,
   onOpenChange: (open: boolean) => void
 ) {
-  const prepare = usePrepareColumns()
-  const save = useSaveColumns()
+  const { prepare, save } = useColumnReviewMutations()
   const isConfigured = Boolean(document.columns_configured_at)
   const [columns, setColumns] = useState(() => initialColumns(document))
   const [profile, setProfile] = useState<DocumentProfile | null>(

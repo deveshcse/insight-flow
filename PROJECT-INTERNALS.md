@@ -795,10 +795,11 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 1. Owner opens a conversation → header **Share** → create/rotate copies `/share/c/{token}`  
 2. Reviewer opens `/share/c/{token}` in app chrome (`ShareSidebar` + header; soft auth, no private lists) → `GET /analysis/share/{token}` loads history + attached doc names (`rag_status` on links for PDF readiness)  
 3. Follow-ups: `POST /analysis/share/{token}/agui` (no Bearer) resolves the share, runs AG-UI as the **owner** (owner LLM keys / docs), clamps `document_ids` to attachments already on that conversation  
-4. **Add to Report** on the share page uses public report routes under the same token and writes into the **owner’s** reports (list/create/add item)  
-5. Revoke: `DELETE /analysis/conversations/{id}/share`  
+4. Guests with `allow_ask` may **upload/attach new docs** via `/analysis/share/{token}/documents` (+ prepare/save columns); uploads are stored as the **owner’s** documents and auto-attached to the shared conversation  
+5. **Add to Report** on the share page uses public report routes under the same token and writes into the **owner’s** reports (list/create/add item)  
+6. Revoke: `DELETE /analysis/conversations/{id}/share`  
 
-Guest or logged-in visitor sees layout chrome only — `ShareSidebar` never loads other chats/reports. Footer shows guest CTAs or the signed-in user menu. Shared asks append to the **same** conversation thread.
+Guest or logged-in visitor sees layout chrome only — `ShareSidebar` never loads other chats/reports. Footer shows guest CTAs or the signed-in user menu. Composer attachment picker uses share document APIs (no delete). Shared asks append to the **same** conversation thread.
 
 ### Persistence on ask / AG-UI
 
@@ -1007,6 +1008,7 @@ Alembic migration chain (high level):
 | Analysis share | POST/GET/DELETE | `/api/analysis/conversations/{id}/share` | Bearer (owner create/status/revoke) |
 | Analysis share | GET | `/api/analysis/share/{token}` | No (public view) |
 | Analysis share | POST | `/api/analysis/share/{token}/agui` (SSE) | No (public ask; token is the secret) |
+| Analysis share | GET/POST | `/api/analysis/share/{token}/documents`, `.../documents/{id}`, prepare-columns / columns | No (ask-enabled share: list/upload/column review as owner) |
 | Analysis share | GET/POST | `/api/analysis/share/{token}/reports`, `.../reports/{id}/items` | No (pin charts to owner reports) |
 | Settings | GET/PUT/DELETE | `/api/settings/llm-credentials`, `/api/settings/llm-credentials/{provider}` | Bearer |
 | Settings | POST | `/api/settings/llm-credentials/{provider}/validate` | Bearer |
@@ -1065,7 +1067,7 @@ flowchart TB
 
 1. Owner prepares a real chat (upload, ask, charts) on `/app/c/:id`  
 2. Header **Share** → create/rotate link → clipboard gets `{origin}/share/c/{token}`  
-3. Reviewer opens link (no login) → app chrome with `ShareSidebar` (no private chats) → history + charts; may ask follow-ups via share AG-UI (owner docs + LLM)  
+3. Reviewer opens link (no login) → app chrome with `ShareSidebar` (no private chats) → history + charts; may ask follow-ups and upload/attach new docs via share APIs (stored on owner)  
 4. Owner can revoke from the same Share menu  
 
 ### Journey B — Refresh page mid-session

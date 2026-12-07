@@ -26,7 +26,7 @@ type PromptComposerProps = {
   statusLabel?: string | null
   llmOptions?: LlmOption[]
   llmChoice?: LlmChoice | null
-  /** Hide picker / remove / column edit — used on shared conversations. */
+  /** Hide picker / remove / column edit (view-only surfaces). */
   attachmentsLocked?: boolean
   onLlmChange?: (choice: LlmChoice) => void
   onDocumentsChange?: (documents: Document[]) => void

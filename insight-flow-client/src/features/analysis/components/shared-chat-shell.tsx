@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useMemo } from "react"
+import { useCallback } from "react"
 import Link from "next/link"
 
 import { SiteLogo } from "@/components/site-logo"
@@ -10,8 +10,8 @@ import { ChatComposerDock } from "@/features/analysis/components/chat-composer-d
 import { ChatLivePane } from "@/features/analysis/components/chat-live-pane"
 import { useChatAsk } from "@/features/analysis/hooks/use-chat-ask"
 import { useMergeChatMessages } from "@/features/analysis/hooks/use-merge-chat-messages"
+import { useSharedChatAttachments } from "@/features/analysis/hooks/use-shared-chat-attachments"
 import { useSharedConversation } from "@/features/analysis/hooks/use-shared-conversation"
-import { documentsFromConversation } from "@/features/analysis/lib/conversation-documents"
 import { ShareSessionProvider } from "@/features/analysis/share-session"
 import type { SuggestedQuestion } from "@/features/analysis/types"
 import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
@@ -24,6 +24,7 @@ type SharedChatShellProps = {
 export function SharedChatShell({ shareToken }: SharedChatShellProps) {
   const { data, isLoading, isError } = useSharedConversation(shareToken)
   const conversationId = data?.id ?? null
+  const allowAsk = data?.allow_ask !== false
   const {
     ask,
     approve,
@@ -51,9 +52,10 @@ export function SharedChatShell({ shareToken }: SharedChatShellProps) {
     data?.messages,
     liveMessages
   )
-  const attachedDocuments = useMemo(
-    () => (data ? documentsFromConversation(data, undefined) : []),
-    [data]
+  const { attachedDocuments, setAttachedDocuments } = useSharedChatAttachments(
+    shareToken,
+    data,
+    allowAsk && !isError
   )
 
   const hasAssistantReply = liveMessages.some((m) => m.role === "assistant")
@@ -78,7 +80,6 @@ export function SharedChatShell({ shareToken }: SharedChatShellProps) {
         ?.nextQuestion) ||
     null
   const isBusy = isRunning || Boolean(pendingApproval)
-  const allowAsk = data?.allow_ask !== false
 
   useDashboardHeader({
     title: data?.title || "Shared conversation",
@@ -170,9 +171,8 @@ export function SharedChatShell({ shareToken }: SharedChatShellProps) {
             error={error}
             showStarterChips={false}
             starters={[]}
-            attachmentsLocked
             onLlmChange={() => undefined}
-            onDocumentsChange={() => undefined}
+            onDocumentsChange={setAttachedDocuments}
             onAsk={onAsk}
             onStop={onStop}
             onRetry={() => void retryAsk()}

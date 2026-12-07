@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analysis import share_reports, share_service
 from app.analysis.share_agui import stream_shared_agui_run
+from app.analysis.share_documents_router import router as share_documents_router
 from app.analysis.share_schemas import (
     ConversationShareCreateResponse,
     ConversationShareStatus,
@@ -23,6 +24,7 @@ from app.reports.schemas import (
 )
 
 router = APIRouter(prefix="/analysis", tags=["analysis-share"])
+router.include_router(share_documents_router)
 
 
 @router.post(
