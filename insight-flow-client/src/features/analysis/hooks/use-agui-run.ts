@@ -49,6 +49,7 @@ export function useAguiRun() {
   const documentIdsRef = useRef<string[]>([])
   const llmProviderRef = useRef<string | null>(null)
   const llmModelRef = useRef<string | null>(null)
+  const shareTokenRef = useRef<string | null>(null)
 
   const syncLiveMessages = useCallback((messages: ChatMessage[]) => {
     liveMessagesRef.current = messages
@@ -127,6 +128,7 @@ export function useAguiRun() {
     documentIdsRef,
     llmProviderRef,
     llmModelRef,
+    shareTokenRef,
     setIsRunning,
     setIsResuming,
   }

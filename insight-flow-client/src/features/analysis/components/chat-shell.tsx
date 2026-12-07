@@ -2,8 +2,10 @@
 
 import { useCallback } from "react"
 
+import { DashboardHeaderActions } from "@/components/dashboard-header-actions"
 import { ChatComposerDock } from "@/features/analysis/components/chat-composer-dock"
 import { ChatLivePane } from "@/features/analysis/components/chat-live-pane"
+import { ConversationShareMenu } from "@/features/analysis/components/conversation-share-menu"
 import { useChatAsk } from "@/features/analysis/hooks/use-chat-ask"
 import { useChatAttachments } from "@/features/analysis/hooks/use-chat-attachments"
 import { useLlmOptions } from "@/features/analysis/hooks/use-llm-options"
@@ -139,6 +141,11 @@ export function ChatShell({
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
+      {conversationId ? (
+        <DashboardHeaderActions>
+          <ConversationShareMenu conversationId={conversationId} />
+        </DashboardHeaderActions>
+      ) : null}
       <div className="relative min-h-0 flex-1 overflow-hidden pb-24">
         <ChatLivePane
           isEmpty={isEmpty}

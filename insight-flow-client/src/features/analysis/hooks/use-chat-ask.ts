@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { useAguiRun } from "@/features/analysis/hooks/use-agui-run"
 import { readLlmPreference } from "@/features/analysis/lib/llm-preference"
 import type { SuggestedQuestion } from "@/features/analysis/types"
+import { isDocumentAskReady } from "@/features/documents/lib/document-readiness"
 import type { Document } from "@/features/documents/types"
 
 type AskPayload = {
@@ -16,8 +17,16 @@ type AskPayload = {
   model?: string
 }
 
+type UseChatAskOptions = {
+  shareToken?: string | null
+}
+
 /** Ask / HITL resume wiring on top of useAguiRun. */
-export function useChatAsk(conversationId: string | null) {
+export function useChatAsk(
+  conversationId: string | null,
+  options: UseChatAskOptions = {}
+) {
+  const shareToken = options.shareToken || null
   const router = useRouter()
   const agui = useAguiRun()
   const { run, resolveApproval, resetLive, error, clearError, pendingApproval } =
@@ -30,9 +39,6 @@ export function useChatAsk(conversationId: string | null) {
     pendingApprovalRef.current = pendingApproval
   }, [pendingApproval])
 
-  // Reset live timeline only when switching conversations — not when HITL
-  // approval is cleared at the start of resume (that used to wipe in-flight UI
-  // and interacted badly with Strict Mode / HMR dep-array size changes).
   useEffect(() => {
     const pending = pendingApprovalRef.current
     if (
@@ -70,8 +76,13 @@ export function useChatAsk(conversationId: string | null) {
           conversationId,
           llmProvider: payload.provider || preferred?.provider,
           llmModel: payload.model || preferred?.model,
+          shareToken,
         })
         if (!result.conversationId) return
+        if (shareToken) {
+          if (!result.interrupted) resetLive()
+          return
+        }
         if (result.interrupted) {
           if (!conversationId || result.created) {
             router.push(`/app/c/${result.conversationId}`)
@@ -84,11 +95,10 @@ export function useChatAsk(conversationId: string | null) {
           resetLive()
         }
       } catch {
-        // useAguiRun sets error; toast + retry banner handle it.
         if (lastAskRef.current) setRetryPayload(lastAskRef.current)
       }
     },
-    [clearError, conversationId, resetLive, router, run]
+    [clearError, conversationId, resetLive, router, run, shareToken]
   )
 
   const retryAsk = useCallback(async () => {
@@ -113,6 +123,10 @@ export function useChatAsk(conversationId: string | null) {
       try {
         const result = await resolveApproval(approved)
         if (!result?.conversationId) return
+        if (shareToken) {
+          resetLive()
+          return
+        }
         if (!conversationId) {
           router.push(`/app/c/${result.conversationId}`)
         } else {
@@ -122,22 +136,20 @@ export function useChatAsk(conversationId: string | null) {
         // useAguiRun sets error; toast effect handles it.
       }
     },
-    [conversationId, resetLive, resolveApproval, router]
+    [conversationId, resetLive, resolveApproval, router, shareToken]
   )
 
   const askSuggestion = useCallback(
     async (suggestion: SuggestedQuestion, attachedDocuments: Document[]) => {
-      const configured = attachedDocuments.filter((d) =>
-        Boolean(d.columns_configured_at)
-      )
-      if (!configured.length) {
-        toast.error("Attach at least one configured CSV first.")
+      const ready = attachedDocuments.filter(isDocumentAskReady)
+      if (!ready.length) {
+        toast.error("Attach at least one ready CSV or PDF first.")
         return
       }
       const preferred = readLlmPreference()
       await ask({
         question: suggestion.question,
-        documents: configured,
+        documents: ready,
         provider: preferred?.provider,
         model: preferred?.model,
       })

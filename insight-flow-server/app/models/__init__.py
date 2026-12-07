@@ -3,6 +3,7 @@ from app.analysis.models import (
     ConversationDocument,
     ConversationMessage,
 )
+from app.analysis.share_models import ConversationShare
 from app.auth.models import User
 from app.auth.token_models import PasswordResetToken, RefreshToken
 from app.documents.chunk_models import DocumentChunk
@@ -20,6 +21,7 @@ __all__ = [
     "Conversation",
     "ConversationDocument",
     "ConversationMessage",
+    "ConversationShare",
     "Report",
     "ReportItem",
     "UserLlmCredential",

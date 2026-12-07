@@ -26,6 +26,8 @@ type PromptComposerProps = {
   statusLabel?: string | null
   llmOptions?: LlmOption[]
   llmChoice?: LlmChoice | null
+  /** Hide picker / remove / column edit — used on shared conversations. */
+  attachmentsLocked?: boolean
   onLlmChange?: (choice: LlmChoice) => void
   onDocumentsChange?: (documents: Document[]) => void
   onAsk: (payload: {
@@ -42,6 +44,7 @@ function PromptComposerInner({
   statusLabel = null,
   llmOptions = [],
   llmChoice = null,
+  attachmentsLocked = false,
   onLlmChange,
   onDocumentsChange,
   onAsk,
@@ -92,30 +95,45 @@ function PromptComposerInner({
           </p>
         ) : null}
         <div className="border-input bg-background flex w-full items-center gap-1 rounded-xl border p-1.5 shadow-xs sm:gap-2 sm:p-2">
-          <DocumentAttachmentPicker
-            onSelect={attachments.handleSelectDocument}
-          />
+          {attachmentsLocked ? null : (
+            <DocumentAttachmentPicker
+              onSelect={attachments.handleSelectDocument}
+            />
+          )}
           <ComposerAttachedFiles
             documents={attachments.attachedDocuments}
-            onEditColumns={attachments.openColumnReview}
-            onRemove={(id) =>
-              attachments.syncDocuments(
-                attachments.attachedDocuments.filter((d) => d.id !== id)
-              )
+            onEditColumns={
+              attachmentsLocked ? undefined : attachments.openColumnReview
             }
-            onClearAll={() => attachments.syncDocuments([])}
+            onRemove={
+              attachmentsLocked
+                ? undefined
+                : (id) =>
+                    attachments.syncDocuments(
+                      attachments.attachedDocuments.filter((d) => d.id !== id)
+                    )
+            }
+            onClearAll={
+              attachmentsLocked
+                ? undefined
+                : () => attachments.syncDocuments([])
+            }
           />
           <Input
             ref={inputRef}
             type="text"
             value={value}
             onChange={(event) => setValue(event.target.value)}
-            placeholder="Ask about your CSV or PDF…"
+            placeholder={
+              attachmentsLocked
+                ? "Ask a follow-up about this shared chat…"
+                : "Ask about your CSV or PDF…"
+            }
             className="min-w-0 flex-1 border-0 shadow-none focus-visible:ring-0"
             aria-label="Prompt"
             disabled={isRunning}
           />
-          {onLlmChange ? (
+          {!attachmentsLocked && onLlmChange ? (
             <LlmModelSelect
               options={llmOptions}
               value={llmChoice}

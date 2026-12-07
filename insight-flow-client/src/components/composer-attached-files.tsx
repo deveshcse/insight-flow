@@ -20,9 +20,9 @@ import type { Document } from "@/features/documents/types"
 
 type ComposerAttachedFilesProps = {
   documents: Document[]
-  onEditColumns: (document: Document) => void
-  onRemove: (documentId: string) => void
-  onClearAll: () => void
+  onEditColumns?: (document: Document) => void
+  onRemove?: (documentId: string) => void
+  onClearAll?: () => void
 }
 
 export function ComposerAttachedFiles({
@@ -81,7 +81,8 @@ export function ComposerAttachedFiles({
               <span className="min-w-0 flex-1 truncate text-sm font-medium">
                 {document.filename}
               </span>
-              {document.file_type?.toLowerCase() === "csv" ? (
+              {onEditColumns &&
+              document.file_type?.toLowerCase() === "csv" ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -93,20 +94,22 @@ export function ComposerAttachedFiles({
                   <Columns3Icon className="size-3.5" />
                 </Button>
               ) : null}
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="size-7"
-                aria-label={`Remove ${document.filename}`}
-                onClick={() => onRemove(document.id)}
-              >
-                <XIcon className="size-3.5" />
-              </Button>
+              {onRemove ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-7"
+                  aria-label={`Remove ${document.filename}`}
+                  onClick={() => onRemove(document.id)}
+                >
+                  <XIcon className="size-3.5" />
+                </Button>
+              ) : null}
             </li>
           ))}
         </ul>
-        {count > 1 ? (
+        {count > 1 && onClearAll ? (
           <Button
             type="button"
             variant="ghost"

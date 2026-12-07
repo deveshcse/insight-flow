@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.admin.router import router as admin_router
 from app.analysis.router import router as analysis_router
+from app.analysis.share_router import router as analysis_share_router
 from app.auth.router import router as auth_router
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
@@ -45,6 +46,7 @@ api_router.include_router(auth_router)
 api_router.include_router(admin_router)
 api_router.include_router(documents_router)
 api_router.include_router(analysis_router)
+api_router.include_router(analysis_share_router)
 api_router.include_router(reports_router)
 api_router.include_router(settings_router)
 

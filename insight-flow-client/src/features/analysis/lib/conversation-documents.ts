@@ -1,5 +1,5 @@
 import type { ConversationDetail } from "@/features/analysis/types"
-import type { Document } from "@/features/documents/types"
+import type { Document, DocumentProfile } from "@/features/documents/types"
 
 /** Resolve attachment chips from conversation links + full document rows. */
 export function documentsFromConversation(
@@ -23,7 +23,9 @@ export function documentsFromConversation(
       filename: link.filename,
       file_type: link.file_type || "csv",
       size_bytes: null,
-      profile: null,
+      profile: link.rag_status
+        ? ({ rag_status: link.rag_status } as DocumentProfile)
+        : null,
       profiled_at: null,
       columns_configured_at: link.columns_configured_at || null,
       columns: [],

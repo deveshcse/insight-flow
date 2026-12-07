@@ -22,6 +22,7 @@ type SettleDeps = Pick<
 > & {
   queryClient: QueryClient
   setIsRunning: (value: boolean) => void
+  shareTokenRef?: { current: string | null }
 }
 
 export function settleAskResult(
@@ -72,6 +73,7 @@ export function settleAskResult(
     )
   }
 
+  const shareToken = deps.shareTokenRef?.current
   seedConversationCache({
     queryClient: deps.queryClient,
     final,
@@ -79,7 +81,18 @@ export function settleAskResult(
     liveMessages: deps.liveMessagesRef.current,
     chartsFallback: deps.chartsRef.current,
     nextQuestionFallback: deps.nextQuestionRef.current,
+    detailQueryKey: shareToken
+      ? analysisKeys.sharedConversation(shareToken)
+      : undefined,
+    skipListUpsert: Boolean(shareToken),
   })
+  if (shareToken) {
+    void deps.queryClient.invalidateQueries({
+      queryKey: analysisKeys.sharedConversation(shareToken),
+      refetchType: "active",
+    })
+    return final
+  }
   void deps.queryClient.invalidateQueries({
     queryKey: analysisKeys.conversations(),
     refetchType: "active",
@@ -111,17 +124,19 @@ function settleInterrupt(
       charts: [],
       documentIds: ids,
     }
-    const now = new Date().toISOString()
-    const title =
-      question.length > 80 ? `${question.slice(0, 77)}...` : question
-    upsertConversationListEntry(deps.queryClient, {
-      id: conversationFromRun,
-      document_id: ids[0] || "",
-      title,
-      thread_id: conversationFromRun,
-      created_at: now,
-      updated_at: now,
-    })
+    if (!deps.shareTokenRef?.current) {
+      const now = new Date().toISOString()
+      const title =
+        question.length > 80 ? `${question.slice(0, 77)}...` : question
+      upsertConversationListEntry(deps.queryClient, {
+        id: conversationFromRun,
+        document_id: ids[0] || "",
+        title,
+        thread_id: conversationFromRun,
+        created_at: now,
+        updated_at: now,
+      })
+    }
   }
   deps.setIsRunning(false)
   return {

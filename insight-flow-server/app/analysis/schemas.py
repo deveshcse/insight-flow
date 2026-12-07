@@ -88,6 +88,7 @@ class ConversationDocumentPublic(BaseModel):
     filename: str
     file_type: str | None = None
     columns_configured_at: datetime | None = None
+    rag_status: str | None = None
 
     model_config = {"from_attributes": True}
 

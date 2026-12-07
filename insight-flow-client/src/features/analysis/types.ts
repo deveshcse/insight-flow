@@ -44,6 +44,22 @@ export type ConversationDocument = {
   filename: string
   file_type?: string | null
   columns_configured_at?: string | null
+  rag_status?: string | null
+}
+
+export type ConversationShareCreate = {
+  conversation_id: string
+  token: string
+  path: string
+  allow_ask: boolean
+  created_at: string
+}
+
+export type ConversationShareStatus = {
+  conversation_id: string
+  active: boolean
+  allow_ask: boolean
+  created_at?: string | null
 }
 
 export type Conversation = {
@@ -66,6 +82,11 @@ export type ConversationMessage = {
 
 export type ConversationDetail = Conversation & {
   messages: ConversationMessage[]
+}
+
+export type SharedConversationDetail = ConversationDetail & {
+  allow_ask: boolean
+  share_created_at?: string | null
 }
 
 export type SuggestedQuestion = {

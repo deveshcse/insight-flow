@@ -27,7 +27,7 @@ Related docs:
 | CSV profile / prep / connectors | §9, §18 |
 | LangGraph nodes / state / prompts | §10, §17, §19 |
 | AG-UI / streaming events | §11, §16 |
-| Conversations / message `meta` / memory | §12, §14 |
+| Conversations / message `meta` / memory / share links | §12, §14, §15, §16 |
 | Charts / suggestions | §13 |
 | DB models / migrations | §14 |
 | HTTP routes / request shapes | §15 |
@@ -191,7 +191,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `auth/` | Register/login/refresh/logout/password reset + user/token models (`is_admin`) |
 | `admin/` | Staff-only ops (`/api/admin/*`); DB-checked `get_current_admin`; users list |
 | `documents/` | Upload/list/profile/columns/reindex + storage + CSV profilers + `pdf_rag/` |
-| `analysis/` | Chat/ask REST + AG-UI SSE (`agui/`) + conversations/memory |
+| `analysis/` | Chat/ask REST + AG-UI SSE (`agui/`) + conversations/memory + **share** (`share_*`, public token view/ask) |
 | `reports/` | User-owned reports and chart items |
 | `settings/` | BYOK LLM credentials (`/api/settings/llm-credentials`) |
 | `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions (shared by analysis) |
@@ -209,11 +209,11 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Admin | `features/admin/` | Isolated `/admin` shell: sidebar, users table, `RequireAdmin` gate |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI (CSV ready + PDF rag_status) |
-| Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations |
+| Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations, **share link** (`ConversationShareMenu` + public `SharedChatShell` at `/share/c/:token`) |
 | Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; key forms only for non-server providers (and saved user keys); server defaults listed read-only |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Outcome-oriented landing (`MarketingHeader` / `HeroDemo` / `OutcomePromises` / `BeforeAfterStrip` / `ProductOutcomes` + `ProductOutcomeTiles` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
-| App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin` (users list; separate layout) |
+| App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)`, `app/(share)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin`; **share**: `/share/c/:token` (no dashboard auth gate) |
 | Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `RestoreSession` leaf restores session without blocking layout/pages; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
 | Admin shell | `(admin)/layout` + `AdminSidebar` | Isolated from dashboard: `RequireAdmin` + shadcn `Sidebar` + users table; non-admins redirected to `/app` |
 | Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `User`→`NavUser` → Settings, prompt composer, shadcn primitives (`table`, `sidebar`, …) |
@@ -784,6 +784,16 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 - **Conversation:** `user_id`, optional `document_id` (denormalized **last-active** file), `title`, unique `thread_id`, timestamps  
 - **ConversationDocument:** junction `(conversation_id, document_id, position, attached_at)` — many CSVs per chat  
 - **ConversationMessage:** `role` (`user` | `assistant`), `content`, JSONB `meta`
+- **ConversationShare:** opaque share link (`token_hash`, `allow_ask`, optional `expires_at`, `revoked_at`) — one active link per conversation; raw token only returned on create/rotate
+
+### Share links (view + follow-up ask)
+
+1. Owner opens a conversation → header **Share** → create/rotate copies `/share/c/{token}`  
+2. Reviewer opens public route (outside dashboard `RestoreSession`) → `GET /analysis/share/{token}` loads history + attached doc names (`rag_status` on links for PDF readiness)  
+3. Follow-ups: `POST /analysis/share/{token}/agui` (no Bearer) resolves the share, runs AG-UI as the **owner** (owner LLM keys / docs), clamps `document_ids` to attachments already on that conversation  
+4. Revoke: `DELETE /analysis/conversations/{id}/share`  
+
+Guest cannot upload, open sidebar chats, or add to reports. Shared asks append to the **same** conversation thread.
 
 ### Persistence on ask / AG-UI
 
@@ -858,6 +868,8 @@ erDiagram
   conversations ||--o{ conversation_documents : attaches
   documents ||--o{ conversation_documents : attached_to
   conversations ||--o{ conversation_messages : contains
+  conversations ||--o{ conversation_shares : shares
+  users ||--o{ conversation_shares : creates
   reports ||--o{ report_items : contains
 
   users {
@@ -921,6 +933,16 @@ erDiagram
     jsonb meta
   }
 
+  conversation_shares {
+    uuid id PK
+    uuid conversation_id FK
+    uuid created_by FK
+    string token_hash UK
+    bool allow_ask
+    datetime expires_at
+    datetime revoked_at
+  }
+
   reports {
     uuid id PK
     uuid user_id FK
@@ -956,6 +978,7 @@ Alembic migration chain (high level):
 11. `document_chunks` + `CREATE EXTENSION vector` (pgvector, dim 768)
 12. `document_chunks.chunk_type` (`text` \| `table`)
 13. `users.is_admin` (admin panel gate)
+14. `conversation_shares` (opaque public conversation links)
 
 
 ---
@@ -976,6 +999,9 @@ Alembic migration chain (high level):
 | Analysis | GET | `/api/analysis/llm-options` | Bearer |
 | Analysis | POST | `/api/analysis/suggestions` | Bearer |
 | Analysis | GET | `/api/analysis/conversations`, `/api/analysis/conversations/{id}` | Bearer |
+| Analysis share | POST/GET/DELETE | `/api/analysis/conversations/{id}/share` | Bearer (owner create/status/revoke) |
+| Analysis share | GET | `/api/analysis/share/{token}` | No (public view) |
+| Analysis share | POST | `/api/analysis/share/{token}/agui` (SSE) | No (public ask; token is the secret) |
 | Settings | GET/PUT/DELETE | `/api/settings/llm-credentials`, `/api/settings/llm-credentials/{provider}` | Bearer |
 | Settings | POST | `/api/settings/llm-credentials/{provider}/validate` | Bearer |
 | Reports | GET/POST | `/api/reports` | Bearer |
@@ -983,7 +1009,7 @@ Alembic migration chain (high level):
 | Reports | POST | `/api/reports/{id}/items` | Bearer |
 | Reports | PATCH/DELETE | `/api/reports/{id}/items/{item_id}` | Bearer |
 
-**Read caching:** `GET /api/documents`, `GET /api/documents/{id}` (+ columns via detail), `GET /api/analysis/conversations`, `GET /api/analysis/conversations/{id}`, `GET /api/reports`, `GET /api/reports/{id}`, `GET /api/settings/llm-credentials`, and credential provider lookups for `GET /api/analysis/llm-options` are served from `api_read_cache` when warm. Mutations on those resources invalidate the matching user keys. Not cached: uploads/downloads, ask/AG-UI/SSE, suggestions, health.
+**Read caching:** `GET /api/documents`, `GET /api/documents/{id}` (+ columns via detail), `GET /api/analysis/conversations`, `GET /api/analysis/conversations/{id}`, `GET /api/reports`, `GET /api/reports/{id}`, `GET /api/settings/llm-credentials`, and credential provider lookups for `GET /api/analysis/llm-options` are served from `api_read_cache` when warm. Mutations on those resources invalidate the matching user keys. Not cached: uploads/downloads, ask/AG-UI/SSE, suggestions, health, or public share GET/AG-UI.
 
 Interactive docs: `http://127.0.0.1:8000/api/docs`
 
@@ -1028,6 +1054,13 @@ flowchart TB
 3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
 4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name + **Page / Slide** toggle; page view scrolls all charts (collapsible verification code); slide view shows one item at a time (prev/next + ←/→), auto-collapses the sidebar, and hides verification code; each item shows question above title  
 5. Remove a chart from the report page; sidebar report ⋯ → Export (`ExportReportDialog`: format dropdown default PDF, Cancel / Export → `ExportChartFrame` fixed-size Recharts + `html2canvas-pro` snapshot into PDF) or Delete (type report name); deleting the open report navigates to `/app`
+
+### Journey A3 — Share conversation for feedback
+
+1. Owner prepares a real chat (upload, ask, charts) on `/app/c/:id`  
+2. Header **Share** → create/rotate link → clipboard gets `{origin}/share/c/{token}`  
+3. Reviewer opens link (no login) → sees history + charts; may ask follow-ups via share AG-UI (owner docs + LLM)  
+4. Owner can revoke from the same Share menu  
 
 ### Journey B — Refresh page mid-session
 
@@ -1121,6 +1154,7 @@ flowchart TB
 | Outcome-oriented marketing landing (`/`: hero result demo, outcome promises, before→after, job bento) + Privacy/Terms + shared SVG `SiteLogo`; logged-in CTAs → Continue `/app`; `/login`+`/register` gated by `RedirectIfAuthenticated` | Cookie consent + GA4 when analytics is added; real legal entity copy; optional deep “how it works” tech appendix |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
+| Conversation share links (`conversation_shares` + `/share/c/:token` view/ask as owner) | Expiry UI; rate limits; public report links; guest accounts |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
 | Follow-up denylist without self-compare; STEP 0 preamble only on first analysis turn | |
 | Stop agents (composer Stop + server cancel on disconnect) | |

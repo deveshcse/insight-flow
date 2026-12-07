@@ -39,6 +39,7 @@ def conversation_documents_public(
                 filename=doc.filename,
                 file_type=doc.file_type,
                 columns_configured_at=doc.columns_configured_at,
+                rag_status=_rag_status(doc),
             )
         )
     return docs

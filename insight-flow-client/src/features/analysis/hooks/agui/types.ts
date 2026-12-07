@@ -20,6 +20,8 @@ export type RunArgs = {
   conversationId?: string | null
   llmProvider?: string | null
   llmModel?: string | null
+  /** When set, ask/resume hit the public share AG-UI endpoint (no Bearer). */
+  shareToken?: string | null
 }
 
 export type RunResult = {

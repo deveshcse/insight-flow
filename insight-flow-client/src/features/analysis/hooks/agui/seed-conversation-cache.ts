@@ -42,6 +42,8 @@ export function seedConversationCache(args: {
   liveMessages: ChatMessage[]
   chartsFallback: ChartSpec[]
   nextQuestionFallback: SuggestedQuestion | null
+  detailQueryKey?: readonly unknown[]
+  skipListUpsert?: boolean
 }) {
   const {
     queryClient,
@@ -50,6 +52,8 @@ export function seedConversationCache(args: {
     liveMessages,
     chartsFallback,
     nextQuestionFallback,
+    detailQueryKey,
+    skipListUpsert = false,
   } = args
   const user = liveMessages.find((m) => m.role === "user")
   const reply = [...liveMessages].reverse().find((m) => m.role === "assistant")
@@ -71,7 +75,7 @@ export function seedConversationCache(args: {
   ]
 
   queryClient.setQueryData<ConversationDetail>(
-    analysisKeys.conversation(final.conversationId),
+    detailQueryKey ?? analysisKeys.conversation(final.conversationId),
     (prev) => {
       if (!prev) {
         return {
@@ -105,6 +109,8 @@ export function seedConversationCache(args: {
       }
     }
   )
+
+  if (skipListUpsert) return
 
   upsertConversationListEntry(queryClient, {
     id: final.conversationId,

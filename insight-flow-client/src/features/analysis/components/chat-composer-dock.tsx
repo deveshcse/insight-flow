@@ -21,6 +21,7 @@ type ChatComposerDockProps = {
   error: string | null
   showStarterChips: boolean
   starters: SuggestedQuestion[]
+  attachmentsLocked?: boolean
   onLlmChange: (choice: LlmChoice) => void
   onDocumentsChange: (documents: Document[]) => void
   onAsk: (payload: {
@@ -46,6 +47,7 @@ export const ChatComposerDock = memo(function ChatComposerDock({
   error,
   showStarterChips,
   starters,
+  attachmentsLocked = false,
   onLlmChange,
   onDocumentsChange,
   onAsk,
@@ -81,6 +83,7 @@ export const ChatComposerDock = memo(function ChatComposerDock({
           statusLabel={statusLabel}
           llmOptions={llmOptions}
           llmChoice={llmChoice}
+          attachmentsLocked={attachmentsLocked}
           onLlmChange={onLlmChange}
           onDocumentsChange={onDocumentsChange}
           onAsk={onAsk}

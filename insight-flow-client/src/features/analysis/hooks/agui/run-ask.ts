@@ -7,7 +7,10 @@ import { ensureAccessToken } from "@/features/auth/lib/refresh-access-token"
 import type { ChatMessage } from "@/features/analysis/types"
 
 import { buildAguiSubscriber } from "./build-agui-subscriber"
-import { createAguiHttpAgent } from "./create-http-agent"
+import {
+  createAguiHttpAgent,
+  createSharedAguiHttpAgent,
+} from "./create-http-agent"
 import { formatAguiError } from "./helpers"
 import { settleAskResult } from "./settle-ask-result"
 import type { RunArgs, RunResult, SubscriberDeps } from "./types"
@@ -19,6 +22,7 @@ export type RunAskDeps = SubscriberDeps & {
   documentIdsRef: { current: string[] }
   llmProviderRef: { current: string | null }
   llmModelRef: { current: string | null }
+  shareTokenRef: { current: string | null }
   setIsRunning: (value: boolean) => void
   setIsResuming: (value: boolean) => void
 }
@@ -27,8 +31,13 @@ export async function runAguiAsk(
   deps: RunAskDeps,
   args: RunArgs
 ): Promise<RunResult> {
-  const token = await ensureAccessToken()
-  if (!token) throw new Error("Not authenticated")
+  const shareToken = (args.shareToken || "").trim() || null
+  deps.shareTokenRef.current = shareToken
+  let accessToken: string | null = null
+  if (!shareToken) {
+    accessToken = await ensureAccessToken()
+    if (!accessToken) throw new Error("Not authenticated")
+  }
 
   const ids = [
     ...args.documentIds,
@@ -59,7 +68,9 @@ export async function runAguiAsk(
   deps.syncLiveMessages([userMessage])
 
   const threadId = args.conversationId || uuidv4()
-  const agent = createAguiHttpAgent(token, threadId)
+  const agent = shareToken
+    ? createSharedAguiHttpAgent(shareToken, threadId)
+    : createAguiHttpAgent(accessToken!, threadId)
   agent.setMessages([
     { id: userMessage.id, role: "user", content: args.question },
   ])

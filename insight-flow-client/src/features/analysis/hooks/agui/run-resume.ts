@@ -7,7 +7,10 @@ import { analysisKeys } from "@/features/analysis/api/query-keys"
 import { parseCharts } from "@/features/analysis/lib/chart-spec"
 import { ensureAccessToken } from "@/features/auth/lib/refresh-access-token"
 import { buildAguiSubscriber } from "./build-agui-subscriber"
-import { createAguiHttpAgent } from "./create-http-agent"
+import {
+  createAguiHttpAgent,
+  createSharedAguiHttpAgent,
+} from "./create-http-agent"
 import { formatAguiError } from "./helpers"
 import { seedConversationCache } from "./seed-conversation-cache"
 import type { RunResult, SubscriberDeps } from "./types"
@@ -19,6 +22,7 @@ export type RunResumeDeps = SubscriberDeps & {
   documentIdsRef: { current: string[] }
   llmProviderRef: { current: string | null }
   llmModelRef: { current: string | null }
+  shareTokenRef: { current: string | null }
   setIsRunning: (value: boolean) => void
   setIsResuming: (value: boolean) => void
 }
@@ -30,8 +34,12 @@ export async function resumeAguiAsk(
   const pending = deps.pendingApprovalRef.current
   if (!pending) return null
 
-  const token = await ensureAccessToken()
-  if (!token) throw new Error("Not authenticated")
+  const shareToken = deps.shareTokenRef.current
+  let accessToken: string | null = null
+  if (!shareToken) {
+    accessToken = await ensureAccessToken()
+    if (!accessToken) throw new Error("Not authenticated")
+  }
 
   prepareResumeState(deps, approved)
 
@@ -40,7 +48,9 @@ export async function resumeAguiAsk(
     : deps.documentIdsRef.current
   const conversationId = pending.conversationId
   const question = deps.questionRef.current || " "
-  const agent = createAguiHttpAgent(token, conversationId)
+  const agent = shareToken
+    ? createSharedAguiHttpAgent(shareToken, conversationId)
+    : createAguiHttpAgent(accessToken!, conversationId)
   agent.setMessages([{ id: uuidv4(), role: "user", content: question }])
   deps.agentRef.current = agent
 
@@ -133,6 +143,7 @@ function settleResumeResult(
   }
 
   const final = deps.resultRef.current
+  const shareToken = deps.shareTokenRef.current
   if (
     final?.conversationId &&
     deps.liveMessagesRef.current.some((m) => m.role === "assistant")
@@ -144,7 +155,18 @@ function settleResumeResult(
       liveMessages: deps.liveMessagesRef.current,
       chartsFallback: deps.chartsRef.current,
       nextQuestionFallback: deps.nextQuestionRef.current,
+      detailQueryKey: shareToken
+        ? analysisKeys.sharedConversation(shareToken)
+        : undefined,
+      skipListUpsert: Boolean(shareToken),
     })
+  }
+  if (shareToken) {
+    void deps.queryClient.invalidateQueries({
+      queryKey: analysisKeys.sharedConversation(shareToken),
+      refetchType: "active",
+    })
+    return final
   }
   void deps.queryClient.invalidateQueries({
     queryKey: analysisKeys.conversations(),

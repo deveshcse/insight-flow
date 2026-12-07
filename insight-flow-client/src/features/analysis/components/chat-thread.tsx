@@ -37,6 +37,7 @@ type ChatThreadProps = {
   approvalBusy?: boolean
   followUp: SuggestedQuestion | null
   conversationId?: string | null
+  enableAddToReport?: boolean
   onApprove: () => void
   onCancelApproval: () => void
   onSuggestion: (suggestion: SuggestedQuestion) => void
@@ -68,12 +69,14 @@ export function ChatThread({
   approvalBusy,
   followUp,
   conversationId,
+  enableAddToReport = true,
   onApprove,
   onCancelApproval,
   onSuggestion,
 }: ChatThreadProps) {
   const liveQuestion =
     [...messages].reverse().find((m) => m.role === "user")?.content || null
+  const canAddToReport = enableAddToReport && !isRunning
 
   return (
     <MessageScrollerProvider>
@@ -97,7 +100,7 @@ export function ChatThread({
                     conversationId={conversationId}
                     messageId={message.id}
                     explorerCode={message.toolCode}
-                    enableAddToReport={!isRunning}
+                    enableAddToReport={canAddToReport}
                   />
                 ) : (
                   <UserMessage content={message.content} />
