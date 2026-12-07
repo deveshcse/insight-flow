@@ -16,17 +16,22 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 
+type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
+  /** Share links reuse this shell and only hide private actions/lists. */
+  mode?: "app" | "share"
+}
+
 /** Server-rendered dashboard sidebar shell; lists and user menu stay client. */
-export function AppSidebar({
-  ...props
-}: React.ComponentProps<typeof Sidebar>) {
+export function AppSidebar({ mode = "app", ...props }: AppSidebarProps) {
+  const isShare = mode === "share"
+
   return (
     <Sidebar variant="inset" {...props}>
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
-              <Link href="/app">
+              <Link href={isShare ? "/" : "/app"}>
                 <SiteLogo markClassName="size-8" />
               </Link>
             </SidebarMenuButton>
@@ -40,13 +45,13 @@ export function AppSidebar({
         >
           <Link href="/app">
             <PlusIcon />
-            New chat
+            {isShare ? "Open InsightFlow" : "New chat"}
           </Link>
         </Button>
       </SidebarHeader>
       <SidebarContent>
-        <NavReports />
-        <NavConversations />
+        <NavReports shareMode={isShare} />
+        <NavConversations shareMode={isShare} />
       </SidebarContent>
       <SidebarFooter>
         <User />

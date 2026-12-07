@@ -10,10 +10,13 @@ import { useChatAsk } from "@/features/analysis/hooks/use-chat-ask"
 import { useMergeChatMessages } from "@/features/analysis/hooks/use-merge-chat-messages"
 import { useSharedChatAttachments } from "@/features/analysis/hooks/use-shared-chat-attachments"
 import { useSharedConversation } from "@/features/analysis/hooks/use-shared-conversation"
+import { sharedAccessBadgeLabel } from "@/features/analysis/lib/shared-access-badge-label"
 import { ShareSessionProvider } from "@/features/analysis/share-session"
 import type { SuggestedQuestion } from "@/features/analysis/types"
 import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
 import type { Document } from "@/features/documents/types"
+
+const ALLOW_ADD_TO_REPORT = true
 
 type SharedChatShellProps = {
   shareToken: string
@@ -113,7 +116,7 @@ export function SharedChatShell({ shareToken }: SharedChatShellProps) {
       <div className="relative flex h-full min-h-0 flex-1 flex-col">
         <DashboardHeaderActions>
           <Badge variant="secondary" className="font-normal">
-            {allowAsk ? "Shared · ask enabled" : "Shared · view only"}
+            {sharedAccessBadgeLabel(allowAsk, ALLOW_ADD_TO_REPORT)}
           </Badge>
         </DashboardHeaderActions>
 
@@ -143,7 +146,7 @@ export function SharedChatShell({ shareToken }: SharedChatShellProps) {
             approvalBusy={isResuming}
             followUp={followUp}
             conversationId={conversationId}
-            enableAddToReport
+            enableAddToReport={ALLOW_ADD_TO_REPORT}
             onApprove={() => void approve(true)}
             onCancelApproval={() => void approve(false)}
             onSuggestion={onSuggestion}

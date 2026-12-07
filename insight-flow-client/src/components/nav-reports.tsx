@@ -24,6 +24,7 @@ import {
   SidebarMenu,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
+import { NavSharedReportItems } from "@/components/nav-shared-report-items"
 import { NavReportItem } from "@/features/reports/components/nav-report-item"
 import { useIsLoggedIn } from "@/features/auth/hooks/use-is-logged-in"
 import {
@@ -32,16 +33,20 @@ import {
 } from "@/features/reports/hooks/use-reports"
 import { cn } from "@/lib/utils"
 
-export function NavReports() {
+type NavReportsProps = {
+  shareMode?: boolean
+}
+
+export function NavReports({ shareMode = false }: NavReportsProps) {
   const router = useRouter()
   const [open, setOpen] = useState(true)
   const [createOpen, setCreateOpen] = useState(false)
   const [title, setTitle] = useState("")
   const { isLoggedIn, isPending } = useIsLoggedIn()
-  const { data: reports = [], isLoading, isError } = useReports()
+  const { data: reports = [], isLoading, isError } = useReports(!shareMode)
   const { create } = useReportMutations()
   const creating = create.isPending
-  const showLoading = isPending || (isLoggedIn && isLoading)
+  const showLoading = !shareMode && (isPending || (isLoggedIn && isLoading))
 
   const createReport = async () => {
     const nextTitle = title.trim() || "Untitled report"
@@ -72,7 +77,7 @@ export function NavReports() {
           </CollapsibleTrigger>
         </SidebarGroupLabel>
 
-        {isLoggedIn ? (
+        {!shareMode && isLoggedIn ? (
           <Popover
             open={createOpen}
             onOpenChange={(next) => {
@@ -122,38 +127,42 @@ export function NavReports() {
         ) : null}
 
         <CollapsibleContent>
-          <SidebarMenu>
-            {showLoading ? (
-              <SidebarMenuItem>
-                <span className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
-                  <LoaderCircleIcon className="size-3.5 animate-spin" />
-                  Loading…
-                </span>
-              </SidebarMenuItem>
-            ) : !isLoggedIn ? (
-              <SidebarMenuItem>
-                <span className="px-2 text-xs text-muted-foreground">
-                  Sign in to see your reports
-                </span>
-              </SidebarMenuItem>
-            ) : isError ? (
-              <SidebarMenuItem>
-                <span className="px-2 text-xs text-destructive">
-                  Could not load reports
-                </span>
-              </SidebarMenuItem>
-            ) : reports.length === 0 ? (
-              <SidebarMenuItem>
-                <span className="px-2 text-xs text-muted-foreground">
-                  No reports yet — use +
-                </span>
-              </SidebarMenuItem>
-            ) : (
-              reports.map((report) => (
-                <NavReportItem key={report.id} report={report} />
-              ))
-            )}
-          </SidebarMenu>
+          {shareMode ? (
+            <NavSharedReportItems />
+          ) : (
+            <SidebarMenu>
+              {showLoading ? (
+                <SidebarMenuItem>
+                  <span className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
+                    <LoaderCircleIcon className="size-3.5 animate-spin" />
+                    Loading…
+                  </span>
+                </SidebarMenuItem>
+              ) : !isLoggedIn ? (
+                <SidebarMenuItem>
+                  <span className="px-2 text-xs text-muted-foreground">
+                    Sign in to see your reports
+                  </span>
+                </SidebarMenuItem>
+              ) : isError ? (
+                <SidebarMenuItem>
+                  <span className="px-2 text-xs text-destructive">
+                    Could not load reports
+                  </span>
+                </SidebarMenuItem>
+              ) : reports.length === 0 ? (
+                <SidebarMenuItem>
+                  <span className="px-2 text-xs text-muted-foreground">
+                    No reports yet — use +
+                  </span>
+                </SidebarMenuItem>
+              ) : (
+                reports.map((report) => (
+                  <NavReportItem key={report.id} report={report} />
+                ))
+              )}
+            </SidebarMenu>
+          )}
         </CollapsibleContent>
       </SidebarGroup>
     </Collapsible>

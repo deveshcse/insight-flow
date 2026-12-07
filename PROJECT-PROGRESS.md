@@ -240,7 +240,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 
 - [ ] Auth + isolation automated/manual acceptance tests
 - [ ] Synthetic demo dataset + scripted demo path
-- [x] Conversation share links (owner Share → `/share/c/:token`; public view in app chrome with `ShareSidebar` (no private lists) + follow-up ask + upload/attach docs + pin charts to owner reports)
+- [x] Conversation share links (owner Share → `/share/c/:token`; public view in app chrome with `AppSidebar mode="share"` (Reports/Conversations headings, share-scoped lists only) + follow-up ask + upload/attach docs + pin charts to owner reports; badge shows ask + add to report)
 - [x] Feature-colocated server tests (`app/<feature>/tests/`; legacy root `tests/` removed)
 - [x] Client Vitest unit tests (`npm test`; colocated `src/**/*.test.ts` for shared analysis helpers)
 - [ ] Root README (setup, env, run, migrate)

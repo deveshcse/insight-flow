@@ -216,9 +216,9 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Marketing | `features/marketing/` | Outcome-oriented landing (`MarketingHeader` / `HeroDemo` / `OutcomePromises` / `BeforeAfterStrip` / `ProductOutcomes` + `ProductOutcomeTiles` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)`, `app/(share)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin`; **share**: `/share/c/:token` (same app chrome, no login redirect) |
 | Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `RestoreSession` leaf restores session without blocking layout/pages; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
-| Share shell | `(share)/layout` | Same inset chrome as dashboard (`ShareSidebar` + `DashboardHeader`); `ShareSidebar` never lists private chats/reports (only “this shared conversation”); `BootstrapSession` soft-restores cookie for footer user/guest CTAs (no redirect); `SharedChatShell` uses `useDashboardHeader` + shared badge |
+| Share shell | `(share)/layout` | Same inset chrome as dashboard (`AppSidebar mode="share"` + `DashboardHeader`); share mode keeps **Reports** / **Conversations** headings, lists owner reports via share token + the current shared chat only (no private lists, no New report / New chat); `BootstrapSession` soft-restores cookie for footer user/guest CTAs (no redirect); `SharedChatShell` uses `useDashboardHeader` + badge via `sharedAccessBadgeLabel` (ask + add to report) |
 | Admin shell | `(admin)/layout` + `AdminSidebar` | Isolated from dashboard: `RequireAdmin` + shadcn `Sidebar` + users table; non-admins redirected to `/app` |
-| Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell + CSR `NavReports` / `NavConversations` / `User`→`NavUser` (or `SidebarGuestFooter` when logged out), prompt composer, shadcn primitives (`table`, `sidebar`, …) |
+| Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell (`mode="app"|"share"`) + CSR `NavReports` / `NavConversations` / `NavSharedReportItems` / `User`→`NavUser` (or `SidebarGuestFooter` when logged out), prompt composer, shadcn primitives (`table`, `sidebar`, …) |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 
@@ -794,13 +794,13 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 ### Share links (view + follow-up ask)
 
 1. Owner opens a conversation → header **Share** → create / **New link & copy** mints `/share/c/{token}` (previous active links stay valid)  
-2. Reviewer opens `/share/c/{token}` in app chrome (`ShareSidebar` + header; soft auth, no private lists) → `GET /analysis/share/{token}` loads history + attached doc names (`rag_status` on links for PDF readiness); expired/revoked tokens surface via `SharedChatLinkExpired`  
+2. Reviewer opens `/share/c/{token}` in app chrome (`AppSidebar mode="share"` + header; soft auth; Reports/Conversations headings with share-scoped lists only) → `GET /analysis/share/{token}` loads history + attached doc names (`rag_status` on links for PDF readiness); expired/revoked tokens surface via `SharedChatLinkExpired`  
 3. Follow-ups: `POST /analysis/share/{token}/agui` (no Bearer) resolves the share, runs AG-UI as the **owner** (owner LLM keys / docs), clamps `document_ids` to attachments already on that conversation  
 4. Guests with `allow_ask` may **upload/attach new docs** via `/analysis/share/{token}/documents` (+ prepare/save columns); uploads are stored as the **owner’s** documents and auto-attached to the shared conversation  
 5. **Add to Report** on the share page uses public report routes under the same token and writes into the **owner’s** reports (list/create/add item)  
 6. Revoke all: `DELETE /analysis/conversations/{id}/share` (sets `revoked_at` on every active share for that conversation)  
 
-Guest or logged-in visitor sees layout chrome only — `ShareSidebar` never loads other chats/reports. Footer shows guest CTAs or the signed-in user menu. Composer attachment picker uses share document APIs (no delete). Shared asks append to the **same** conversation thread.
+Guest or logged-in visitor sees the same sidebar chrome — `AppSidebar mode="share"` shows Reports (owner list via share APIs, titles only) + Conversations (this shared thread only); no private chats, New report, or New chat. Footer shows guest CTAs or the signed-in user menu. Composer attachment picker uses share document APIs (no delete). Shared asks append to the **same** conversation thread. Header badge reflects ask + add-to-report (`sharedAccessBadgeLabel`).
 
 ### Persistence on ask / AG-UI
 
@@ -1068,7 +1068,7 @@ flowchart TB
 
 1. Owner prepares a real chat (upload, ask, charts) on `/app/c/:id`  
 2. Header **Share** → create / **New link & copy** → clipboard gets `{origin}/share/c/{token}` (does not invalidate earlier links)  
-3. Reviewer opens link (no login) → app chrome with `ShareSidebar` (no private chats) → history + charts; may ask follow-ups and upload/attach new docs via share APIs (stored on owner); bad/expired/revoked links show expiry messaging  
+3. Reviewer opens link (no login) → app chrome with `AppSidebar mode="share"` (Reports/Conversations headings; no private chats) → history + charts; may ask follow-ups, add charts to owner reports, and upload/attach new docs via share APIs (stored on owner); bad/expired/revoked links show expiry messaging  
 4. Owner can **Revoke all links** from the same Share menu  
 
 ### Journey B — Refresh page mid-session

@@ -1,5 +1,5 @@
+import { AppSidebar } from "@/components/app-sidebar"
 import { DashboardHeader } from "@/components/dashboard-header"
-import { ShareSidebar } from "@/components/share-sidebar"
 import {
   SidebarInset,
   SidebarProvider,
@@ -7,8 +7,8 @@ import {
 import { BootstrapSession } from "@/features/auth/components/bootstrap-session"
 
 /**
- * Dashboard-like chrome for share links.
- * Uses ShareSidebar (no private chat/report lists) and soft auth (no redirect).
+ * Dashboard chrome for share links.
+ * Reuses AppSidebar (Reports + Conversations) with shareMode; soft auth (no redirect).
  */
 export default function ShareLayout({
   children,
@@ -18,7 +18,7 @@ export default function ShareLayout({
   return (
     <SidebarProvider>
       <BootstrapSession />
-      <ShareSidebar />
+      <AppSidebar mode="share" />
       <SidebarInset className="relative min-h-0 overflow-hidden md:h-[calc(100svh-1rem)]">
         <div className="absolute inset-0 flex flex-col overflow-hidden">
           <DashboardHeader />
