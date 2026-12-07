@@ -38,14 +38,14 @@ export function ProductTourOverlay() {
       position: "fixed" as const,
       top: pos.top,
       left: pos.left,
-      zIndex: 62,
+      zIndex: 80,
     }
   }, [step?.placement, rect])
 
   if (!isActive || !step || typeof document === "undefined") return null
 
   return createPortal(
-    <div className="fixed inset-0 z-[60]">
+    <div className="fixed inset-0 z-60">
       {rect ? (
         <>
           <div

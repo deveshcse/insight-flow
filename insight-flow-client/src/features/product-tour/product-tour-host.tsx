@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 
 import { useIsLoggedIn } from "@/features/auth/hooks/use-is-logged-in"
 import { ProductTourOverlay } from "@/features/product-tour/product-tour-overlay"
+import { TourPreparePreviewSheet } from "@/features/product-tour/tour-prepare-preview-sheet"
 import { hasCompletedProductTour } from "@/features/product-tour/tour-storage"
 import { useProductTourStore } from "@/features/product-tour/store"
 
@@ -28,5 +29,10 @@ export function ProductTourHost() {
     return () => window.clearTimeout(timerId)
   }, [isPending, isLoggedIn, isActive, pathname, start])
 
-  return <ProductTourOverlay />
+  return (
+    <>
+      <TourPreparePreviewSheet />
+      <ProductTourOverlay />
+    </>
+  )
 }

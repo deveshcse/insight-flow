@@ -20,16 +20,16 @@ export const PRODUCT_TOUR_STEPS: ProductTourStep[] = [
   {
     id: "attach",
     title: "Attach your data",
-    body: "Click the paperclip to upload a CSV or pick one you already uploaded. Attachments travel with the chat.",
-    target: "attach-document",
-    placement: "top",
+    body: "This is the document picker. Upload a CSV/PDF or choose one you already uploaded. Attachments travel with the chat.",
+    target: "attach-uploader",
+    placement: "right",
   },
   {
     id: "prepare",
     title: "Prepare columns",
-    body: "After you attach a CSV, open Prepare data on the file chip. Confirm context, empty-fill choices, and save so the file is ready to ask about.",
-    target: "ask-composer",
-    placement: "top",
+    body: "After you attach a CSV, this sidebar profiles structure and columns. Add file context, confirm fields, choose empty-cell fills, then save.",
+    target: "prepare-data-sheet",
+    placement: "left",
   },
   {
     id: "ask",

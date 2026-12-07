@@ -32,6 +32,8 @@ import {
 } from "@/features/documents/components/document-attachment-list"
 import { useDocumentLibrary } from "@/features/documents/hooks/use-document-library"
 import type { Document } from "@/features/documents/types"
+import { useActiveTourStepId } from "@/features/product-tour/use-active-tour-step-id"
+import { cn } from "@/lib/utils"
 
 type DocumentAttachmentPickerProps = {
   onSelect: (document: Document) => void
@@ -40,14 +42,16 @@ type DocumentAttachmentPickerProps = {
 export function DocumentAttachmentPicker({
   onSelect,
 }: DocumentAttachmentPickerProps) {
-  const [open, setOpen] = useState(false)
+  const [userOpen, setUserOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const tourForcesOpen = useActiveTourStepId() === "attach"
+  const open = tourForcesOpen || userOpen
   const { documents, isLoading, isError, canDelete, upload, remove } =
     useDocumentLibrary(open)
 
   function handleSelect(document: Document) {
     onSelect(document)
-    setOpen(false)
+    setUserOpen(false)
   }
 
   function handleUpload(files: FileList | null) {
@@ -62,7 +66,13 @@ export function DocumentAttachmentPicker({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (tourForcesOpen && !next) return
+        setUserOpen(next)
+      }}
+    >
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -77,7 +87,11 @@ export function DocumentAttachmentPicker({
       <PopoverContent
         align="start"
         side="top"
-        className="w-[min(100vw-2rem,28rem)] gap-3 overflow-visible p-3 sm:w-lg"
+        data-tour="attach-uploader"
+        className={cn(
+          "w-[min(100vw-2rem,28rem)] gap-3 overflow-visible p-3 sm:w-lg",
+          tourForcesOpen && "z-70"
+        )}
       >
         <PopoverHeader className="gap-0.5 px-1">
           <PopoverTitle>Documents</PopoverTitle>

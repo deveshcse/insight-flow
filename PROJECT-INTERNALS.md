@@ -343,7 +343,7 @@ flowchart TB
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatThreadSkeleton` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
-| Product tour | Zero-dep spotlight (`features/product-tour/`): `PRODUCT_TOUR_STEPS` + `data-tour` on attach / composer / Add to Report / Reports; `useProductTourStore` + `localStorage` completion; Settings **Start tour** replays |
+| Product tour | Zero-dep spotlight (`features/product-tour/`): attach step force-opens document picker (`attach-uploader`); prepare step shows `TourPreparePreviewSheet`; also composer / Add to Report / Reports anchors; `useProductTourStore` + `localStorage` completion; Settings **Start tour** replays |
 | Unit tests | Vitest only (no Playwright/Cypress yet). Colocate next to pure modules (`query-keys`, `chart-spec`, `conversation-documents`, `absolute-share-url`, `tour-card-position`). Scope: regression on shared logic — not full UI/e2e |
 | Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
 | Marketing | `app/(marketing)` layout wraps header/footer; home is outcome-oriented: hero (clear answers / pin charts copy, CTAs, Tailwind-only animated `HeroDemo` as question→answer→pinned report with real `ChartBody`) + `OutcomePromises` (trust / keep / share) + `BeforeAfterStrip` + job-focused `ProductOutcomes` bento (`ProductOutcomeTiles`: ask data, PDF citations, charts & reports, prep once, optional BYOK); auth-aware CTAs via `useIsLoggedIn` (`MarketingHeaderActions` / `MarketingHeroCtas` / `MarketingFooterLinks`) show **Continue → `/app`** when logged in (hide Log in / Get started / Sign up); `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
@@ -1063,7 +1063,7 @@ flowchart TB
 
 1. Logged-in user lands on `/app*` with no `localStorage` completion (`insightflow.product-tour.v1`)  
 2. `ProductTourHost` waits for session bootstrap, then starts `useProductTourStore` after a short delay  
-3. Spotlight steps (welcome → attach → prepare → ask → Add to Report → Reports) use `data-tour` when the control exists; missing targets fall back to a centered tip card  
+3. Spotlight steps (welcome → attach → prepare → ask → Add to Report → Reports): attach force-opens the real document picker; prepare opens a static `TourPreparePreviewSheet` (real sheet needs an uploaded CSV); other steps use `data-tour` or a centered tip if missing  
 4. Skip / Done / Esc marks the tour complete; **Settings → Start tour** clears the flag and replays (navigates to `/app`)
 
 ### Journey A2 — Add chart to report
@@ -1184,7 +1184,7 @@ flowchart TB
 | JWT-only `get_current_user` (`sub`/`email`/`name`/`is_admin` claims; no DB) + `/auth/me` profile cache | Access-token denylist for instant revoke before `exp` |
 | Admin panel MVP (`/admin` + `GET /api/admin/users`; `users.is_admin`; shadcn sidebar + table) | More admin sections (runs, ingestion, system health); promote-admin UI |
 | Starter + follow-up suggestions | |
-| Zero-dep first-run product tour (`features/product-tour/` + Settings replay; `data-tour` anchors) | Richer mid-flow coach marks (prepare sheet / live Add to Report when those UIs open) |
+| Zero-dep first-run product tour (`features/product-tour/` + Settings replay; force-open picker + prepare preview sheet; `data-tour` anchors) | Drive real Prepare sheet from an attached/demo CSV; live Add to Report when charts exist |
 | Feature-colocated unit tests (`app/<feature>/tests/`, incl. connectors quality suite) | Broader auth/isolation automated suite |
 | Client Vitest unit tests (analysis query keys, chart-spec, conversation-documents, absolute-share-url, tour-card-position) | Broader frontend coverage for auth/share hooks and agui helpers |
 
