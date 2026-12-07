@@ -6,9 +6,9 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from app.auth.models import User
 from app.core.config import get_settings
 from app.core.ttl_memory_cache import TtlMemoryCache
-from app.auth.models import User
 
 _auth_store: TtlMemoryCache | None = None
 
@@ -42,6 +42,11 @@ def snapshot_auth_user(user: User) -> dict[str, Any]:
         "name": user.name,
         "is_active": bool(user.is_active),
         "is_admin": bool(user.is_admin),
+        "product_tour_completed": bool(user.product_tour_completed),
+        "terms_accepted_version": user.terms_accepted_version,
+        "terms_accepted_at": (
+            user.terms_accepted_at.isoformat() if user.terms_accepted_at else None
+        ),
         "created_at": user.created_at.isoformat(),
         "updated_at": user.updated_at.isoformat(),
     }
@@ -49,6 +54,7 @@ def snapshot_auth_user(user: User) -> dict[str, Any]:
 
 def user_from_auth_snapshot(snapshot: dict[str, Any]) -> User:
     """Build a detached User for request authz (no DB round-trip)."""
+    terms_at = snapshot.get("terms_accepted_at")
     return User(
         id=UUID(str(snapshot["id"])),
         email=str(snapshot["email"]),
@@ -56,6 +62,11 @@ def user_from_auth_snapshot(snapshot: dict[str, Any]) -> User:
         password_hash="",
         is_active=bool(snapshot.get("is_active")),
         is_admin=bool(snapshot.get("is_admin")),
+        product_tour_completed=bool(snapshot.get("product_tour_completed")),
+        terms_accepted_version=snapshot.get("terms_accepted_version"),
+        terms_accepted_at=(
+            datetime.fromisoformat(str(terms_at)) if terms_at else None
+        ),
         created_at=datetime.fromisoformat(str(snapshot["created_at"])),
         updated_at=datetime.fromisoformat(str(snapshot["updated_at"])),
     )

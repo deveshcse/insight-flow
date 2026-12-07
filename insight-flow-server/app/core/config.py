@@ -143,6 +143,8 @@ class Settings(BaseSettings):
     auth_user_cache_ttl_seconds: int = Field(
         default=60, alias="AUTH_USER_CACHE_TTL_SECONDS"
     )
+    # Bump to force every user to re-accept Terms (stored on users.terms_accepted_version).
+    terms_version: str = Field(default="1", alias="TERMS_VERSION")
 
     @property
     def cors_origin_list(self) -> list[str]:

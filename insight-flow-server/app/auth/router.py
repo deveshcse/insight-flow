@@ -1,6 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import password_reset as password_reset_service
+from app.auth import preferences as preferences_service
+from app.auth import registration as registration_service
 from app.auth import service as auth_service
 from app.auth.models import User
 from app.auth.schemas import (
@@ -11,6 +14,7 @@ from app.auth.schemas import (
     RegisterRequest,
     ResetPasswordRequest,
     TokenPairResponse,
+    UserPreferencesUpdate,
     UserPublic,
 )
 from app.core.cookies import (
@@ -43,8 +47,12 @@ async def register(
     response: Response,
     session: AsyncSession = Depends(get_db),
 ) -> AuthResponse:
-    tokens = await auth_service.register(
-        session, name=body.name, email=body.email, password=body.password
+    tokens = await registration_service.register(
+        session,
+        name=body.name,
+        email=body.email,
+        password=body.password,
+        accept_terms=body.accept_terms,
     )
     return _auth_response(tokens, response)
 
@@ -106,7 +114,7 @@ async def logout(
 async def forgot_password(
     body: ForgotPasswordRequest, session: AsyncSession = Depends(get_db)
 ) -> MessageResponse:
-    message = await auth_service.forgot_password(session, email=body.email)
+    message = await password_reset_service.forgot_password(session, email=body.email)
     return MessageResponse(message=message)
 
 
@@ -114,7 +122,7 @@ async def forgot_password(
 async def reset_password(
     body: ResetPasswordRequest, session: AsyncSession = Depends(get_db)
 ) -> MessageResponse:
-    message = await auth_service.reset_password(
+    message = await password_reset_service.reset_password(
         session, token=body.token, password=body.password
     )
     return MessageResponse(message=message)
@@ -127,3 +135,15 @@ async def me(
 ) -> UserPublic:
     """Fresh profile from DB (access JWT is identity-only for other routes)."""
     return await auth_service.get_me(session, user_id=current_user.id)
+
+
+@router.patch("/preferences", response_model=UserPublic)
+async def update_preferences(
+    body: UserPreferencesUpdate,
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> UserPublic:
+    """Persist product-tour completion and terms accept/reject across devices."""
+    return await preferences_service.update_preferences(
+        session, user_id=current_user.id, body=body
+    )

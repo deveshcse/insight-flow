@@ -1,6 +1,8 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -10,6 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Field,
   FieldDescription,
@@ -25,6 +28,7 @@ type RegisterFormProps = {
 
 export function RegisterForm({ redirectTo }: RegisterFormProps) {
   const register = useRegister(redirectTo)
+  const [acceptTerms, setAcceptTerms] = useState(false)
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -35,11 +39,16 @@ export function RegisterForm({ redirectTo }: RegisterFormProps) {
     if (password !== confirmPassword) {
       return
     }
+    if (!acceptTerms) {
+      toast.error("Accept the Terms of Service to create an account")
+      return
+    }
 
     register.mutate({
       name: String(formData.get("name") ?? ""),
       email: String(formData.get("email") ?? ""),
       password,
+      accept_terms: true,
     })
   }
 
@@ -102,8 +111,25 @@ export function RegisterForm({ redirectTo }: RegisterFormProps) {
               />
               <FieldDescription>Please confirm your password.</FieldDescription>
             </Field>
+            <Field orientation="horizontal">
+              <Checkbox
+                id="accept_terms"
+                checked={acceptTerms}
+                onCheckedChange={(checked) => setAcceptTerms(checked === true)}
+              />
+              <FieldLabel htmlFor="accept_terms" className="font-normal">
+                I agree to the{" "}
+                <Link href="/terms" className="underline underline-offset-2">
+                  Terms of Service
+                </Link>{" "}
+                and{" "}
+                <Link href="/privacy" className="underline underline-offset-2">
+                  Privacy Policy
+                </Link>
+              </FieldLabel>
+            </Field>
             <Field>
-              <Button type="submit" disabled={register.isPending}>
+              <Button type="submit" disabled={register.isPending || !acceptTerms}>
                 {register.isPending ? "Creating account..." : "Create Account"}
               </Button>
               <FieldDescription className="text-center">

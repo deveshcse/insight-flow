@@ -27,7 +27,8 @@ Related specs:
 | Deploy + polish | Per-app Docker/env (no shared root stack); separate Vercel projects + `Dockerfile.vercel` — wire env + verify deploy |
 | Marketing / legal pages | Outcome-oriented `/` landing + `/privacy` + `/terms` + SVG logo; no GA / cookie banner yet |
 | LLM BYOK / settings | `user_llm_credentials` migrated; settings shows server defaults; composer brain icon picks active model; Settings can replay product tour |
-| Product tour | Done (zero-dep spotlight on `/app`; localStorage completion; Settings replay) |
+| Product tour | Done (zero-dep spotlight; `users.product_tour_completed` via PATCH preferences; Settings replay) |
+| Terms acceptance | Done (`TERMS_VERSION` + DB version stamp; register checkbox; dashboard Accept/Reject gate) |
 | Admin panel | MVP: `/admin` users table + `GET /api/admin/users` + `users.is_admin` |
 
 ---
@@ -240,7 +241,8 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 ## Phase 8 — Harden, demo, deploy
 
 - [ ] Auth + isolation automated/manual acceptance tests
-- [x] Zero-dep first-run product tour (`features/product-tour/` + Settings replay)
+- [x] Zero-dep first-run product tour (`users.product_tour_completed` + Settings replay)
+- [x] Terms acceptance (`TERMS_VERSION`, register checkbox, dashboard Accept/Reject)
 - [ ] Synthetic demo dataset + scripted demo path
 - [x] Conversation share links (owner Share → `/share/c/:token`; public view in app chrome with `AppSidebar mode="share"` (Reports/Conversations headings, share-scoped lists only) + follow-up ask + upload/attach docs + pin charts to owner reports; badge shows ask + add to report)
 - [x] Feature-colocated server tests (`app/<feature>/tests/`; legacy root `tests/` removed)

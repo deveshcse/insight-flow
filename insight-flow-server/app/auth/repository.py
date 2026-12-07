@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -23,11 +24,15 @@ async def create_user(
     email: str,
     password_hash: str,
     name: str | None,
+    terms_accepted_version: str | None = None,
+    terms_accepted_at: datetime | None = None,
 ) -> User:
     user = User(
         email=email.lower().strip(),
         password_hash=password_hash,
         name=name.strip() if name else None,
+        terms_accepted_version=terms_accepted_version,
+        terms_accepted_at=terms_accepted_at,
     )
     session.add(user)
     await session.flush()
@@ -38,6 +43,12 @@ async def update_password(
     session: AsyncSession, user: User, password_hash: str
 ) -> User:
     user.password_hash = password_hash
+    session.add(user)
+    await session.flush()
+    return user
+
+
+async def save_user(session: AsyncSession, user: User) -> User:
     session.add(user)
     await session.flush()
     return user

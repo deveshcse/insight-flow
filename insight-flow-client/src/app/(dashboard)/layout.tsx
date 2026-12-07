@@ -5,6 +5,7 @@ import {
   SidebarProvider,
 } from "@/components/ui/sidebar"
 import { RestoreSession } from "@/features/auth/components/restore-session"
+import { TermsAcceptanceGate } from "@/features/auth/components/terms-acceptance-gate"
 import { ProductTourHost } from "@/features/product-tour/product-tour-host"
 
 export default function DashboardLayout({
@@ -15,6 +16,7 @@ export default function DashboardLayout({
   return (
     <SidebarProvider>
       <RestoreSession />
+      <TermsAcceptanceGate />
       <ProductTourHost />
       <AppSidebar />
       <SidebarInset className="relative min-h-0 overflow-hidden md:h-[calc(100svh-1rem)]">

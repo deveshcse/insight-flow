@@ -8,6 +8,7 @@ import type {
   RegisterPayload,
   ResetPasswordPayload,
   User,
+  UserPreferencesUpdate,
 } from "@/features/auth/types"
 import { apiClient } from "@/lib/api-client"
 
@@ -41,6 +42,11 @@ export async function logout() {
 
 export async function getSession() {
   const { data } = await apiClient.get<User>("/auth/me")
+  return data
+}
+
+export async function updatePreferences(payload: UserPreferencesUpdate) {
+  const { data } = await apiClient.patch<User>("/auth/preferences", payload)
   return data
 }
 

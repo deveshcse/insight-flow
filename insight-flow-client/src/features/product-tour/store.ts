@@ -1,10 +1,7 @@
 import { create } from "zustand"
 
 import { PRODUCT_TOUR_STEP_COUNT } from "@/features/product-tour/tour-steps"
-import {
-  clearProductTourComplete,
-  markProductTourComplete,
-} from "@/features/product-tour/tour-storage"
+import { setProductTourCompleted } from "@/features/product-tour/tour-persistence"
 
 type ProductTourState = {
   isActive: boolean
@@ -19,13 +16,13 @@ export const useProductTourStore = create<ProductTourState>((set, get) => ({
   isActive: false,
   stepIndex: 0,
   start: () => {
-    clearProductTourComplete()
+    void setProductTourCompleted(false)
     set({ isActive: true, stepIndex: 0 })
   },
   next: () => {
     const { stepIndex } = get()
     if (stepIndex >= PRODUCT_TOUR_STEP_COUNT - 1) {
-      markProductTourComplete()
+      void setProductTourCompleted(true)
       set({ isActive: false, stepIndex: 0 })
       return
     }
@@ -37,7 +34,7 @@ export const useProductTourStore = create<ProductTourState>((set, get) => ({
     set({ stepIndex: stepIndex - 1 })
   },
   dismiss: () => {
-    markProductTourComplete()
+    void setProductTourCompleted(true)
     set({ isActive: false, stepIndex: 0 })
   },
 }))

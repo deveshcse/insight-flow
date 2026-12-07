@@ -188,7 +188,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 |---------|----------------|
 | `health/` | Liveness + DB ping (`/api/health`) |
 | `tenants/` | Reserved stub for future multi-tenancy (no runtime wiring yet) |
-| `auth/` | Register/login/refresh/logout/password reset + user/token models (`is_admin`) |
+| `auth/` | Register/login/refresh/logout/password reset + preferences (tour/terms) + user/token models (`is_admin`) |
 | `admin/` | Staff-only ops (`/api/admin/*`); DB-checked `get_current_admin`; users list |
 | `documents/` | Upload/list/profile/columns/reindex + storage + CSV profilers + `pdf_rag/` |
 | `analysis/` | Chat/ask REST + AG-UI SSE (`agui/`) + conversations/memory + **share** (`share_*`, public token view/ask) + `analysis/tests/` |
@@ -212,11 +212,11 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations, **share link** (`ConversationShareMenu` + public `SharedChatShell` / `SharedChatLinkExpired` at `/share/c/:token` inside app chrome); share URL helper `lib/absolute-share-url` |
 | Client unit tests | colocated `*.test.ts(x)` under `src/` | Vitest + jsdom + Testing Library; `npm test` / `npm run test:watch`; prefer pure helpers / query keys / parsers (not e2e) |
 | Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; key forms only for non-server providers (and saved user keys); server defaults listed read-only; **Replay walkthrough** (`ReplayTourCard`) |
-| Product tour | `features/product-tour/` | Zero-dependency first-run spotlight tour (`ProductTourHost` in dashboard layout); steps + `data-tour` anchors; Zustand active state; `localStorage` `insightflow.product-tour.v1` completion flag |
+| Product tour | `features/product-tour/` | Zero-dependency first-run spotlight tour (`ProductTourHost` in dashboard layout); steps + `data-tour` anchors; Zustand active state; completion on `users.product_tour_completed` via `PATCH /auth/preferences` (multi-device) |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Outcome-oriented landing (`MarketingHeader` / `HeroDemo` / `OutcomePromises` / `BeforeAfterStrip` / `ProductOutcomes` + `ProductOutcomeTiles` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)`, `app/(share)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin`; **share**: `/share/c/:token` (same app chrome, no login redirect) |
-| Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `RestoreSession` leaf restores session without blocking layout/pages; client `ProductTourHost` auto-starts the first-run tour; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
+| Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `RestoreSession` leaf restores session without blocking layout/pages; `TermsAcceptanceGate` when `needs_terms_acceptance`; client `ProductTourHost` auto-starts the first-run tour; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
 | Share shell | `(share)/layout` | Same inset chrome as dashboard (`AppSidebar mode="share"` + `DashboardHeader`); share mode keeps **Reports** / **Conversations** headings, lists owner reports via share token + the current shared chat only (no private lists, no New report / New chat); `BootstrapSession` soft-restores cookie for footer user/guest CTAs (no redirect); `SharedChatShell` uses `useDashboardHeader` + fixed `SharedChatAccessBadge` (“Ask and Add to report allowed”) |
 | Admin shell | `(admin)/layout` + `AdminSidebar` | Isolated from dashboard: `RequireAdmin` + shadcn `Sidebar` + users table; non-admins redirected to `/app` |
 | Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell (`mode="app"|"share"`) + CSR `NavReports` / `NavConversations` / `NavSharedReportItems` / `User`→`NavUser` (or `SidebarGuestFooter` when logged out), prompt composer, shadcn primitives (`table`, `sidebar`, …) |
@@ -275,7 +275,7 @@ flowchart LR
 
 **API read cache (DB-backed GETs):** in-process TTL store (`core/ttl_memory_cache.py` + `core/api_read_cache.py`) keyed by `user_id` + resource namespace. Caches list/detail for documents, conversations, reports, and LLM credential/provider lookups. Writes invalidate via service helpers or conversation repository mutations (`create_conversation` / `attach_document` / `add_message` / `set_last_active_document`). Not used for SSE, signed download URLs, or `/health`. Toggle/TTL: `API_READ_CACHE_*`.
 
-**JWT identity (no DB on protected routes):** access tokens carry `sub` (user id), `email`, optional `name`, `is_admin`, `type=access`, `iat`, `exp`. `get_current_user` verifies the signature and builds a detached `User` from claims — **no Postgres**. `is_active` is enforced at login/refresh (inactive users never get tokens); a stolen/disabled access token remains valid until `exp` (~15m). **Admin routes** re-load the user from Postgres via `get_current_admin` so demotion applies immediately. `GET /auth/me` still loads the profile from DB (warmed via `auth_user_cache`, TTL `AUTH_USER_CACHE_TTL_SECONDS`), invalidated on password reset. `UserPublic` includes `is_admin` for client gating of `/admin`.
+**JWT identity (no DB on protected routes):** access tokens carry `sub` (user id), `email`, optional `name`, `is_admin`, `type=access`, `iat`, `exp`. `get_current_user` verifies the signature and builds a detached `User` from claims — **no Postgres**. `is_active` is enforced at login/refresh (inactive users never get tokens); a stolen/disabled access token remains valid until `exp` (~15m). **Admin routes** re-load the user from Postgres via `get_current_admin` so demotion applies immediately. `GET /auth/me` still loads the profile from DB (warmed via `auth_user_cache`, TTL `AUTH_USER_CACHE_TTL_SECONDS`), invalidated on password reset / preference writes. `UserPublic` includes `is_admin`, `product_tour_completed`, and terms fields (`needs_terms_acceptance` vs Settings `TERMS_VERSION`) for client gating.
 
 **Example — ask a question (REST):**
 
@@ -343,7 +343,8 @@ flowchart TB
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatThreadSkeleton` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
-| Product tour | Zero-dep spotlight (`features/product-tour/`): attach step force-opens document picker (`attach-uploader`); prepare step shows `TourPreparePreviewSheet`; also composer / Add to Report / Reports anchors; target box via `useSyncExternalStore` (`useTourTargetRect`); `useProductTourStore` + `localStorage` completion; Settings **Start tour** replays |
+| Product tour | Zero-dep spotlight (`features/product-tour/`): attach step force-opens document picker (`attach-uploader`); prepare step shows `TourPreparePreviewSheet`; also composer / Add to Report / Reports anchors; target box via `useSyncExternalStore` (`useTourTargetRect`); completion via `users.product_tour_completed` + `PATCH /auth/preferences`; Settings **Start tour** replays |
+| Terms acceptance | `users.terms_accepted_version` / `terms_accepted_at` vs Settings `TERMS_VERSION`; register requires `accept_terms`; dashboard `TermsAcceptanceGate` accept/reject; reject clears acceptance + revokes refresh tokens |
 | Unit tests | Vitest only (no Playwright/Cypress yet). Colocate next to pure modules (`query-keys`, `chart-spec`, `conversation-documents`, `absolute-share-url`, `tour-card-position`). Scope: regression on shared logic — not full UI/e2e |
 | Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
 | Marketing | `app/(marketing)` layout wraps header/footer; home is outcome-oriented: hero (clear answers / pin charts copy, CTAs, Tailwind-only animated `HeroDemo` as question→answer→pinned report with real `ChartBody`) + `OutcomePromises` (trust / keep / share) + `BeforeAfterStrip` + job-focused `ProductOutcomes` bento (`ProductOutcomeTiles`: ask data, PDF citations, charts & reports, prep once, optional BYOK); auth-aware CTAs via `useIsLoggedIn` (`MarketingHeaderActions` / `MarketingHeroCtas` / `MarketingFooterLinks`) show **Continue → `/app`** when logged in (hide Log in / Get started / Sign up); `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
@@ -394,8 +395,10 @@ sequenceDiagram
 | Cookies | `core/cookies.py` | Set/clear httponly refresh cookie (`SameSite=None; Secure` — SPA/API always separate origins) |
 | Deps | `core/dependencies.py` | `get_current_user` from Bearer JWT claims only (no DB) |
 | Access JWT | `core/security.py` | `sub` + `email` + optional `name`; `user_from_access_payload` |
-| `/auth/me` | `auth_service.get_me` | DB profile + `auth_user_cache` |
-| Service | `auth/service.py` | register/login/refresh/logout/forgot/reset |
+| `/auth/me` | `auth_service.get_me` | DB profile + prefs + `auth_user_cache` (`UserPublic` includes tour/terms fields) |
+| `/auth/preferences` | `auth/preferences.py` | `PATCH` product tour completion + terms accept/reject |
+| `TERMS_VERSION` | Settings | Bump to force re-accept (`needs_terms_acceptance`) |
+| Service | `auth/service.py` + `registration.py` + `password_reset.py` | login/refresh/logout; register (+ terms); forgot/reset |
 | Routes | `auth/router.py` | `/auth/*` |
 | Client refresh | `features/auth/lib/refresh-access-token.ts` | `refreshAccessToken` / `ensureAccessToken` (JWT exp skew ~60s) |
 
@@ -888,6 +891,9 @@ erDiagram
     string password_hash
     bool is_active
     bool is_admin
+    bool product_tour_completed
+    string terms_accepted_version
+    datetime terms_accepted_at
   }
 
   user_llm_credentials {
@@ -987,6 +993,7 @@ Alembic migration chain (high level):
 11. `document_chunks` + `CREATE EXTENSION vector` (pgvector, dim 768)
 12. `document_chunks.chunk_type` (`text` \| `table`)
 13. `users.is_admin` (admin panel gate)
+14. `users.product_tour_completed` + `terms_accepted_version` / `terms_accepted_at` (prefs / legal)
 14. `conversation_shares` (opaque public conversation links)
 
 
@@ -999,6 +1006,7 @@ Alembic migration chain (high level):
 | Health | GET | `/api/health` | No |
 | Auth | POST | `/api/auth/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password` | Mixed |
 | Auth | GET | `/api/auth/me` | Bearer |
+| Auth | PATCH | `/api/auth/preferences` | Bearer (tour completed + terms accept/reject) |
 | Admin | GET | `/api/admin/users` | Bearer + `is_admin` (DB) |
 | Docs | POST/GET/DELETE | `/api/documents`, `/api/documents/{id}`, `.../download` | Bearer |
 | Docs | POST/PUT/GET | `/api/documents/{id}/prepare-columns`, `.../columns` | Bearer |
@@ -1061,10 +1069,17 @@ flowchart TB
 
 ### Journey A1 — First-run product tour
 
-1. Logged-in user lands on `/app*` with no `localStorage` completion (`insightflow.product-tour.v1`)  
-2. `ProductTourHost` waits for session bootstrap, then starts `useProductTourStore` after a short delay  
-3. Spotlight steps (welcome → attach → prepare → ask → Add to Report → Reports): attach force-opens the real document picker; prepare opens a static `TourPreparePreviewSheet` (real sheet needs an uploaded CSV); other steps use `data-tour` or a centered tip if missing  
-4. Skip / Done / Esc marks the tour complete; **Settings → Start tour** clears the flag and replays (navigates to `/app`)
+1. Logged-in user lands on `/app*` with `users.product_tour_completed = false` (and terms already accepted)  
+2. `ProductTourHost` waits for `/auth/me`, then starts `useProductTourStore` after a short delay  
+3. Spotlight steps (welcome → attach → prepare → ask → Add to Report → Reports): attach force-opens the real document picker; prepare opens a static `TourPreparePreviewSheet`; other steps use `data-tour` or a centered tip if missing  
+4. Skip / Done / Esc → `PATCH /auth/preferences` `{ product_tour_completed: true }` (syncs across devices); **Settings → Start tour** sets it false and replays  
+
+### Journey A1b — Terms re-acceptance
+
+1. Operator bumps `TERMS_VERSION` (env / Settings)  
+2. Existing users get `needs_terms_acceptance` on `/auth/me` / login  
+3. Dashboard `TermsAcceptanceGate` blocks until **Accept** (`terms_accepted_version` = current) or **Reject** (clears acceptance, revokes refresh tokens, client logs out)  
+4. Register requires `accept_terms: true` and stamps the current version at signup  
 
 ### Journey A2 — Add chart to report
 
@@ -1184,7 +1199,8 @@ flowchart TB
 | JWT-only `get_current_user` (`sub`/`email`/`name`/`is_admin` claims; no DB) + `/auth/me` profile cache | Access-token denylist for instant revoke before `exp` |
 | Admin panel MVP (`/admin` + `GET /api/admin/users`; `users.is_admin`; shadcn sidebar + table) | More admin sections (runs, ingestion, system health); promote-admin UI |
 | Starter + follow-up suggestions | |
-| Zero-dep first-run product tour (`features/product-tour/` + Settings replay; force-open picker + prepare preview sheet; `data-tour` anchors) | Drive real Prepare sheet from an attached/demo CSV; live Add to Report when charts exist |
+| Zero-dep first-run product tour (`users.product_tour_completed` + Settings replay; force-open picker + prepare preview sheet; `data-tour` anchors) | Drive real Prepare sheet from an attached/demo CSV; live Add to Report when charts exist |
+| Terms acceptance (`TERMS_VERSION`, register checkbox, dashboard Accept/Reject gate) | Per-locale legal copy; audit log of accept/reject events |
 | Feature-colocated unit tests (`app/<feature>/tests/`, incl. connectors quality suite) | Broader auth/isolation automated suite |
 | Client Vitest unit tests (analysis query keys, chart-spec, conversation-documents, absolute-share-url, tour-card-position) | Broader frontend coverage for auth/share hooks and agui helpers |
 
@@ -1255,7 +1271,7 @@ npm run dev
 
 **Docker notes:**
 - **No shared root compose / env / `vercel.json`.** Each app owns its `docker-compose.yml` and `.env`.
-- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only. **Secrets / deploy keys** (`APP_*`, `API_*`, `CORS_ORIGINS`, auth, Brevo SMTP `SMTP_*`/`FROM_EMAIL`, Neon `DATABASE_URL`/`DATABASE_URL_POOLED` + Object Storage `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`/`AWS_ENDPOINT_URL_S3`/`AWS_REGION`/`S3_BUCKET`, encryption, provider API keys) fail at boot if missing. **Product knobs** (default LLM, embeddings/RAG, HITL, critic/explorer retries, quality/file-profile, LangGraph checkpoint, API read cache, logging, LangSmith project/tracing flag) have Field defaults in `app/core/config.py` and need not appear in `.env` unless overriding.
+- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only. **Secrets / deploy keys** (`APP_*`, `API_*`, `CORS_ORIGINS`, auth, Brevo SMTP `SMTP_*`/`FROM_EMAIL`, Neon `DATABASE_URL`/`DATABASE_URL_POOLED` + Object Storage `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`/`AWS_ENDPOINT_URL_S3`/`AWS_REGION`/`S3_BUCKET`, encryption, provider API keys) fail at boot if missing. **Product knobs** (default LLM, embeddings/RAG, HITL, critic/explorer retries, quality/file-profile, LangGraph checkpoint, API read cache, logging, LangSmith project/tracing flag, `TERMS_VERSION`) have Field defaults in `app/core/config.py` and need not appear in `.env` unless overriding.
 - **API (Vercel Container):** Root Directory = `insight-flow-server`; uses `Dockerfile.vercel` (`$PORT`). Set project env `PORT=8000`. Do **not** set `RUN_MIGRATIONS=true` on every cold start.
 - **Web:** Node 24 Alpine standalone; bake `NEXT_PUBLIC_*` from `insight-flow-client/.env`. Does **not** start the API. Deploy as its own Vercel/Next project with `NEXT_PUBLIC_API_URL=https://<backend-host>/api`.
 - FastAPI mounts all routes under `/api` so local, Docker, and hosted deploys share one path shape. Backend `CORS_ORIGINS` must list the frontend origin(s) exactly (no trailing slash). Refresh cookie is always `SameSite=None; Secure` (SPA and API are separate origins locally and in deploy). Set `APP_ENV=production` on the API deploy.
@@ -1313,7 +1329,8 @@ Optional LangSmith latency tracing:
 | **Auth user cache** | Short-TTL profile snapshot for `GET /auth/me` only |
 | **JWT identity** | Protected routes trust signed access claims (`sub`/`email`/`is_admin`) until `exp` |
 | **Admin** | Staff-only `/admin` UI + `/api/admin/*`; gated by `users.is_admin` (DB on API) |
-| **Product tour** | Zero-dep dashboard spotlight (`data-tour` + `localStorage` completion); replay from Settings |
+| **Product tour** | Zero-dep dashboard spotlight (`data-tour`); completion on `users.product_tour_completed`; replay from Settings |
+| **TERMS_VERSION** | Server setting; bump to force `needs_terms_acceptance` until Accept |
 | **LangSmith** | Optional cloud traces for LangGraph/LLM latency (`LANGSMITH_TRACING`) |
 
 ---
