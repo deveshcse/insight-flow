@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useRef, useSyncExternalStore } from "react"
 
 export type TourTargetRect = {
   top: number
@@ -25,29 +25,49 @@ function readTargetRect(targetId: string | undefined): TourTargetRect | null {
   }
 }
 
-/** Tracks the spotlight target’s viewport box; null when missing or off-screen. */
+function rectCacheKey(targetId: string | undefined, rect: TourTargetRect | null) {
+  if (!rect) return `${targetId ?? ""}:null`
+  return `${targetId ?? ""}:${rect.top}:${rect.left}:${rect.width}:${rect.height}`
+}
+
+/** Tracks the spotlight target’s viewport box; null when missing or disabled. */
 export function useTourTargetRect(targetId: string | undefined, enabled: boolean) {
-  const [rect, setRect] = useState<TourTargetRect | null>(null)
+  const cacheRef = useRef<{ key: string; rect: TourTargetRect | null }>({
+    key: "",
+    rect: null,
+  })
 
-  useEffect(() => {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!enabled) return () => {}
+
+      const notify = () => onStoreChange()
+      window.addEventListener("resize", notify)
+      window.addEventListener("scroll", notify, true)
+      const intervalId = window.setInterval(notify, 400)
+      const frameId = window.requestAnimationFrame(notify)
+
+      return () => {
+        window.removeEventListener("resize", notify)
+        window.removeEventListener("scroll", notify, true)
+        window.clearInterval(intervalId)
+        window.cancelAnimationFrame(frameId)
+      }
+    },
+    [enabled]
+  )
+
+  const getSnapshot = () => {
     if (!enabled) {
-      setRect(null)
-      return
+      cacheRef.current = { key: "off", rect: null }
+      return null
     }
+    const next = readTargetRect(targetId)
+    const key = rectCacheKey(targetId, next)
+    if (cacheRef.current.key === key) return cacheRef.current.rect
+    cacheRef.current = { key, rect: next }
+    return next
+  }
 
-    const update = () => setRect(readTargetRect(targetId))
-    update()
-
-    window.addEventListener("resize", update)
-    window.addEventListener("scroll", update, true)
-    const intervalId = window.setInterval(update, 400)
-
-    return () => {
-      window.removeEventListener("resize", update)
-      window.removeEventListener("scroll", update, true)
-      window.clearInterval(intervalId)
-    }
-  }, [targetId, enabled])
-
-  return rect
+  return useSyncExternalStore(subscribe, getSnapshot, () => null)
 }
