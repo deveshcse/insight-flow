@@ -217,7 +217,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Marketing | `features/marketing/` | Outcome-oriented landing (`MarketingHeader` / `HeroDemo` / `OutcomePromises` / `BeforeAfterStrip` / `ProductOutcomes` + `ProductOutcomeTiles` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)`, `app/(share)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin`; **share**: `/share/c/:token` (same app chrome, no login redirect) |
 | Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `RestoreSession` leaf restores session without blocking layout/pages; client `ProductTourHost` auto-starts the first-run tour; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
-| Share shell | `(share)/layout` | Same inset chrome as dashboard (`AppSidebar mode="share"` + `DashboardHeader`); share mode keeps **Reports** / **Conversations** headings, lists owner reports via share token + the current shared chat only (no private lists, no New report / New chat); `BootstrapSession` soft-restores cookie for footer user/guest CTAs (no redirect); `SharedChatShell` uses `useDashboardHeader` + badge via `sharedAccessBadgeLabel` (ask + add to report) |
+| Share shell | `(share)/layout` | Same inset chrome as dashboard (`AppSidebar mode="share"` + `DashboardHeader`); share mode keeps **Reports** / **Conversations** headings, lists owner reports via share token + the current shared chat only (no private lists, no New report / New chat); `BootstrapSession` soft-restores cookie for footer user/guest CTAs (no redirect); `SharedChatShell` uses `useDashboardHeader` + fixed `SharedChatAccessBadge` (“Ask and Add to report allowed”) |
 | Admin shell | `(admin)/layout` + `AdminSidebar` | Isolated from dashboard: `RequireAdmin` + shadcn `Sidebar` + users table; non-admins redirected to `/app` |
 | Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell (`mode="app"|"share"`) + CSR `NavReports` / `NavConversations` / `NavSharedReportItems` / `User`→`NavUser` (or `SidebarGuestFooter` when logged out), prompt composer, shadcn primitives (`table`, `sidebar`, …) |
 
@@ -802,7 +802,7 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 5. **Add to Report** on the share page uses public report routes under the same token and writes into the **owner’s** reports (list/create/add item)  
 6. Revoke all: `DELETE /analysis/conversations/{id}/share` (sets `revoked_at` on every active share for that conversation)  
 
-Guest or logged-in visitor sees the same sidebar chrome — `AppSidebar mode="share"` shows Reports (owner list via share APIs, titles only) + Conversations (this shared thread only); no private chats, New report, or New chat. Footer shows guest CTAs or the signed-in user menu. Composer attachment picker uses share document APIs (no delete). Shared asks append to the **same** conversation thread. Header badge reflects ask + add-to-report (`sharedAccessBadgeLabel`).
+Guest or logged-in visitor sees the same sidebar chrome — `AppSidebar mode="share"` shows Reports (owner list via share APIs, titles only) + Conversations (this shared thread only); no private chats, New report, or New chat. Footer shows guest CTAs or the signed-in user menu. Composer attachment picker uses share document APIs (no delete). Shared asks append to the **same** conversation thread. Header shows fixed `SharedChatAccessBadge` (“Shared Chat: Ask and Add to report allowed”); owner UI has no permission toggles yet.
 
 ### Persistence on ask / AG-UI
 
@@ -1216,7 +1216,7 @@ Use this as a spoken outline.
 
 ### Level 5 — Frontend experience
 
-> ChatShell is a thin orchestrator: attachments (`useChatAttachments`), ask/HITL (`useChatAsk` → `useAguiRun`), merged messages, and `ChatThread` / composer. Assistant bubbles use `AssistantMarkdown` (GFM) instead of plain text. Prepare sheet is analyst prep (context + columns + fills), not a full-table browser. A conversation can attach many CSVs; each ask sends `document_ids` and the agent cites which file(s)/columns it used.
+> ChatShell is a thin orchestrator: attachments (`useChatAttachments`), ask/HITL (`useChatAsk` → `useAguiRun`), merged messages, and `ChatThread` / composer. Assistant bubbles use `AssistantMarkdown` (GFM) instead of plain text. Prepare sheet is analyst prep (context + columns + fills), not a full-table browser. A conversation can attach many CSVs; each ask sends `document_ids` and the agent cites which file(s)/columns it used. First login also gets a zero-dep spotlight tour (`ProductTourHost`) covering attach → prepare → ask → report; Settings can replay it.
 
 ### Level 6 — Tradeoffs / honesty
 
@@ -1313,6 +1313,7 @@ Optional LangSmith latency tracing:
 | **Auth user cache** | Short-TTL profile snapshot for `GET /auth/me` only |
 | **JWT identity** | Protected routes trust signed access claims (`sub`/`email`/`is_admin`) until `exp` |
 | **Admin** | Staff-only `/admin` UI + `/api/admin/*`; gated by `users.is_admin` (DB on API) |
+| **Product tour** | Zero-dep dashboard spotlight (`data-tour` + `localStorage` completion); replay from Settings |
 | **LangSmith** | Optional cloud traces for LangGraph/LLM latency (`LANGSMITH_TRACING`) |
 
 ---

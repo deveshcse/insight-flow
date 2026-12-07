@@ -2,15 +2,14 @@
 
 import { useCallback } from "react"
 import { DashboardHeaderActions } from "@/components/dashboard-header-actions"
-import { Badge } from "@/components/ui/badge"
 import { ChatComposerDock } from "@/features/analysis/components/chat-composer-dock"
 import { ChatLivePane } from "@/features/analysis/components/chat-live-pane"
+import { SharedChatAccessBadge } from "@/features/analysis/components/shared-chat-access-badge"
 import { SharedChatLinkExpired } from "@/features/analysis/components/shared-chat-link-expired"
 import { useChatAsk } from "@/features/analysis/hooks/use-chat-ask"
 import { useMergeChatMessages } from "@/features/analysis/hooks/use-merge-chat-messages"
 import { useSharedChatAttachments } from "@/features/analysis/hooks/use-shared-chat-attachments"
 import { useSharedConversation } from "@/features/analysis/hooks/use-shared-conversation"
-import { sharedAccessBadgeLabel } from "@/features/analysis/lib/shared-access-badge-label"
 import { ShareSessionProvider } from "@/features/analysis/share-session"
 import type { SuggestedQuestion } from "@/features/analysis/types"
 import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
@@ -115,9 +114,7 @@ export function SharedChatShell({ shareToken }: SharedChatShellProps) {
     <ShareSessionProvider shareToken={shareToken}>
       <div className="relative flex h-full min-h-0 flex-1 flex-col">
         <DashboardHeaderActions>
-          <Badge variant="secondary" className="font-normal">
-            {sharedAccessBadgeLabel(allowAsk, ALLOW_ADD_TO_REPORT)}
-          </Badge>
+          <SharedChatAccessBadge />
         </DashboardHeaderActions>
 
         <div
