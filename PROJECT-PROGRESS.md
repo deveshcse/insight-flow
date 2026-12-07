@@ -61,6 +61,7 @@ uv run dev
 # Web (separate; point NEXT_PUBLIC_API_URL at the API)
 cd insight-flow-client
 npm run dev
+# Unit tests: npm test
 # Or: docker compose up --build
 ```
 
@@ -241,6 +242,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Synthetic demo dataset + scripted demo path
 - [x] Conversation share links (owner Share → `/share/c/:token`; public view + follow-up ask + pin charts to owner reports)
 - [x] Feature-colocated server tests (`app/<feature>/tests/`; legacy root `tests/` removed)
+- [x] Client Vitest unit tests (`npm test`; colocated `src/**/*.test.ts` for shared analysis helpers)
 - [ ] Root README (setup, env, run, migrate)
 - [x] Frontend Dockerfile (Next standalone, Node 24) + per-app `docker-compose.yml`
 - [x] Removed shared root `vercel.json` / root env — deploy each app as its own project
