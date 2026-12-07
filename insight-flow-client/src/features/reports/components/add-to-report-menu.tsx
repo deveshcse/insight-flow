@@ -11,6 +11,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { useShareSession } from "@/features/analysis/share-session"
 import type { ChartSpec } from "@/features/analysis/types"
 import { AddToReportCreateForm } from "@/features/reports/components/add-to-report-form"
 import { ReportLoading } from "@/features/reports/components/report-loading"
@@ -18,6 +19,10 @@ import {
   useReportMutations,
   useReports,
 } from "@/features/reports/hooks/use-reports"
+import {
+  useSharedReportMutations,
+  useSharedReports,
+} from "@/features/reports/hooks/use-share-report-mutations"
 import { resolveChartReportTitle } from "@/features/reports/lib/title"
 
 type AddToReportMenuProps = {
@@ -38,11 +43,25 @@ export function AddToReportMenu({
   disabled = false,
 }: AddToReportMenuProps) {
   const router = useRouter()
+  const share = useShareSession()
+  const shareToken = share?.shareToken ?? null
   const [open, setOpen] = useState(false)
   const [newTitle, setNewTitle] = useState("")
   const [pendingReportId, setPendingReportId] = useState<string | null>(null)
-  const { data: reports = [], isLoading } = useReports(open)
-  const { create, addItem } = useReportMutations()
+
+  const ownedReports = useReports(open && !shareToken)
+  const sharedReports = useSharedReports(shareToken, open && Boolean(shareToken))
+  const ownedMutations = useReportMutations()
+  const sharedMutations = useSharedReportMutations(shareToken || "")
+
+  const reports = shareToken
+    ? sharedReports.data || []
+    : ownedReports.data || []
+  const isLoading = shareToken
+    ? sharedReports.isLoading
+    : ownedReports.isLoading
+  const create = shareToken ? sharedMutations.create : ownedMutations.create
+  const addItem = shareToken ? sharedMutations.addItem : ownedMutations.addItem
   const busy = create.isPending || addItem.isPending
   const hasReports = reports.length > 0
 
@@ -60,12 +79,16 @@ export function AddToReportMenu({
           message_id: messageId || null,
         },
       })
-      toast.success(`Added to ${reportTitle}`, {
-        action: {
-          label: "Open",
-          onClick: () => router.push(`/app/reports/${reportId}`),
-        },
-      })
+      if (shareToken) {
+        toast.success(`Added to ${reportTitle}`)
+      } else {
+        toast.success(`Added to ${reportTitle}`, {
+          action: {
+            label: "Open",
+            onClick: () => router.push(`/app/reports/${reportId}`),
+          },
+        })
+      }
       setOpen(false)
       setNewTitle("")
     } catch {

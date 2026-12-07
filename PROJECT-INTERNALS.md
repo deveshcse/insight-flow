@@ -791,9 +791,10 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 1. Owner opens a conversation → header **Share** → create/rotate copies `/share/c/{token}`  
 2. Reviewer opens public route (outside dashboard `RestoreSession`) → `GET /analysis/share/{token}` loads history + attached doc names (`rag_status` on links for PDF readiness)  
 3. Follow-ups: `POST /analysis/share/{token}/agui` (no Bearer) resolves the share, runs AG-UI as the **owner** (owner LLM keys / docs), clamps `document_ids` to attachments already on that conversation  
-4. Revoke: `DELETE /analysis/conversations/{id}/share`  
+4. **Add to Report** on the share page uses public report routes under the same token and writes into the **owner’s** reports (list/create/add item)  
+5. Revoke: `DELETE /analysis/conversations/{id}/share`  
 
-Guest cannot upload, open sidebar chats, or add to reports. Shared asks append to the **same** conversation thread.
+Guest cannot upload or open the owner’s sidebar. Shared asks append to the **same** conversation thread.
 
 ### Persistence on ask / AG-UI
 
@@ -1002,6 +1003,7 @@ Alembic migration chain (high level):
 | Analysis share | POST/GET/DELETE | `/api/analysis/conversations/{id}/share` | Bearer (owner create/status/revoke) |
 | Analysis share | GET | `/api/analysis/share/{token}` | No (public view) |
 | Analysis share | POST | `/api/analysis/share/{token}/agui` (SSE) | No (public ask; token is the secret) |
+| Analysis share | GET/POST | `/api/analysis/share/{token}/reports`, `.../reports/{id}/items` | No (pin charts to owner reports) |
 | Settings | GET/PUT/DELETE | `/api/settings/llm-credentials`, `/api/settings/llm-credentials/{provider}` | Bearer |
 | Settings | POST | `/api/settings/llm-credentials/{provider}/validate` | Bearer |
 | Reports | GET/POST | `/api/reports` | Bearer |
@@ -1154,7 +1156,7 @@ flowchart TB
 | Outcome-oriented marketing landing (`/`: hero result demo, outcome promises, before→after, job bento) + Privacy/Terms + shared SVG `SiteLogo`; logged-in CTAs → Continue `/app`; `/login`+`/register` gated by `RedirectIfAuthenticated` | Cookie consent + GA4 when analytics is added; real legal entity copy; optional deep “how it works” tech appendix |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
-| Conversation share links (`conversation_shares` + `/share/c/:token` view/ask as owner) | Expiry UI; rate limits; public report links; guest accounts |
+| Conversation share links (`conversation_shares` + `/share/c/:token` view/ask + pin to owner reports) | Expiry UI; rate limits; public report *view* links; guest accounts |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
 | Follow-up denylist without self-compare; STEP 0 preamble only on first analysis turn | |
 | Stop agents (composer Stop + server cancel on disconnect) | |

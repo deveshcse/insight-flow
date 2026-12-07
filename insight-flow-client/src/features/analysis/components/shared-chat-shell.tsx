@@ -10,6 +10,7 @@ import { useChatAsk } from "@/features/analysis/hooks/use-chat-ask"
 import { useMergeChatMessages } from "@/features/analysis/hooks/use-merge-chat-messages"
 import { useSharedConversation } from "@/features/analysis/hooks/use-shared-conversation"
 import { documentsFromConversation } from "@/features/analysis/lib/conversation-documents"
+import { ShareSessionProvider } from "@/features/analysis/share-session"
 import type { SuggestedQuestion } from "@/features/analysis/types"
 import type { Document } from "@/features/documents/types"
 
@@ -107,81 +108,83 @@ export function SharedChatShell({ shareToken }: SharedChatShellProps) {
   }
 
   return (
-    <div className="flex h-svh min-h-0 flex-col bg-background">
-      <header className="flex items-center justify-between gap-3 border-b px-4 py-3">
-        <Link href="/" className="min-w-0">
-          <SiteLogo markClassName="size-7" />
-        </Link>
-        <div className="min-w-0 text-right">
-          <p className="truncate text-sm font-medium">
-            {data?.title || "Shared conversation"}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {allowAsk
-              ? "View and ask follow-ups — no account needed"
-              : "View only"}
-          </p>
-        </div>
-      </header>
+    <ShareSessionProvider shareToken={shareToken}>
+      <div className="flex h-svh min-h-0 flex-col bg-background">
+        <header className="flex items-center justify-between gap-3 border-b px-4 py-3">
+          <Link href="/" className="min-w-0">
+            <SiteLogo markClassName="size-7" />
+          </Link>
+          <div className="min-w-0 text-right">
+            <p className="truncate text-sm font-medium">
+              {data?.title || "Shared conversation"}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {allowAsk
+                ? "View, ask follow-ups, and pin charts — no account needed"
+                : "View only"}
+            </p>
+          </div>
+        </header>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden">
-        <div
-          className={
-            allowAsk
-              ? "relative h-full min-h-0 overflow-hidden pb-24"
-              : "relative h-full min-h-0 overflow-hidden"
-          }
-        >
-          <ChatLivePane
-            isEmpty={isEmpty}
-            isLoadingConversation={isLoadingConversation}
-            hasAttachments={attachedDocuments.length > 0}
-            starters={[]}
-            startersLoading={false}
-            isRunning={isRunning}
-            messages={messages}
-            showLiveTrace={showLiveTrace}
-            showStreaming={showStreaming}
-            streamingText={streamingText}
-            liveCharts={liveCharts}
-            liveSteps={liveSteps}
-            liveTools={liveTools}
-            statusLabel={statusLabel}
-            pendingApproval={pendingApproval}
-            approvalBusy={isResuming}
-            followUp={followUp}
-            conversationId={conversationId}
-            enableAddToReport={false}
-            onApprove={() => void approve(true)}
-            onCancelApproval={() => void approve(false)}
-            onSuggestion={onSuggestion}
-          />
-        </div>
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          <div
+            className={
+              allowAsk
+                ? "relative h-full min-h-0 overflow-hidden pb-24"
+                : "relative h-full min-h-0 overflow-hidden"
+            }
+          >
+            <ChatLivePane
+              isEmpty={isEmpty}
+              isLoadingConversation={isLoadingConversation}
+              hasAttachments={attachedDocuments.length > 0}
+              starters={[]}
+              startersLoading={false}
+              isRunning={isRunning}
+              messages={messages}
+              showLiveTrace={showLiveTrace}
+              showStreaming={showStreaming}
+              streamingText={streamingText}
+              liveCharts={liveCharts}
+              liveSteps={liveSteps}
+              liveTools={liveTools}
+              statusLabel={statusLabel}
+              pendingApproval={pendingApproval}
+              approvalBusy={isResuming}
+              followUp={followUp}
+              conversationId={conversationId}
+              enableAddToReport
+              onApprove={() => void approve(true)}
+              onCancelApproval={() => void approve(false)}
+              onSuggestion={onSuggestion}
+            />
+          </div>
 
-        {allowAsk ? (
-          <ChatComposerDock
-            conversationId={conversationId}
-            attachedDocuments={attachedDocuments}
-            isBusy={isBusy}
-            statusLabel={statusLabel}
-            llmOptions={[]}
-            llmChoice={null}
-            canRetry={canRetry}
-            retryQuestion={retryQuestion}
-            error={error}
-            showStarterChips={false}
-            starters={[]}
-            attachmentsLocked
-            onLlmChange={() => undefined}
-            onDocumentsChange={() => undefined}
-            onAsk={onAsk}
-            onStop={onStop}
-            onRetry={() => void retryAsk()}
-            onDismissRetry={dismissRetry}
-            onSuggestion={onSuggestion}
-          />
-        ) : null}
+          {allowAsk ? (
+            <ChatComposerDock
+              conversationId={conversationId}
+              attachedDocuments={attachedDocuments}
+              isBusy={isBusy}
+              statusLabel={statusLabel}
+              llmOptions={[]}
+              llmChoice={null}
+              canRetry={canRetry}
+              retryQuestion={retryQuestion}
+              error={error}
+              showStarterChips={false}
+              starters={[]}
+              attachmentsLocked
+              onLlmChange={() => undefined}
+              onDocumentsChange={() => undefined}
+              onAsk={onAsk}
+              onStop={onStop}
+              onRetry={() => void retryAsk()}
+              onDismissRetry={dismissRetry}
+              onSuggestion={onSuggestion}
+            />
+          ) : null}
+        </div>
       </div>
-    </div>
+    </ShareSessionProvider>
   )
 }

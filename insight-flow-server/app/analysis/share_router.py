@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.analysis import share_service
+from app.analysis import share_reports, share_service
 from app.analysis.share_agui import stream_shared_agui_run
 from app.analysis.share_schemas import (
     ConversationShareCreateResponse,
@@ -15,6 +15,12 @@ from app.analysis.share_schemas import (
 from app.auth.models import User
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
+from app.reports.schemas import (
+    ReportCreate,
+    ReportItemCreate,
+    ReportItemPublic,
+    ReportPublic,
+)
 
 router = APIRouter(prefix="/analysis", tags=["analysis-share"])
 
@@ -98,4 +104,38 @@ async def shared_agui_run(
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
+    )
+
+
+@router.get("/share/{token}/reports", response_model=list[ReportPublic])
+async def list_shared_reports(
+    token: str,
+    session: AsyncSession = Depends(get_db),
+) -> list[ReportPublic]:
+    return await share_reports.list_shared_reports(session, raw_token=token)
+
+
+@router.post("/share/{token}/reports", response_model=ReportPublic)
+async def create_shared_report(
+    token: str,
+    payload: ReportCreate,
+    session: AsyncSession = Depends(get_db),
+) -> ReportPublic:
+    return await share_reports.create_shared_report(
+        session, raw_token=token, payload=payload
+    )
+
+
+@router.post(
+    "/share/{token}/reports/{report_id}/items",
+    response_model=ReportItemPublic,
+)
+async def add_shared_report_item(
+    token: str,
+    report_id: UUID,
+    payload: ReportItemCreate,
+    session: AsyncSession = Depends(get_db),
+) -> ReportItemPublic:
+    return await share_reports.add_shared_report_item(
+        session, raw_token=token, report_id=report_id, payload=payload
     )
