@@ -191,7 +191,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `auth/` | Register/login/refresh/logout/password reset + user/token models (`is_admin`) |
 | `admin/` | Staff-only ops (`/api/admin/*`); DB-checked `get_current_admin`; users list |
 | `documents/` | Upload/list/profile/columns/reindex + storage + CSV profilers + `pdf_rag/` |
-| `analysis/` | Chat/ask REST + AG-UI SSE (`agui/`) + conversations/memory + **share** (`share_*`, public token view/ask) + feature tests in `analysis/tests/` |
+| `analysis/` | Chat/ask REST + AG-UI SSE (`agui/`) + conversations/memory + **share** (`share_*`, public token view/ask) + `analysis/tests/` |
 | `reports/` | User-owned reports and chart items |
 | `settings/` | BYOK LLM credentials (`/api/settings/llm-credentials`) |
 | `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions (shared by analysis) |
@@ -200,7 +200,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`) |
 | `db/` | Async engine + session |
 | `models/` | Thin re-export registry for Alembic / SQLAlchemy metadata imports |
-| `tests/` (repo root under server) | Legacy/shared suites (`tests/quality/`, `tests/agents/`, …). **New feature tests prefer `app/<feature>/tests/`** (pytest `testpaths` includes both `tests` and `app`) |
+| Feature tests | Colocated under `app/<feature>/tests/` (pytest `testpaths = ["app"]`). Examples: `analysis/tests/`, `documents/tests/`, `agents/tests/`, `connectors/tests/quality/`, `core/tests/` |
 
 ### Client features (`insight-flow-client/src/`)
 
@@ -1167,7 +1167,7 @@ flowchart TB
 | JWT-only `get_current_user` (`sub`/`email`/`name`/`is_admin` claims; no DB) + `/auth/me` profile cache | Access-token denylist for instant revoke before `exp` |
 | Admin panel MVP (`/admin` + `GET /api/admin/users`; `users.is_admin`; shadcn sidebar + table) | More admin sections (runs, ingestion, system health); promote-admin UI |
 | Starter + follow-up suggestions | |
-| Quality unit/property/regression tests (`tests/quality/`) | Broader auth/isolation automated suite |
+| Feature-colocated unit tests (`app/<feature>/tests/`, incl. connectors quality suite) | Broader auth/isolation automated suite |
 
 ---
 

@@ -54,8 +54,8 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# Root `tests/` for legacy/shared suites; prefer `app/<feature>/tests/` for new feature tests.
-testpaths = ["tests", "app"]
+# Feature-colocated tests only: app/<feature>/tests/
+testpaths = ["app"]
 python_files = ["test_*.py"]
 pythonpath = ["."]
 

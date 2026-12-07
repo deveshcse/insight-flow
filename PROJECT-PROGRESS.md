@@ -176,7 +176,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Blank/sparse rows ignored; mostly-empty columns (≥70% blank/N/A/-) auto-ignored at column review
 - [x] Legacy heuristic quality pipeline kept opt-in (`RUN_LEGACY_QUALITY_PIPELINE`) for tests / fallback
 - [x] Explorer sandbox self-repair (`EXPLORER_MAX_RETRIES`, default 1) + AST lint for DataFrame boolean context; critic revisions default off
-- [x] Quality / empty-fill / structure unit tests (`tests/quality/`)
+- [x] Quality / empty-fill / structure unit tests (`app/connectors/tests/quality/`)
 - [x] Restricted pandas execution for uploads (`pandas_explorer`; `pd`/`np`/`re`, no plotting)
 - [x] Conversations table (`user_id`, `thread_id`) + `/analysis` APIs
 - [x] Authenticated ownership checks on ask/conversation/AG-UI routes
@@ -240,7 +240,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Auth + isolation automated/manual acceptance tests
 - [ ] Synthetic demo dataset + scripted demo path
 - [x] Conversation share links (owner Share → `/share/c/:token`; public view + follow-up ask + pin charts to owner reports)
-- [x] Share AG-UI unit tests (`app/analysis/tests/test_share_agui.py`; pytest also discovers `app/<feature>/tests/`)
+- [x] Feature-colocated server tests (`app/<feature>/tests/`; legacy root `tests/` removed)
 - [ ] Root README (setup, env, run, migrate)
 - [x] Frontend Dockerfile (Next standalone, Node 24) + per-app `docker-compose.yml`
 - [x] Removed shared root `vercel.json` / root env — deploy each app as its own project
