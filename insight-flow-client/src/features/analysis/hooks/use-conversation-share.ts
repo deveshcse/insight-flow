@@ -53,7 +53,7 @@ export function useConversationShareActions(conversationId: string | null) {
       await revokeConversationShare(conversationId)
     },
     onSuccess: () => {
-      toast.success("Share link revoked")
+      toast.success("All share links revoked")
       void queryClient.invalidateQueries({
         queryKey: analysisKeys.conversationShare(conversationId!),
       })

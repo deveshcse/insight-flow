@@ -1,13 +1,11 @@
 "use client"
 
 import { useCallback } from "react"
-import Link from "next/link"
-
-import { SiteLogo } from "@/components/site-logo"
 import { DashboardHeaderActions } from "@/components/dashboard-header-actions"
 import { Badge } from "@/components/ui/badge"
 import { ChatComposerDock } from "@/features/analysis/components/chat-composer-dock"
 import { ChatLivePane } from "@/features/analysis/components/chat-live-pane"
+import { SharedChatLinkExpired } from "@/features/analysis/components/shared-chat-link-expired"
 import { useChatAsk } from "@/features/analysis/hooks/use-chat-ask"
 import { useMergeChatMessages } from "@/features/analysis/hooks/use-merge-chat-messages"
 import { useSharedChatAttachments } from "@/features/analysis/hooks/use-shared-chat-attachments"
@@ -22,7 +20,12 @@ type SharedChatShellProps = {
 }
 
 export function SharedChatShell({ shareToken }: SharedChatShellProps) {
-  const { data, isLoading, isError } = useSharedConversation(shareToken)
+  const {
+    data,
+    isLoading,
+    isError,
+    error: shareLoadError,
+  } = useSharedConversation(shareToken)
   const conversationId = data?.id ?? null
   const allowAsk = data?.allow_ask !== false
   const {
@@ -102,18 +105,7 @@ export function SharedChatShell({ shareToken }: SharedChatShellProps) {
   }, [abort, approve, pendingApproval])
 
   if (isError) {
-    return (
-      <div className="mx-auto flex h-full w-full max-w-lg flex-col justify-center gap-3 px-4">
-        <SiteLogo />
-        <h1 className="text-lg font-semibold">Shared chat unavailable</h1>
-        <p className="text-sm text-muted-foreground">
-          This link may be invalid or revoked.
-        </p>
-        <Link href="/" className="text-sm text-primary underline-offset-4 hover:underline">
-          Back to InsightFlow
-        </Link>
-      </div>
-    )
+    return <SharedChatLinkExpired error={shareLoadError} />
   }
 
   return (

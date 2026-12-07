@@ -209,7 +209,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
 | Admin | `features/admin/` | Isolated `/admin` shell: sidebar, users table, `RequireAdmin` gate |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI (CSV ready + PDF rag_status) |
-| Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations, **share link** (`ConversationShareMenu` + public `SharedChatShell` at `/share/c/:token` inside app chrome); share URL helper `lib/absolute-share-url` |
+| Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations, **share link** (`ConversationShareMenu` + public `SharedChatShell` / `SharedChatLinkExpired` at `/share/c/:token` inside app chrome); share URL helper `lib/absolute-share-url` |
 | Client unit tests | colocated `*.test.ts(x)` under `src/` | Vitest + jsdom + Testing Library; `npm test` / `npm run test:watch`; prefer pure helpers / query keys / parsers (not e2e) |
 | Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; key forms only for non-server providers (and saved user keys); server defaults listed read-only |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
@@ -789,16 +789,16 @@ Blocking LangGraph/LLM work runs in a thread pool; asyncio queues feed the SSE g
 - **Conversation:** `user_id`, optional `document_id` (denormalized **last-active** file), `title`, unique `thread_id`, timestamps  
 - **ConversationDocument:** junction `(conversation_id, document_id, position, attached_at)` — many CSVs per chat  
 - **ConversationMessage:** `role` (`user` | `assistant`), `content`, JSONB `meta`
-- **ConversationShare:** opaque share link (`token_hash`, `allow_ask`, optional `expires_at`, `revoked_at`) — one active link per conversation; raw token only returned on create/rotate
+- **ConversationShare:** opaque share link (`token_hash`, `allow_ask`, optional `expires_at`, `revoked_at`) — multiple active links per conversation allowed; minting a new link does **not** revoke prior ones; raw token only returned on create; inactive links resolve as **410** (`Share link revoked` / `Share link expired`) so the public UI can show expiry copy instead of a generic unavailable state
 
 ### Share links (view + follow-up ask)
 
-1. Owner opens a conversation → header **Share** → create/rotate copies `/share/c/{token}`  
-2. Reviewer opens `/share/c/{token}` in app chrome (`ShareSidebar` + header; soft auth, no private lists) → `GET /analysis/share/{token}` loads history + attached doc names (`rag_status` on links for PDF readiness)  
+1. Owner opens a conversation → header **Share** → create / **New link & copy** mints `/share/c/{token}` (previous active links stay valid)  
+2. Reviewer opens `/share/c/{token}` in app chrome (`ShareSidebar` + header; soft auth, no private lists) → `GET /analysis/share/{token}` loads history + attached doc names (`rag_status` on links for PDF readiness); expired/revoked tokens surface via `SharedChatLinkExpired`  
 3. Follow-ups: `POST /analysis/share/{token}/agui` (no Bearer) resolves the share, runs AG-UI as the **owner** (owner LLM keys / docs), clamps `document_ids` to attachments already on that conversation  
 4. Guests with `allow_ask` may **upload/attach new docs** via `/analysis/share/{token}/documents` (+ prepare/save columns); uploads are stored as the **owner’s** documents and auto-attached to the shared conversation  
 5. **Add to Report** on the share page uses public report routes under the same token and writes into the **owner’s** reports (list/create/add item)  
-6. Revoke: `DELETE /analysis/conversations/{id}/share`  
+6. Revoke all: `DELETE /analysis/conversations/{id}/share` (sets `revoked_at` on every active share for that conversation)  
 
 Guest or logged-in visitor sees layout chrome only — `ShareSidebar` never loads other chats/reports. Footer shows guest CTAs or the signed-in user menu. Composer attachment picker uses share document APIs (no delete). Shared asks append to the **same** conversation thread.
 
@@ -1067,9 +1067,9 @@ flowchart TB
 ### Journey A3 — Share conversation for feedback
 
 1. Owner prepares a real chat (upload, ask, charts) on `/app/c/:id`  
-2. Header **Share** → create/rotate link → clipboard gets `{origin}/share/c/{token}`  
-3. Reviewer opens link (no login) → app chrome with `ShareSidebar` (no private chats) → history + charts; may ask follow-ups and upload/attach new docs via share APIs (stored on owner)  
-4. Owner can revoke from the same Share menu  
+2. Header **Share** → create / **New link & copy** → clipboard gets `{origin}/share/c/{token}` (does not invalidate earlier links)  
+3. Reviewer opens link (no login) → app chrome with `ShareSidebar` (no private chats) → history + charts; may ask follow-ups and upload/attach new docs via share APIs (stored on owner); bad/expired/revoked links show expiry messaging  
+4. Owner can **Revoke all links** from the same Share menu  
 
 ### Journey B — Refresh page mid-session
 
@@ -1163,7 +1163,7 @@ flowchart TB
 | Outcome-oriented marketing landing (`/`: hero result demo, outcome promises, before→after, job bento) + Privacy/Terms + shared SVG `SiteLogo`; logged-in CTAs → Continue `/app`; `/login`+`/register` gated by `RedirectIfAuthenticated` | Cookie consent + GA4 when analytics is added; real legal entity copy; optional deep “how it works” tech appendix |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
-| Conversation share links (`conversation_shares` + `/share/c/:token` view/ask + pin to owner reports) | Expiry UI; rate limits; public report *view* links; guest accounts |
+| Conversation share links (`conversation_shares` + `/share/c/:token` view/ask + pin to owner reports; mint keeps prior links; 410 expiry/revoked UX) | Owner-set `expires_at` UI; rate limits; public report *view* links; guest accounts |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
 | Follow-up denylist without self-compare; STEP 0 preamble only on first analysis turn | |
 | Stop agents (composer Stop + server cancel on disconnect) | |

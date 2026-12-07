@@ -35,9 +35,7 @@ async def create_share(
     allow_ask: bool = True,
     expires_at: datetime | None = None,
 ) -> ConversationShare:
-    await revoke_active_for_conversation(
-        session, conversation_id=conversation_id
-    )
+    """Mint a new share row. Does not revoke prior links for this conversation."""
     row = ConversationShare(
         id=uuid4(),
         conversation_id=conversation_id,
@@ -51,20 +49,30 @@ async def create_share(
     return row
 
 
+async def get_by_token_hash(
+    session: AsyncSession, *, token_hash: str
+) -> ConversationShare | None:
+    """Any share row for this hash (active, revoked, or expired)."""
+    result = await session.execute(
+        select(ConversationShare).where(ConversationShare.token_hash == token_hash)
+    )
+    return result.scalar_one_or_none()
+
+
+def is_share_row_active(row: ConversationShare, *, now: datetime | None = None) -> bool:
+    current = now or datetime.now(UTC)
+    if row.revoked_at is not None:
+        return False
+    if row.expires_at is not None and row.expires_at <= current:
+        return False
+    return True
+
+
 async def get_active_by_hash(
     session: AsyncSession, *, token_hash: str
 ) -> ConversationShare | None:
-    now = datetime.now(UTC)
-    result = await session.execute(
-        select(ConversationShare).where(
-            ConversationShare.token_hash == token_hash,
-            ConversationShare.revoked_at.is_(None),
-        )
-    )
-    row = result.scalar_one_or_none()
-    if row is None:
-        return None
-    if row.expires_at is not None and row.expires_at <= now:
+    row = await get_by_token_hash(session, token_hash=token_hash)
+    if row is None or not is_share_row_active(row):
         return None
     return row
 
@@ -81,12 +89,10 @@ async def get_active_for_conversation(
         )
         .order_by(ConversationShare.created_at.desc())
     )
-    row = result.scalars().first()
-    if row is None:
-        return None
-    if row.expires_at is not None and row.expires_at <= now:
-        return None
-    return row
+    for row in result.scalars().all():
+        if is_share_row_active(row, now=now):
+            return row
+    return None
 
 
 async def load_conversation_detail(

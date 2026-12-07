@@ -37,7 +37,7 @@ async def create_conversation_share(
     session: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> ConversationShareCreateResponse:
-    return await share_service.create_or_rotate_share(
+    return await share_service.create_share_link(
         session,
         user=current_user,
         conversation_id=conversation_id,

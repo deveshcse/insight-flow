@@ -52,7 +52,7 @@ export function ConversationShareMenu({
           {isLoading
             ? "Checking link…"
             : status?.active
-              ? "Link is active — regenerate to copy"
+              ? "Link active — new copy keeps old links valid"
               : "Create a link anyone can open"}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
@@ -64,7 +64,7 @@ export function ConversationShareMenu({
           }}
         >
           <Link2Icon className="size-3.5" />
-          {status?.active ? "Regenerate & copy link" : "Copy share link"}
+          {status?.active ? "New link & copy" : "Copy share link"}
         </DropdownMenuItem>
         {status?.active ? (
           <DropdownMenuItem
@@ -75,7 +75,7 @@ export function ConversationShareMenu({
               revokeShare.mutate()
             }}
           >
-            Revoke link
+            Revoke all links
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>

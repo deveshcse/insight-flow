@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -10,8 +11,9 @@ from app.analysis.conversation_docs import conversation_documents_public
 from app.analysis.schemas import ConversationMessagePublic
 from app.analysis.share_repository import (
     create_share,
-    get_active_by_hash,
     get_active_for_conversation,
+    get_by_token_hash,
+    is_share_row_active,
     load_conversation_detail,
     revoke_active_for_conversation,
 )
@@ -29,13 +31,14 @@ def share_path_for_token(token: str) -> str:
     return f"/share/c/{token}"
 
 
-async def create_or_rotate_share(
+async def create_share_link(
     session: AsyncSession,
     *,
     user: User,
     conversation_id: UUID,
     allow_ask: bool = True,
 ) -> ConversationShareCreateResponse:
+    """Mint a new opaque link. Prior active links for this chat stay valid."""
     conversation = await conversation_repo.get_for_user(
         session, conversation_id=conversation_id, user_id=user.id
     )
@@ -58,6 +61,10 @@ async def create_or_rotate_share(
         allow_ask=row.allow_ask,
         created_at=row.created_at,
     )
+
+
+# Back-compat alias for imports that still use the old name.
+create_or_rotate_share = create_share_link
 
 
 async def share_status(
@@ -117,9 +124,24 @@ class ResolvedShare:
 async def resolve_share(
     session: AsyncSession, *, raw_token: str
 ) -> ResolvedShare:
-    row = await get_active_by_hash(session, token_hash=hash_token(raw_token))
+    row = await get_by_token_hash(session, token_hash=hash_token(raw_token))
     if not row:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Share link not found",
+        )
+
+    now = datetime.now(UTC)
+    if row.revoked_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Share link revoked",
+        )
+    if not is_share_row_active(row, now=now):
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Share link expired",
+        )
 
     conversation = await load_conversation_detail(
         session, conversation_id=row.conversation_id
