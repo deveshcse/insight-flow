@@ -399,7 +399,7 @@ sequenceDiagram
 | Deps | `core/dependencies.py` | `get_current_user` from Bearer JWT claims only (no DB) |
 | Access JWT | `core/security.py` | `sub` + `email` + optional `name`; `user_from_access_payload` |
 | `/auth/me` | `auth_service.get_me` | DB profile + prefs + `auth_user_cache` (`UserPublic` includes tour/terms fields) |
-| `/auth/preferences` | `auth/preferences.py` | `PATCH` product tour completion + terms accept/reject |
+| `/auth/preferences` | `auth/preferences.py` + `UserPreferencesUpdate` | `PATCH` tour/terms; empty body rejected by schema `model_validator` (422); service applies side effects + **`await session.refresh(user)` after commit** (avoids async `MissingGreenlet` on `updated_at`) |
 | `TERMS_VERSION` | Settings | Bump to force re-accept (`needs_terms_acceptance`) |
 | Service | `auth/service.py` + `registration.py` + `password_reset.py` | login/refresh/logout; register (+ terms); forgot/reset |
 | Routes | `auth/router.py` | `/auth/*` |

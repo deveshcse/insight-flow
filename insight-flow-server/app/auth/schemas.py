@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 
 class RegisterRequest(BaseModel):
@@ -46,6 +46,12 @@ class UserPreferencesUpdate(BaseModel):
 
     product_tour_completed: bool | None = None
     terms_action: Literal["accept", "reject"] | None = None
+
+    @model_validator(mode="after")
+    def require_at_least_one_field(self) -> Self:
+        if self.product_tour_completed is None and self.terms_action is None:
+            raise ValueError("No preference fields to update")
+        return self
 
 
 class AuthResponse(BaseModel):

@@ -43,6 +43,8 @@ async def register(
         terms_accepted_version=terms_version,
         terms_accepted_at=datetime.now(UTC),
     )
+    # Load server defaults (created_at / updated_at) before sync attribute access.
+    await session.refresh(user)
     tokens = await issue_token_pair(session, user)
     await session.commit()
     return tokens

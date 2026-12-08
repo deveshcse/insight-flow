@@ -22,15 +22,6 @@ async def update_preferences(
     user_id: UUID,
     body: UserPreferencesUpdate,
 ) -> UserPublic:
-    if (
-        body.product_tour_completed is None
-        and body.terms_action is None
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No preference fields to update",
-        )
-
     user = await user_repo.get_by_id(session, user_id)
     if not user or not user.is_active:
         raise HTTPException(
@@ -52,6 +43,8 @@ async def update_preferences(
 
     await user_repo.save_user(session, user)
     await session.commit()
+    # Server-side onupdate (updated_at) expires attrs; refresh before sync access.
+    await session.refresh(user)
     invalidate_auth_user(user.id)
     set_cached_auth_user(user)
     return to_user_public(user)

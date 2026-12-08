@@ -122,6 +122,9 @@ def user_from_access_payload(payload: dict[str, Any]) -> "User":
         password_hash="",
         is_active=True,
         is_admin=bool(payload.get("is_admin")),
+        product_tour_completed=False,
+        terms_accepted_version=None,
+        terms_accepted_at=None,
         created_at=issued_at,
         updated_at=issued_at,
     )
