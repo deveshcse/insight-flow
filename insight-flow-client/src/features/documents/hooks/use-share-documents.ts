@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import { isAxiosError } from "axios"
 import { toast } from "sonner"
 
 import { analysisKeys } from "@/features/analysis/api/query-keys"
@@ -19,13 +18,7 @@ import type {
 } from "@/features/documents/types"
 import { useAppMutation } from "@/hooks/use-app-mutation"
 import { useAppQuery } from "@/hooks/use-app-query"
-
-function apiErrorMessage(error: unknown, fallback: string) {
-  if (!isAxiosError(error)) return fallback
-  const detail = error.response?.data?.detail
-  if (typeof detail === "string" && detail.trim()) return detail
-  return fallback
-}
+import { apiErrorMessage } from "@/lib/api-error-message"
 
 export function useShareDocuments(
   token: string | null,

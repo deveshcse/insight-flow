@@ -152,7 +152,9 @@ flowchart TB
 
 **Important design choice:** Neon is used for **Postgres + Object Storage only**. Auth is **custom FastAPI** (JWT access + DB-backed refresh). Neon Auth is not used.
 
-**Postgres connections:** the FastAPI SQLAlchemy pool uses **`DATABASE_URL_POOLED`** (Neon `*-pooler.*`) with asyncpg `statement_cache_size=0`. **Alembic** and the **LangGraph `PostgresSaver` checkpointer** use **`DATABASE_URL`** (direct / non-pooler). If only a pooled URL is set, helpers strip `-pooler` for the direct path. Helpers live in `app/core/db_url.py`. After deploy, run **`alembic upgrade head`** against the same Neon DB the API uses — a missing migration (e.g. new `users` columns) can look like a DB outage in the UI if older error mapping treated all `DBAPIError` as 503.
+**Postgres connections:** the FastAPI SQLAlchemy pool uses **`DATABASE_URL_POOLED`** (Neon `*-pooler.*`) with asyncpg `statement_cache_size=0`. **Alembic** and the **LangGraph `PostgresSaver` checkpointer** use **`DATABASE_URL`** (direct / non-pooler). If only a pooled URL is set, helpers strip `-pooler` for the direct path. Helpers live in `app/core/db_url.py`. After deploy, run **`alembic upgrade head`** against the same Neon DB the API uses.
+
+**API error responses (RFC 9457–style):** every error returns `Content-Type: application/problem+json` with a stable JSON body: `type` (`urn:insightflow:problem:{code}` or `about:blank`), `title`, `status`, human `detail`, machine `code`, and optional `errors[]` for validation. Handlers in `core/errors.py` wrap `HTTPException`, `RequestValidationError`, SQLAlchemy/DB connectivity, and unhandled exceptions. Connectivity → `503` + `code=database_unavailable`; schema/SQL bugs and unexpected failures → `500` + `code=internal_error` with a generic `detail` (no stack traces). Client toasts use `lib/api-error-message.ts` (prefers `detail`, then validation `errors`, then `title`).
 
 ---
 
@@ -197,7 +199,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions (shared by analysis) |
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
 | `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure) |
-| `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`), **infra error mapping** (`errors.py`: 503 only for DB *connectivity*; schema/SQL bugs → 500) |
+| `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`), **API errors** (`problem_details.py` + `errors.py` + `db_connectivity.py`: RFC 9457–style envelope) |
 | `db/` | Async engine + session |
 | `models/` | Thin re-export registry for Alembic / SQLAlchemy metadata imports |
 | Feature tests | Colocated under `app/<feature>/tests/` (pytest `testpaths = ["app"]`). Examples: `analysis/tests/`, `documents/tests/`, `agents/tests/`, `connectors/tests/quality/`, `core/tests/` |
@@ -295,6 +297,7 @@ Boot (`main.py`):
 - Load settings  
 - Create FastAPI app  
 - CORS (credentials allowed)  
+- Register global exception handlers (`register_exception_handlers`) so all failures share the problem-details envelope  
 - Mount feature routers under `/api`: health, auth, admin, documents, analysis, reports, settings  
 - No global auth middleware — each protected route uses `Depends`
 - Admin routes use `get_current_admin` (DB re-check of `users.is_admin`)
@@ -411,7 +414,7 @@ sequenceDiagram
 ### Frontend auth UX
 
 - Forms call `useLogin` / `useRegister` → store token → redirect `/app`
-- Auth mutation toasts use shared `apiErrorMessage` (`lib/api-error-message.ts`): FastAPI string `detail` when present; network/CORS (no response) surfaces a reachability/CORS hint instead of a hardcoded credentials message
+- Auth / documents / settings toasts use shared `apiErrorMessage` (`lib/api-error-message.ts`): problem-details `detail` (string), else validation `errors[].msg`, else `title`; network/CORS (no response) surfaces a reachability/CORS hint instead of a hardcoded credentials message
 - `RedirectIfAuthenticated` wraps `/login` and `/register` forms: waits for bootstrap, then `replace`s to `/app` (or `?next=`) when a session exists — register/login UI is not shown while logged in
 - Marketing surfaces use `useIsLoggedIn` so a signed-in visitor sees **Continue** instead of Log in / register CTAs, with a visible spinner button while session bootstrap is pending
 - Shared `refreshAccessToken`: axios 401 retry, bootstrap, and `useAguiRun` preflight (HttpAgent does not use axios)

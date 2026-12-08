@@ -33,12 +33,11 @@ if _settings.resolved_database_url:
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     if AsyncSessionLocal is None:
+        from app.core.problem_details import DETAIL_DATABASE_NOT_CONFIGURED
+
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "Database is not configured. Set DB_* vars or DATABASE_URL "
-                "in insight-flow-server/.env."
-            ),
+            detail=DETAIL_DATABASE_NOT_CONFIGURED,
         )
     # Do not wrap `yield` in try/except — that would catch endpoint exceptions.
     # Connectivity failures surface on first query and are handled in

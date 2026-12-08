@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.exc import DBAPIError, OperationalError
 
-from app.core.errors import is_db_connectivity_error
+from app.core.db_connectivity import is_db_connectivity_error
 
 
 class ProgrammingError(Exception):

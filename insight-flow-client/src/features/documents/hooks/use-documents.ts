@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import { isAxiosError } from "axios"
 import { toast } from "sonner"
 
 import {
@@ -21,13 +20,7 @@ import type {
 } from "@/features/documents/types"
 import { useAppMutation } from "@/hooks/use-app-mutation"
 import { useAuthenticatedQuery } from "@/hooks/use-authenticated-query"
-
-function apiErrorMessage(error: unknown, fallback: string) {
-  if (!isAxiosError(error)) return fallback
-  const detail = error.response?.data?.detail
-  if (typeof detail === "string" && detail.trim()) return detail
-  return fallback
-}
+import { apiErrorMessage } from "@/lib/api-error-message"
 
 export function useDocuments(
   enabled = true,
