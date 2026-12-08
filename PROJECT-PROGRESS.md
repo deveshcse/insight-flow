@@ -255,7 +255,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Optional: keep Docker host as alternate deploy path
 - [ ] Production env secrets (JWT, Neon DB + Object Storage, Brevo SMTP, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)
 - [x] Refresh cookie always `SameSite=None; Secure` (SPA/API separate origins locally and on Vercel)
-- [ ] Confirm Vercel API env: `CORS_ORIGINS` + `PASSWORD_RESET_URL_BASE` match the live client origin; `APP_ENV=production`
+- [ ] Confirm Vercel API env: `PASSWORD_RESET_URL_BASE` matches the live client origin; `APP_ENV=production` (CORS allowlist is APP_ENV-dependent in `app/core/cors_origins.py`)
 - [x] Outcome-oriented marketing landing (`/`) with SVG logo + result-focused `HeroDemo` + outcome promises / before→after / job bento
 - [x] Privacy Policy + Terms pages (placeholder operator details in `siteConfig.legal`)
 - [ ] Cookie consent banner + GA4 (when Measurement ID exists)

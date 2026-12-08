@@ -163,7 +163,7 @@ Copy `insight-flow-server/.env.example` → `.env`:
 | `CREDENTIALS_ENCRYPTION_KEY` | Encrypt BYOK keys at rest |
 | One of `GOOGLE_API_KEY`, `GROQ_API_KEY`, … | Server-default LLM (or Settings BYOK) |
 
-Optional: `CORS_ORIGINS`, Brevo `SMTP_*` / `FROM_EMAIL` / `PASSWORD_RESET_URL_BASE`, `LANGSMITH_*`.
+Optional: Brevo `SMTP_*` / `FROM_EMAIL` / `PASSWORD_RESET_URL_BASE`, `LANGSMITH_*`. CORS allowlist is APP_ENV-dependent in `app/core/cors_origins.py` (no localhost when `APP_ENV=production`).
 
 ### Client
 

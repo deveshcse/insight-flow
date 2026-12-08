@@ -1271,10 +1271,10 @@ npm run dev
 
 **Docker notes:**
 - **No shared root compose / env / `vercel.json`.** Each app owns its `docker-compose.yml` and `.env`.
-- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only. **Secrets / deploy keys** (`APP_*`, `API_*`, `CORS_ORIGINS`, auth, Brevo SMTP `SMTP_*`/`FROM_EMAIL`, Neon `DATABASE_URL`/`DATABASE_URL_POOLED` + Object Storage `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`/`AWS_ENDPOINT_URL_S3`/`AWS_REGION`/`S3_BUCKET`, encryption, provider API keys) fail at boot if missing. **Product knobs** (default LLM, embeddings/RAG, HITL, critic/explorer retries, quality/file-profile, LangGraph checkpoint, API read cache, logging, LangSmith project/tracing flag, `TERMS_VERSION`) have Field defaults in `app/core/config.py` and need not appear in `.env` unless overriding.
+- **API:** Multi-stage `Dockerfile` — builder `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, runtime `python:3.13.11-slim-bookworm`; non-root `appuser` (UID 10001); `/api/health`; logs volume `api-logs`. Compose forces `API_HOST=0.0.0.0`. Settings load `insight-flow-server/.env` only. **Secrets / deploy keys** (`APP_*`, `API_*`, auth, Brevo SMTP `SMTP_*`/`FROM_EMAIL`, Neon `DATABASE_URL`/`DATABASE_URL_POOLED` + Object Storage `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`/`AWS_ENDPOINT_URL_S3`/`AWS_REGION`/`S3_BUCKET`, encryption, provider API keys) fail at boot if missing. **Product knobs** (default LLM, embeddings/RAG, HITL, critic/explorer retries, quality/file-profile, LangGraph checkpoint, API read cache, logging, LangSmith project/tracing flag, `TERMS_VERSION`) have Field defaults in `app/core/config.py` and need not appear in `.env` unless overriding. CORS allowlist is `APP_ENV`-dependent in `app/core/cors_origins.py` (not an env var).
 - **API (Vercel Container):** Root Directory = `insight-flow-server`; uses `Dockerfile.vercel` (`$PORT`). Set project env `PORT=8000`. Do **not** set `RUN_MIGRATIONS=true` on every cold start.
 - **Web:** Node 24 Alpine standalone; bake `NEXT_PUBLIC_*` from `insight-flow-client/.env`. Does **not** start the API. Deploy as its own Vercel/Next project with `NEXT_PUBLIC_API_URL=https://<backend-host>/api`.
-- FastAPI mounts all routes under `/api` so local, Docker, and hosted deploys share one path shape. Backend `CORS_ORIGINS` must list the frontend origin(s) exactly (no trailing slash). Refresh cookie is always `SameSite=None; Secure` (SPA and API are separate origins locally and in deploy). Set `APP_ENV=production` on the API deploy.
+- FastAPI mounts all routes under `/api` so local, Docker, and hosted deploys share one path shape. CORS allowlist is `APP_ENV`-dependent via `app/core/cors_origins.py` → `Settings.cors_origin_list`: production allows only `https://insight-flow-seven-theta.vercel.app` + `https://www.insightflow.deveshcse.com` + `https://insightflow.deveshcse.com` (exact origins, no trailing slash); non-production also allows localhost/`127.0.0.1:3000`. Refresh cookie is always `SameSite=None; Secure` (SPA and API are separate origins locally and in deploy). Set `APP_ENV=production` on the API deploy.
 
 Minimum env to actually answer questions:
 
@@ -1287,6 +1287,7 @@ Minimum env to actually answer questions:
 
 Product knobs (defaults in `app/core/config.py`; env override optional):
 
+- CORS allowlist (`app/core/cors_origins.py`): production = deployed frontends only; other `APP_ENV` values also allow localhost
 - `DEFAULT_LLM_PROVIDER=google` / `DEFAULT_LLM_MODEL=gemini-3.1-flash-lite`
 - `EMBEDDING_MODEL=models/gemini-embedding-001` / `EMBEDDING_DIMENSIONS=768` / `PDF_RAG_TOP_K=8` / `PDF_RAG_MAX_TOOL_ROUNDS=4` / `PDF_OCR_ENABLED=true` / `PDF_OCR_MODEL=gemini-3.1-flash-lite` / `PDF_OCR_MAX_PAGES=40` / `QUESTION_SIMILARITY_THRESHOLD=0.975`
 - `LANGGRAPH_CHECKPOINT=postgres` (or `memory`)

@@ -4,6 +4,7 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.cors_origins import resolve_cors_origins
 from app.core.db_url import (
     build_database_url,
     to_asyncpg_url,
@@ -29,7 +30,6 @@ class Settings(BaseSettings):
 
     api_host: str = Field(alias="API_HOST")
     api_port: int = Field(alias="API_PORT")
-    cors_origins: str = Field(alias="CORS_ORIGINS")
 
     jwt_secret: str = Field(alias="JWT_SECRET")
     jwt_algorithm: str = Field(alias="JWT_ALGORITHM")
@@ -148,11 +148,7 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [
-            origin.strip()
-            for origin in self.cors_origins.split(",")
-            if origin.strip()
-        ]
+        return resolve_cors_origins(self.app_env)
 
     def _database_url_from_parts(self, *, port: int | None = None) -> str:
         return build_database_url(
