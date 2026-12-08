@@ -152,7 +152,7 @@ flowchart TB
 
 **Important design choice:** Neon is used for **Postgres + Object Storage only**. Auth is **custom FastAPI** (JWT access + DB-backed refresh). Neon Auth is not used.
 
-**Postgres connections:** the FastAPI SQLAlchemy pool uses **`DATABASE_URL_POOLED`** (Neon `*-pooler.*`) with asyncpg `statement_cache_size=0`. **Alembic** and the **LangGraph `PostgresSaver` checkpointer** use **`DATABASE_URL`** (direct / non-pooler). If only a pooled URL is set, helpers strip `-pooler` for the direct path. Helpers live in `app/core/db_url.py`.
+**Postgres connections:** the FastAPI SQLAlchemy pool uses **`DATABASE_URL_POOLED`** (Neon `*-pooler.*`) with asyncpg `statement_cache_size=0`. **Alembic** and the **LangGraph `PostgresSaver` checkpointer** use **`DATABASE_URL`** (direct / non-pooler). If only a pooled URL is set, helpers strip `-pooler` for the direct path. Helpers live in `app/core/db_url.py`. After deploy, run **`alembic upgrade head`** against the same Neon DB the API uses — a missing migration (e.g. new `users` columns) can look like a DB outage in the UI if older error mapping treated all `DBAPIError` as 503.
 
 ---
 
@@ -197,7 +197,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions (shared by analysis) |
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
 | `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure) |
-| `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`) |
+| `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`), **infra error mapping** (`errors.py`: 503 only for DB *connectivity*; schema/SQL bugs → 500) |
 | `db/` | Async engine + session |
 | `models/` | Thin re-export registry for Alembic / SQLAlchemy metadata imports |
 | Feature tests | Colocated under `app/<feature>/tests/` (pytest `testpaths = ["app"]`). Examples: `analysis/tests/`, `documents/tests/`, `agents/tests/`, `connectors/tests/quality/`, `core/tests/` |
