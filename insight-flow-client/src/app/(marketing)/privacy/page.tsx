@@ -13,9 +13,7 @@ export default function PrivacyPage() {
     <LegalDoc title="Privacy Policy" updated="November 21, 2026">
       <p>
         This Privacy Policy explains how {siteConfig.name} (“we”, “us”) handles
-        information when you use our website and product. Replace the
-        placeholder operator details below with your legal entity before
-        production launch.
+        information when you use our website and product.
       </p>
 
       <h2>Who we are</h2>

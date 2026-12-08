@@ -350,7 +350,7 @@ flowchart TB
 | Terms acceptance | `users.terms_accepted_version` / `terms_accepted_at` vs Settings `TERMS_VERSION`; register requires `accept_terms`; dashboard `TermsAcceptanceGate` accept/reject; reject clears acceptance + revokes refresh tokens |
 | Unit tests | Vitest only (no Playwright/Cypress yet). Colocate next to pure modules (`query-keys`, `chart-spec`, `conversation-documents`, `absolute-share-url`, `tour-card-position`). Scope: regression on shared logic — not full UI/e2e |
 | Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
-| Marketing | `app/(marketing)` layout wraps header/footer; home is outcome-oriented: hero (clear answers / pin charts copy, CTAs, Tailwind-only animated `HeroDemo` as question→answer→pinned report with real `ChartBody`) + `OutcomePromises` (trust / keep / share) + `BeforeAfterStrip` + job-focused `ProductOutcomes` bento (`ProductOutcomeTiles`: ask data, PDF citations, charts & reports, prep once, optional BYOK); auth-aware CTAs via `useIsLoggedIn` (`MarketingHeaderActions` / `MarketingHeroCtas` / `MarketingFooterLinks`) show **Continue → `/app`** when logged in (hide Log in / Get started / Sign up); `/privacy` + `/terms` use placeholder operator details from `config/site.ts` (`legal.*`). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
+| Marketing | `app/(marketing)` layout wraps header/footer; home is outcome-oriented: hero (clear answers / pin charts copy, CTAs, Tailwind-only animated `HeroDemo` as question→answer→pinned report with real `ChartBody`) + `OutcomePromises` (trust / keep / share) + `BeforeAfterStrip` + job-focused `ProductOutcomes` bento (`ProductOutcomeTiles`: ask data, PDF citations, charts & reports, prep once, optional BYOK); auth-aware CTAs via `useIsLoggedIn` (`MarketingHeaderActions` / `MarketingHeroCtas` / `MarketingFooterLinks`) show **Continue → `/app`** when logged in (hide Log in / Get started / Sign up); `/privacy` + `/terms` use `config/site.ts` `legal.*` (`operatorName` InsightFlow, `contactEmail` privacy@insightflow.deveshcse.com, `jurisdiction` India). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
 
 ---
 
@@ -1042,7 +1042,7 @@ Interactive docs: `http://127.0.0.1:8000/api/docs`
 ### Journey A0 — Marketing → sign up
 
 1. Visit `/` → header (logo, Log in / Get started), hero (CSV + PDF agent copy), Upload → Ask → Keep strip, capability strip, footer (Privacy / Terms)  
-2. Open Privacy / Terms as needed (placeholder legal operator fields in `siteConfig.legal`)  
+2. Open Privacy / Terms as needed (`siteConfig.legal` operator / contact / jurisdiction)  
 3. **Get started** → `/register` (or **Log in** → `/login`); both show `SiteLogo` linking home  
 
 ### Journey Admin — Staff users list
@@ -1187,8 +1187,8 @@ flowchart TB
 | Chart specs + Recharts; cross-origin refresh `SameSite=None` when needed | Further cookie partitioning / CHIPS if browsers tighten third-party rules |
 | Backend + frontend Docker images + **per-app** compose (no shared root stack) | Wire production secrets in each Vercel project |
 | Per-app Docker + env (no shared root compose / root env / root `vercel.json`) | Confirm Fluid maxDuration / plan limits for long AG-UI runs |
-| `Dockerfile.vercel` + refresh cookie always `SameSite=None; Secure` | Keep `APP_ENV=production` on the API deploy |
-| Outcome-oriented marketing landing (`/`: hero result demo, outcome promises, before→after, job bento) + Privacy/Terms + shared SVG `SiteLogo`; logged-in CTAs → Continue `/app`; `/login`+`/register` gated by `RedirectIfAuthenticated` | Cookie consent + GA4 when analytics is added; real legal entity copy; optional deep “how it works” tech appendix |
+| `Dockerfile.vercel` + refresh cookie always `SameSite=None; Secure`; README + `.env.example` production checklist (`APP_ENV=production`, `PASSWORD_RESET_URL_BASE` → live client `/reset-password`) | Confirm those values on the live Vercel API project |
+| Outcome-oriented marketing landing (`/`: hero result demo, outcome promises, before→after, job bento) + Privacy/Terms + shared SVG `SiteLogo`; logged-in CTAs → Continue `/app`; `/login`+`/register` gated by `RedirectIfAuthenticated`; `siteConfig.legal` filled (InsightFlow / privacy@insightflow.deveshcse.com / India) | Cookie consent + GA4 when analytics is added; formal legal-entity rename if needed; optional deep “how it works” tech appendix |
 | User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Conversation share links (`conversation_shares` + `/share/c/:token` view/ask + pin to owner reports; mint keeps prior links; 410 expiry/revoked UX) | Owner-set `expires_at` UI; rate limits; public report *view* links; guest accounts |

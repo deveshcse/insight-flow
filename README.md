@@ -13,7 +13,7 @@ flowchart LR
   App -->|"live steps + stream"| User
 ```
 
-**Live paths:** CSV Q&A (LangGraph + pandas) and native-PDF RAG (Markdown → pgvector). Excel, scanned-PDF OCR, and user MySQL/Postgres connectors are deferred.
+**Live paths:** CSV Q&A (LangGraph + pandas) and PDF RAG (Markdown → optional Gemini OCR for scans → pgvector). Excel and user MySQL/Postgres connectors are deferred.
 
 ```
 insight-flow/
@@ -91,7 +91,7 @@ HITL: `approval_gate` interrupts when row estimate exceeds threshold; UI resume 
 ### PDF path
 
 1. Upload → `rag_status=indexing`  
-2. PyMuPDF4LLM Markdown → chunk → Gemini embeddings → `document_chunks` (pgvector)  
+2. PyMuPDF4LLM Markdown → Gemini OCR for scanned/`needs_ocr` pages (when `GOOGLE_API_KEY` + `PDF_OCR_*`) → chunk → Gemini embeddings → `document_chunks` (pgvector)  
 3. Ask → top-k retrieve → cited synthesizer over AG-UI / REST  
 
 CSV and PDF attachments are not mixed in one ask (v1).
@@ -163,7 +163,9 @@ Copy `insight-flow-server/.env.example` → `.env`:
 | `CREDENTIALS_ENCRYPTION_KEY` | Encrypt BYOK keys at rest |
 | One of `GOOGLE_API_KEY`, `GROQ_API_KEY`, … | Server-default LLM (or Settings BYOK) |
 
-Optional: Brevo `SMTP_*` / `FROM_EMAIL` / `PASSWORD_RESET_URL_BASE`, `LANGSMITH_*`. CORS allowlist is APP_ENV-dependent in `app/core/cors_origins.py` (no localhost when `APP_ENV=production`).
+Optional: Brevo `SMTP_*` / `FROM_EMAIL` / `PASSWORD_RESET_URL_BASE`, `LANGSMITH_*`, `PDF_OCR_*`. CORS allowlist is APP_ENV-dependent in `app/core/cors_origins.py` (no localhost when `APP_ENV=production`).
+
+**Production API deploy checklist:** set `APP_ENV=production` (CORS drops localhost) and `PASSWORD_RESET_URL_BASE` to the live client origin + `/reset-password` (e.g. `https://insightflow.deveshcse.com/reset-password`).
 
 ### Client
 
@@ -178,7 +180,7 @@ NEXT_PUBLIC_API_URL=http://localhost:8000/api
 |-------|----------|
 | Custom auth + refresh cookies + Brevo reset | Full auth acceptance polish |
 | CSV upload, profile, STEP 0 prep, multi-CSV chat | Excel deep ingestion |
-| Native PDF → Markdown → pgvector RAG | OCR / scanned PDFs; CSV+PDF mix |
+| PDF → Markdown → Gemini OCR for scans → pgvector RAG | PDF table→analytics; CSV+PDF mix |
 | LangGraph CSV path + HITL + critic + sandbox | Live DuckDB / user DB connectors |
 | Chart specs + Recharts; reports CRUD + PDF export | More export formats; item reorder |
 | AG-UI SSE + conversations + stop/cancel | Cross-question result cache beyond exact reuse |

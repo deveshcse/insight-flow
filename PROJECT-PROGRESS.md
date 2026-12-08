@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
-**Last updated:** 2026-12-07  
-**Current focus:** Zero-dep first-run product tour shipped; next optional admin sections or CSV polish
+**Last updated:** 2026-12-08  
+**Current focus:** Quick doc/legal polish done; next optional admin promote UI or CSV/DQ verify
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -19,13 +19,13 @@ Related specs:
 | Monorepo + uv FastAPI + Next.js | Done |
 | Auth (API + UI + cookies) | Done (forgot/reset + Brevo SMTP wired) |
 | Document upload (Storage + APIs + UI picker) | Done |
-| File ingestion / profiling | CSV done (Excel/PDF later) |
+| File ingestion / profiling | CSV + PDF (OCR) done; Excel later |
 | DB connectors (user MySQL/Postgres) | Deferred until CSV Q&A works |
 | LangGraph multi-agent | CSV path working; multi-file frames + citations |
 | Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
 | Deploy + polish | Per-app Docker/env (no shared root stack); separate Vercel projects + `Dockerfile.vercel` — wire env + verify deploy |
-| Marketing / legal pages | Outcome-oriented `/` landing + `/privacy` + `/terms` + SVG logo; no GA / cookie banner yet |
+| Marketing / legal pages | Outcome-oriented `/` landing + `/privacy` + `/terms` + SVG logo; `siteConfig.legal` filled; no GA / cookie banner yet |
 | LLM BYOK / settings | `user_llm_credentials` migrated; settings shows server defaults; composer brain icon picks active model; Settings can replay product tour |
 | Product tour | Done (zero-dep spotlight; `users.product_tour_completed` via PATCH preferences; Settings replay) |
 | Terms acceptance | Done (`TERMS_VERSION` + DB version stamp; register checkbox; dashboard Accept/Reject gate) |
@@ -247,7 +247,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Conversation share links (owner Share → `/share/c/:token`; public view in app chrome with `AppSidebar mode="share"` (Reports/Conversations headings, share-scoped lists only) + follow-up ask + upload/attach docs + pin charts to owner reports; badge shows ask + add to report)
 - [x] Feature-colocated server tests (`app/<feature>/tests/`; legacy root `tests/` removed)
 - [x] Client Vitest unit tests (`npm test`; colocated `src/**/*.test.ts` for shared analysis helpers)
-- [ ] Root README (setup, env, run, migrate)
+- [x] Root README (setup, env, run, migrate; OCR live path + production API checklist)
 - [x] Frontend Dockerfile (Next standalone, Node 24) + per-app `docker-compose.yml`
 - [x] Removed shared root `vercel.json` / root env — deploy each app as its own project
 - [ ] Deploy separate Vercel projects (client + server Container); set Production/Preview env per project
@@ -255,11 +255,11 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [ ] Optional: keep Docker host as alternate deploy path
 - [ ] Production env secrets (JWT, Neon DB + Object Storage, Brevo SMTP, optional server LLM keys, `CREDENTIALS_ENCRYPTION_KEY`)
 - [x] Refresh cookie always `SameSite=None; Secure` (SPA/API separate origins locally and on Vercel)
-- [ ] Confirm Vercel API env: `PASSWORD_RESET_URL_BASE` matches the live client origin; `APP_ENV=production` (CORS allowlist is APP_ENV-dependent in `app/core/cors_origins.py`)
+- [x] Documented production API checklist (`APP_ENV=production` + `PASSWORD_RESET_URL_BASE` live client origin) in README + `.env.example` — still confirm values on the live Vercel API project
 - [x] Outcome-oriented marketing landing (`/`) with SVG logo + result-focused `HeroDemo` + outcome promises / before→after / job bento
-- [x] Privacy Policy + Terms pages (placeholder operator details in `siteConfig.legal`)
+- [x] Privacy Policy + Terms pages (`siteConfig.legal`: InsightFlow / privacy@insightflow.deveshcse.com / India)
 - [ ] Cookie consent banner + GA4 (when Measurement ID exists)
-- [ ] Replace legal placeholders with real company name / email / jurisdiction
+- [x] Legal operator details in `siteConfig.legal` (adjust email/jurisdiction if the formal entity differs)
 
 **Done when:** public demo link works end-to-end on synthetic data.
 

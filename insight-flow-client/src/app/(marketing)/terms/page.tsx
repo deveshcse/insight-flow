@@ -13,15 +13,14 @@ export default function TermsPage() {
     <LegalDoc title="Terms of Service" updated="November 21, 2026">
       <p>
         These Terms of Service govern access to {siteConfig.name}. By creating
-        an account or using the product, you agree to these terms. Replace
-        placeholder operator and jurisdiction details before production launch.
+        an account or using the product, you agree to these terms.
       </p>
 
       <h2>The service</h2>
       <p>
         {siteConfig.name} provides AI-assisted analysis of data you upload
-        (currently CSV analysis and native-PDF Q&A). Features may change as the
-        product evolves.
+        (currently CSV analysis and PDF Q&A, including OCR for scanned pages).
+        Features may change as the product evolves.
         Outputs are assistive and may contain errors. You remain responsible for
         how you use results.
       </p>
