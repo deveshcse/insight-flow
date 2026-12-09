@@ -75,7 +75,19 @@ function appendReportItem(
       color: item.question ? 90 : 20,
       lineHeight: 14,
     })
+    y += 4
+  }
+
+  if (item.document_name) {
+    y = appendWrappedText(doc, `From ${item.document_name}`, y, {
+      fontSize: 9,
+      fontStyle: "normal",
+      color: 120,
+      lineHeight: 12,
+    })
     y += 8
+  } else if (item.title) {
+    y += 4
   }
 
   if (!capture) {

@@ -215,7 +215,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Client unit tests | colocated `*.test.ts(x)` under `src/` | Vitest + jsdom + Testing Library; `npm test` / `npm run test:watch`; prefer pure helpers / query keys / parsers (not e2e) |
 | Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; key forms only for non-server providers (and saved user keys); server defaults listed read-only; **Replay walkthrough** (`ReplayTourCard`) |
 | Product tour | `features/product-tour/` | Zero-dependency first-run spotlight tour (`ProductTourHost` in dashboard layout); steps + `data-tour` anchors; Zustand active state; Skip/Done optimistically sets `product_tour_completed` on auth store + session query before `PATCH /auth/preferences` (prevents auto-start reopen) |
-| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
+| Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu (dedupe via list `chart_refs` + message/chart id; stores source document name/id), report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Outcome-oriented landing (`MarketingHeader` / `HeroDemo` / `OutcomePromises` / `BeforeAfterStrip` / `ProductOutcomes` + `ProductOutcomeTiles` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)`, `app/(share)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin`; **share**: `/share/c/:token` (same app chrome, no login redirect) |
 | Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `CloseMobileSidebarOnNavigate` closes the mobile Sheet on route change and on `a[href]` taps while open; renderless `RestoreSession` leaf restores session without blocking layout/pages; `TermsAcceptanceGate` when `needs_terms_acceptance`; client `ProductTourHost` auto-starts the first-run tour; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
@@ -349,7 +349,7 @@ flowchart TB
 | Product tour | Zero-dep spotlight (`features/product-tour/`): attach step force-opens document picker (`attach-uploader`); prepare step shows `TourPreparePreviewSheet`; also composer / Add to Report / Reports anchors; target box via `useSyncExternalStore` (`useTourTargetRect`); Skip/Done syncs `product_tour_completed` locally (Zustand + session query) then `PATCH /auth/preferences`; Settings **Start tour** replays |
 | Terms acceptance | `users.terms_accepted_version` / `terms_accepted_at` vs Settings `TERMS_VERSION`; register requires `accept_terms`; dashboard `TermsAcceptanceGate` accept/reject; reject clears acceptance + revokes refresh tokens |
 | Unit tests | Vitest only (no Playwright/Cypress yet). Colocate next to pure modules (`query-keys`, `chart-spec`, `conversation-documents`, `absolute-share-url`, `tour-card-position`). Scope: regression on shared logic — not full UI/e2e |
-| Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
+| Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list (reports already holding that message+chart show **Added**) |
 | Marketing | `app/(marketing)` layout wraps header/footer; home is outcome-oriented: hero (clear answers / pin charts copy, CTAs, Tailwind-only animated `HeroDemo` as question→answer→pinned report with real `ChartBody`) + `OutcomePromises` (trust / keep / share) + `BeforeAfterStrip` + job-focused `ProductOutcomes` bento (`ProductOutcomeTiles`: ask data, PDF citations, charts & reports, prep once, optional BYOK); auth-aware CTAs via `useIsLoggedIn` (`MarketingHeaderActions` / `MarketingHeroCtas` / `MarketingFooterLinks`) show **Continue → `/app`** when logged in (hide Log in / Get started / Sign up); `/privacy` + `/terms` use `config/site.ts` `legal.*` (`operatorName` InsightFlow, `contactEmail` privacy@insightflow.deveshcse.com, `jurisdiction` India). No cookie consent banner yet (no GA). `SiteLogo` also used on auth pages and dashboard sidebar |
 
 ---
@@ -856,7 +856,7 @@ Resolution order (`chart_rules` / synthesizer path):
 
 Type pick (`chart_rules_util.pick_chart_type`): temporal x → `line`; small categorical part-to-whole (2–6 rows, one metric, e.g. Gender / “each …”) → `pie` with `name_key`/`value_key`; otherwise `bar`.
 
-Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` + explainable title + associated user question + explorer `explorer_code` into a user-owned report. Report page (`ReportShell`) defaults to **page view** (scrollable stack). **Slide view** (`ReportSlideView`) presents one `ReportItemCard` at a time with footer controls and arrow-key navigation. View mode + slide index live in `useReportUiStore` (Zustand). `ReportViewPanels` keeps page + slide trees mounted (absolute stack + opacity crossfade) so mode switches do not remount Recharts. Mode changes call `withInstantSidebar` (`data-sidebar-instant` disables the sidebar width tween for one paint) then `setOpen(false|true)`. Slide mode hides **Remove**. Each item shows the question (larger/darker) above the chart title, then the chart, with collapsible **Verification code**.
+Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` (with stable `id` from `stamp_chart_ids` / client legacy fallback) + explainable title + associated user question + explorer `explorer_code` + source `document_id` / `document_name` into a user-owned report. Dedupe key is **`message_id` + `chart_id`**: report list payloads include `chart_refs` so the chart card trigger shows **Added** when the chart is already on every report (disabled), or **Added** while still allowing “also add to” other reports; list rows already holding the pair are disabled; API returns **409** on duplicate add. Report page (`ReportShell`) defaults to **page view** (scrollable stack). **Slide view** (`ReportSlideView`) presents one `ReportItemCard` at a time with footer controls and arrow-key navigation. View mode + slide index live in `useReportUiStore` (Zustand). `ReportViewPanels` keeps page + slide trees mounted (absolute stack + opacity crossfade) so mode switches do not remount Recharts. Mode changes call `withInstantSidebar` (`data-sidebar-instant` disables the sidebar width tween for one paint) then `setOpen(false|true)`. Slide mode hides **Remove**. Each item shows the question (larger/darker) above the chart title, optional **From {document_name}**, then the chart, with collapsible **Verification code**.
 
 ### Suggestions
 
@@ -975,6 +975,9 @@ erDiagram
     text question
     bool show_question
     jsonb chart
+    string chart_id
+    uuid document_id FK
+    string document_name
     text explorer_code
     uuid conversation_id FK
     uuid message_id FK
@@ -997,7 +1000,8 @@ Alembic migration chain (high level):
 12. `document_chunks.chunk_type` (`text` \| `table`)
 13. `users.is_admin` (admin panel gate)
 14. `users.product_tour_completed` + `terms_accepted_version` / `terms_accepted_at` (prefs / legal)
-14. `conversation_shares` (opaque public conversation links)
+15. `conversation_shares` (opaque public conversation links)
+16. `report_items.chart_id` + `document_id` / `document_name` (dedupe + source file label; unique on report+message+chart when set)
 
 
 ---
@@ -1087,10 +1091,10 @@ flowchart TB
 ### Journey A2 — Add chart to report
 
 1. Assistant answer includes a chart → **Add to Report** on the chart card  
-2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items`  
-3. Else: pick an existing report (or create new) → item added immediately (toast + optional Open)  
-4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name + **Page / Slide** toggle; page view scrolls all charts (collapsible verification code); slide view shows one item at a time (prev/next + ←/→), auto-collapses the sidebar, and hides verification code; each item shows question above title  
-5. Remove a chart from the report page; sidebar report ⋯ → Export (`ExportReportDialog`: format dropdown default PDF, Cancel / Export → `ExportChartFrame` fixed-size Recharts + `html2canvas-pro` snapshot into PDF) or Delete (type report name); deleting the open report navigates to `/app`
+2. If no reports: create with a title → `POST /reports` then `POST /reports/{id}/items` (stores chart snapshot + `chart_id` + source `document_id`/`document_name` + `message_id`)  
+3. Else: pick an existing report → item added immediately (toast + optional Open); reports that already have this **message_id + chart_id** show **Added** and cannot be selected again (API 409 if forced)  
+4. Sidebar **Reports** (collapsible; **+** creates) → open `/app/reports/{id}`; page header shows report name + **Page / Slide** toggle; page view scrolls all charts (collapsible verification code); slide view shows one item at a time (prev/next + ←/→), auto-collapses the sidebar, and hides verification code; each item shows question above title and **From {document_name}** when set  
+5. Remove a chart from the report page; sidebar report ⋯ → Export (`ExportReportDialog`: format dropdown default PDF, Cancel / Export → `ExportChartFrame` fixed-size Recharts + `html2canvas-pro` snapshot into PDF, including source file label) or Delete (type report name); deleting the open report navigates to `/app`
 
 ### Journey A3 — Share conversation for feedback
 
@@ -1189,7 +1193,7 @@ flowchart TB
 | Per-app Docker + env (no shared root compose / root env / root `vercel.json`) | Confirm Fluid maxDuration / plan limits for long AG-UI runs |
 | `Dockerfile.vercel` + refresh cookie always `SameSite=None; Secure`; README + `.env.example` production checklist (`APP_ENV=production`, `PASSWORD_RESET_URL_BASE` → live client `/reset-password`) | Confirm those values on the live Vercel API project |
 | Outcome-oriented marketing landing (`/`: hero result demo, outcome promises, before→after, job bento) + Privacy/Terms + shared SVG `SiteLogo`; logged-in CTAs → Continue `/app`; `/login`+`/register` gated by `RedirectIfAuthenticated`; `siteConfig.legal` filled (InsightFlow / privacy@insightflow.deveshcse.com / India) | Cookie consent + GA4 when analytics is added; formal legal-entity rename if needed; optional deep “how it works” tech appendix |
-| User reports CRUD + Add to Report (chart snapshot + question above title); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
+| User reports CRUD + Add to Report (chart snapshot + `chart_id` + source document name/id + question above title; dedupe via `message_id`+`chart_id` / `chart_refs` + 409); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Conversation share links (`conversation_shares` + `/share/c/:token` view/ask + pin to owner reports; mint keeps prior links; 410 expiry/revoked UX) | Owner-set `expires_at` UI; rate limits; public report *view* links; guest accounts |
 | Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |

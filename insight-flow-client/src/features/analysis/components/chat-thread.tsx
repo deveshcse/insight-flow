@@ -100,6 +100,8 @@ export function ChatThread({
                     conversationId={conversationId}
                     messageId={message.id}
                     explorerCode={message.toolCode}
+                    documentId={message.sourceDocumentId}
+                    documentName={message.sourceDocumentName}
                     enableAddToReport={canAddToReport}
                   />
                 ) : (

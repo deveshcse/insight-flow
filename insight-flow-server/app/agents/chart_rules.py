@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from uuid import uuid4
 
 from app.agents.chart_rules_util import (
     column_mostly_numeric,
@@ -13,6 +14,20 @@ from app.agents.chart_rules_util import (
     rows_from_result,
     with_pie_keys,
 )
+
+
+def stamp_chart_ids(charts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Ensure every chart dict has a stable `id` for report dedupe."""
+    stamped: list[dict[str, Any]] = []
+    for chart in charts:
+        if not isinstance(chart, dict):
+            continue
+        existing = str(chart.get("id") or "").strip()
+        if existing:
+            stamped.append(chart)
+            continue
+        stamped.append({**chart, "id": str(uuid4())})
+    return stamped
 
 # Explicit ask OR multi-item comparison language.
 CHART_QUESTION = re.compile(
@@ -88,7 +103,7 @@ def charts_from_query_result(
         if isinstance(chart, dict) and chart.get("data"):
             if title and not chart.get("title"):
                 chart = {**chart, "title": title}
-            return [chart]
+            return stamp_chart_ids([chart])
         return []
 
     if kind == "series":
@@ -103,31 +118,35 @@ def charts_from_query_result(
         chart_type = pick_chart_type(
             x_key="category", y_keys=["value"], rows=rows, question=question
         )
-        return [
-            with_pie_keys(
-                {
-                    "type": chart_type,
-                    "title": title or "Comparison",
-                    "x_key": "category",
-                    "y_keys": ["value"],
-                    "data": rows,
-                },
-                name_key="category",
-                value_key="value",
-            )
-        ]
+        return stamp_chart_ids(
+            [
+                with_pie_keys(
+                    {
+                        "type": chart_type,
+                        "title": title or "Comparison",
+                        "x_key": "category",
+                        "y_keys": ["value"],
+                        "data": rows,
+                    },
+                    name_key="category",
+                    value_key="value",
+                )
+            ]
+        )
 
     if kind == "dataframe":
-        return _charts_from_tabular(
-            columns=[str(c) for c in (payload.get("columns") or [])],
-            raw_rows=[
-                row
-                for row in (payload.get("rows") or [])
-                if isinstance(row, dict)
-            ][:50],
-            title=title,
-            question=question,
-            allow_table_fallback=True,
+        return stamp_chart_ids(
+            _charts_from_tabular(
+                columns=[str(c) for c in (payload.get("columns") or [])],
+                raw_rows=[
+                    row
+                    for row in (payload.get("rows") or [])
+                    if isinstance(row, dict)
+                ][:50],
+                title=title,
+                question=question,
+                allow_table_fallback=True,
+            )
         )
 
     if kind == "list":
@@ -136,12 +155,14 @@ def charts_from_query_result(
         ]
         if len(rows) < 2:
             return []
-        return _charts_from_tabular(
-            columns=list(rows[0].keys()),
-            raw_rows=rows[:50],
-            title=title,
-            question=question,
-            allow_table_fallback=False,
+        return stamp_chart_ids(
+            _charts_from_tabular(
+                columns=list(rows[0].keys()),
+                raw_rows=rows[:50],
+                title=title,
+                question=question,
+                allow_table_fallback=False,
+            )
         )
 
     return []

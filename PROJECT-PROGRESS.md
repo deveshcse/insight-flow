@@ -22,7 +22,7 @@ Related specs:
 | File ingestion / profiling | CSV + PDF (OCR) done; Excel later |
 | DB connectors (user MySQL/Postgres) | Deferred until CSV Q&A works |
 | LangGraph multi-agent | CSV path working; multi-file frames + citations |
-| Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report |
+| Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report (message+chart dedupe; source document on items) |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
 | Deploy + polish | Per-app Docker/env (no shared root stack); separate Vercel projects + `Dockerfile.vercel` — wire env + verify deploy |
 | Marketing / legal pages | Outcome-oriented `/` landing + `/privacy` + `/terms` + SVG logo; `siteConfig.legal` filled; no GA / cookie banner yet |
@@ -206,7 +206,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Recharts dynamic renderer (`AnalysisVisuals`)
 - [x] `reports` / `report_items` tables + user-owned CRUD (`/reports`)
 - [x] Frontend reports sidebar + `/app/reports/[id]` (no separate list page)
-- [x] Add to Report on chat charts (create/pick → immediate add; question shown above chart title)
+- [x] Add to Report on chat charts (create/pick → immediate add; question shown above chart title; `message_id`+`chart_id` dedupe; source `document_id`/`document_name` on items)
 - [x] Sidebar report ⋯ menu (Delete with name confirm; Export dialog)
 - [x] Report PDF export (`ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; more formats later)
 

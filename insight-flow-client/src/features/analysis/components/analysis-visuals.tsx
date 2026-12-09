@@ -12,6 +12,8 @@ type AnalysisVisualsProps = {
   conversationId?: string | null
   messageId?: string | null
   explorerCode?: string | null
+  documentId?: string | null
+  documentName?: string | null
   enableAddToReport?: boolean
 }
 
@@ -22,6 +24,8 @@ export function AnalysisVisuals({
   conversationId,
   messageId,
   explorerCode,
+  documentId,
+  documentName,
   enableAddToReport = false,
 }: AnalysisVisualsProps) {
   if (!charts.length) return null
@@ -30,12 +34,14 @@ export function AnalysisVisuals({
     <div className={cn("flex flex-col gap-4", className)}>
       {charts.map((chart, index) => (
         <ChartCard
-          key={`${chart.type}-${chart.title || index}`}
+          key={chart.id || `${chart.type}-${chart.title || index}`}
           chart={chart}
           question={question}
           conversationId={conversationId}
           messageId={messageId}
           explorerCode={explorerCode}
+          documentId={documentId}
+          documentName={documentName}
           enableAddToReport={enableAddToReport}
         />
       ))}
@@ -49,6 +55,8 @@ function ChartCard({
   conversationId,
   messageId,
   explorerCode,
+  documentId,
+  documentName,
   enableAddToReport,
 }: {
   chart: ChartSpec
@@ -56,6 +64,8 @@ function ChartCard({
   conversationId?: string | null
   messageId?: string | null
   explorerCode?: string | null
+  documentId?: string | null
+  documentName?: string | null
   enableAddToReport?: boolean
 }) {
   return (
@@ -73,6 +83,8 @@ function ChartCard({
             conversationId={conversationId}
             messageId={messageId}
             explorerCode={explorerCode}
+            documentId={documentId}
+            documentName={documentName}
           />
         ) : null}
       </div>

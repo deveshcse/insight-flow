@@ -27,6 +27,19 @@ describe("parseCharts", () => {
       x_key: "month",
       y_keys: ["total"],
     })
+    expect(charts[0].id).toBe("legacy:0:bar:Revenue")
+  })
+
+  it("preserves an existing chart id", () => {
+    const [chart] = parseCharts([
+      {
+        id: "chart-abc",
+        type: "bar",
+        title: "Revenue",
+        data: [{ month: "Jan", total: 10 }],
+      },
+    ])
+    expect(chart.id).toBe("chart-abc")
   })
 
   it("accepts camelCase aliases and caps rows at 50", () => {

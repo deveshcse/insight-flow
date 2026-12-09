@@ -6,6 +6,7 @@ import {
   chartsFromMeta,
   nextQuestionFromMeta,
 } from "@/features/analysis/lib/chart-spec"
+import { sourceDocumentFromMeta } from "@/features/analysis/lib/source-document"
 import type {
   ChatMessage,
   ConversationMessage,
@@ -28,6 +29,10 @@ export function useMergeChatMessages(
               typeof m.meta?.explorer_code === "string"
                 ? m.meta.explorer_code.trim() || null
                 : null
+            const source =
+              m.role === "assistant"
+                ? sourceDocumentFromMeta(m.meta)
+                : { documentId: null, documentName: null }
             return {
               id: m.id,
               role: m.role as "user" | "assistant",
@@ -37,6 +42,8 @@ export function useMergeChatMessages(
               nextQuestion:
                 m.role === "assistant" ? nextQuestionFromMeta(m.meta) : null,
               toolCode: code,
+              sourceDocumentId: source.documentId,
+              sourceDocumentName: source.documentName,
             }
           })
 

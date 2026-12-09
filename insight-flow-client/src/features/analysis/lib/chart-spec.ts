@@ -9,11 +9,22 @@ const CHART_TYPES = new Set<ChartType>(["bar", "line", "area", "pie", "table"])
 export function parseCharts(value: unknown): ChartSpec[] {
   if (!Array.isArray(value)) return []
   return value
-    .map((item) => normalizeChart(item))
+    .map((item, index) => normalizeChart(item, index))
     .filter((item): item is ChartSpec => item != null)
 }
 
-function normalizeChart(value: unknown): ChartSpec | null {
+function resolveChartId(
+  raw: Record<string, unknown>,
+  type: ChartType,
+  index: number
+): string {
+  const existing = String(raw.id || "").trim()
+  if (existing) return existing
+  const title = String(raw.title || "")
+  return `legacy:${index}:${type}:${title}`
+}
+
+function normalizeChart(value: unknown, index: number): ChartSpec | null {
   if (!value || typeof value !== "object") return null
   const raw = value as Record<string, unknown>
   const type = String(raw.type || "").toLowerCase() as ChartType
@@ -30,6 +41,7 @@ function normalizeChart(value: unknown): ChartSpec | null {
       : []
 
   return {
+    id: resolveChartId(raw, type, index),
     type,
     title: (raw.title as string | null | undefined) ?? null,
     x_key: (raw.x_key as string | null | undefined) ??

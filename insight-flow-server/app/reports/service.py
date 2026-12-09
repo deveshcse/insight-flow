@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models import User
 from app.core.api_read_cache import (
     NS_REPORTS,
     get_model,
@@ -16,8 +17,8 @@ from app.core.api_read_cache import (
     set_model,
     set_model_list,
 )
-from app.auth.models import User
 from app.reports import repository as report_repo
+from app.reports.access import require_item, require_report
 from app.reports.schemas import (
     ReportCreate,
     ReportDetail,
@@ -26,27 +27,7 @@ from app.reports.schemas import (
     ReportItemPublic,
     ReportPublic,
 )
-
-
-def _to_public(report) -> ReportPublic:
-    return ReportPublic(
-        id=report.id,
-        title=report.title,
-        created_at=report.created_at,
-        updated_at=report.updated_at,
-        item_count=len(report.items or []),
-    )
-
-
-def _to_detail(report) -> ReportDetail:
-    items = sorted(report.items or [], key=lambda item: item.position)
-    return ReportDetail(
-        id=report.id,
-        title=report.title,
-        created_at=report.created_at,
-        updated_at=report.updated_at,
-        items=[ReportItemPublic.model_validate(item) for item in items],
-    )
+from app.reports.serializers import to_detail, to_public
 
 
 async def list_reports(session: AsyncSession, *, user: User) -> list[ReportPublic]:
@@ -54,7 +35,7 @@ async def list_reports(session: AsyncSession, *, user: User) -> list[ReportPubli
     if cached is not None:
         return cached
     rows = await report_repo.list_for_user(session, user_id=user.id)
-    public = [_to_public(row) for row in rows]
+    public = [to_public(row) for row in rows]
     set_model_list(NS_REPORTS, user.id, public)
     return public
 
@@ -71,8 +52,8 @@ async def create_report(
     )
     assert loaded is not None
     invalidate_reports(user.id, report_id=report.id)
-    public = _to_public(loaded)
-    set_model(NS_REPORTS, user.id, report.id, _to_detail(loaded))
+    public = to_public(loaded)
+    set_model(NS_REPORTS, user.id, report.id, to_detail(loaded))
     return public
 
 
@@ -82,14 +63,8 @@ async def get_report(
     cached = get_model(NS_REPORTS, user.id, report_id, ReportDetail)
     if cached is not None:
         return cached
-    report = await report_repo.get_for_user(
-        session, report_id=report_id, user_id=user.id
-    )
-    if not report:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Report not found"
-        )
-    detail = _to_detail(report)
+    report = await require_report(session, report_id=report_id, user_id=user.id)
+    detail = to_detail(report)
     set_model(NS_REPORTS, user.id, report_id, detail)
     return detail
 
@@ -97,16 +72,19 @@ async def get_report(
 async def delete_report(
     session: AsyncSession, *, user: User, report_id: UUID
 ) -> None:
-    report = await report_repo.get_for_user(
-        session, report_id=report_id, user_id=user.id
-    )
-    if not report:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Report not found"
-        )
+    report = await require_report(session, report_id=report_id, user_id=user.id)
     await report_repo.delete_report(session, report=report)
     await session.commit()
     invalidate_reports(user.id, report_id=report_id)
+
+
+def _resolve_chart_id(payload: ReportItemCreate) -> str | None:
+    chart_id = (payload.chart_id or "").strip() or None
+    if chart_id:
+        return chart_id
+    if isinstance(payload.chart, dict):
+        return str(payload.chart.get("id") or "").strip() or None
+    return None
 
 
 async def add_item(
@@ -116,24 +94,34 @@ async def add_item(
     report_id: UUID,
     payload: ReportItemCreate,
 ) -> ReportItemPublic:
-    report = await report_repo.get_for_user(
-        session, report_id=report_id, user_id=user.id
-    )
-    if not report:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Report not found"
-        )
+    report = await require_report(session, report_id=report_id, user_id=user.id)
     if not isinstance(payload.chart, dict) or not payload.chart.get("type"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="chart must include a type",
         )
+    chart_id = _resolve_chart_id(payload)
+    if payload.message_id and chart_id:
+        existing = await report_repo.find_item_by_message_chart(
+            session,
+            report_id=report_id,
+            message_id=payload.message_id,
+            chart_id=chart_id,
+        )
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Chart already in this report",
+            )
     item = await report_repo.add_item(
         session,
         report=report,
         title=payload.title,
         question=payload.question,
         chart=payload.chart,
+        chart_id=chart_id,
+        document_id=payload.document_id,
+        document_name=payload.document_name,
         explorer_code=payload.explorer_code,
         conversation_id=payload.conversation_id,
         message_id=payload.message_id,
@@ -151,20 +139,10 @@ async def patch_item(
     item_id: UUID,
     payload: ReportItemPatch,
 ) -> ReportItemPublic:
-    item = await report_repo.get_item_for_user(
+    item = await require_item(
         session, report_id=report_id, item_id=item_id, user_id=user.id
     )
-    if not item:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Report item not found"
-        )
-    report = await report_repo.get_for_user(
-        session, report_id=report_id, user_id=user.id
-    )
-    if not report:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Report not found"
-        )
+    report = await require_report(session, report_id=report_id, user_id=user.id)
     if payload.show_question is not None:
         item.show_question = payload.show_question
     if payload.title is not None:
@@ -185,20 +163,10 @@ async def delete_item(
     report_id: UUID,
     item_id: UUID,
 ) -> None:
-    item = await report_repo.get_item_for_user(
+    item = await require_item(
         session, report_id=report_id, item_id=item_id, user_id=user.id
     )
-    if not item:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Report item not found"
-        )
-    report = await report_repo.get_for_user(
-        session, report_id=report_id, user_id=user.id
-    )
-    if not report:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Report not found"
-        )
+    report = await require_report(session, report_id=report_id, user_id=user.id)
     await report_repo.delete_item(session, report=report, item=item)
     await session.commit()
     invalidate_reports(user.id, report_id=report_id)

@@ -74,6 +74,11 @@ export function ReportItemCard({
               {item.title}
             </p>
           ) : null}
+          {item.document_name ? (
+            <p className="mt-1 truncate text-xs text-muted-foreground">
+              From {item.document_name}
+            </p>
+          ) : null}
         </div>
         {presentation ? null : (
           <Button

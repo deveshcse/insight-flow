@@ -15,6 +15,7 @@ from ag_ui.core import (
     TextMessageStartEvent,
 )
 
+from app.agents.chart_rules import stamp_chart_ids
 from app.analysis import repository as conversation_repo
 from app.analysis.agui.context import AguiRunContext
 from app.analysis.agui.steps import STEP_PROGRESS_DETAIL
@@ -41,7 +42,10 @@ async def stream_reuse_path(
     matched = str(prior.get("matched_question") or ctx.question)
     body = str(prior.get("content") or "").strip() or "No prior answer found."
     answer = _reuse_preamble(matched) + body
-    charts = meta.get("charts") if isinstance(meta.get("charts"), list) else []
+    raw_charts = meta.get("charts") if isinstance(meta.get("charts"), list) else []
+    charts = stamp_chart_ids(
+        [chart for chart in raw_charts if isinstance(chart, dict)]
+    )
     next_question = meta.get("next_question")
 
     for chunk in tracker.start(

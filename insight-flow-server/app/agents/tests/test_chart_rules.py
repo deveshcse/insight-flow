@@ -26,6 +26,7 @@ def test_gender_totals_prefer_pie() -> None:
     assert chart["type"] == "pie"
     assert chart["name_key"] == "Gender"
     assert chart["value_key"] == "Total Amount"
+    assert isinstance(chart.get("id"), str) and chart["id"]
 
 
 def test_many_categories_stay_bar() -> None:

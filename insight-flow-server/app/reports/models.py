@@ -64,6 +64,14 @@ class ReportItem(Base):
         Boolean, nullable=False, default=False, server_default="false"
     )
     chart: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    chart_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("documents.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    document_name: Mapped[str | None] = mapped_column(String(512), nullable=True)
     explorer_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

@@ -13,6 +13,9 @@ class ReportItemCreate(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     question: str | None = Field(default=None, max_length=4000)
     chart: dict[str, Any]
+    chart_id: str | None = Field(default=None, max_length=255)
+    document_id: UUID | None = None
+    document_name: str | None = Field(default=None, max_length=512)
     explorer_code: str | None = Field(default=None, max_length=100_000)
     conversation_id: UUID | None = None
     message_id: UUID | None = None
@@ -31,6 +34,9 @@ class ReportItemPublic(BaseModel):
     question: str | None = None
     show_question: bool = False
     chart: dict[str, Any]
+    chart_id: str | None = None
+    document_id: UUID | None = None
+    document_name: str | None = None
     explorer_code: str | None = None
     conversation_id: UUID | None = None
     message_id: UUID | None = None
@@ -39,12 +45,18 @@ class ReportItemPublic(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ReportChartRef(BaseModel):
+    message_id: UUID
+    chart_id: str
+
+
 class ReportPublic(BaseModel):
     id: UUID
     title: str
     created_at: datetime
     updated_at: datetime
     item_count: int = 0
+    chart_refs: list[ReportChartRef] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 

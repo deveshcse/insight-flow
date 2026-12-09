@@ -22,6 +22,8 @@ type AssistantMessageProps = {
   conversationId?: string | null
   messageId?: string | null
   explorerCode?: string | null
+  documentId?: string | null
+  documentName?: string | null
   enableAddToReport?: boolean
 }
 
@@ -33,6 +35,8 @@ export function AssistantMessage({
   conversationId,
   messageId,
   explorerCode,
+  documentId,
+  documentName,
   enableAddToReport = false,
 }: AssistantMessageProps) {
   return (
@@ -71,6 +75,8 @@ export function AssistantMessage({
                 conversationId={conversationId}
                 messageId={messageId}
                 explorerCode={explorerCode}
+                documentId={documentId}
+                documentName={documentName}
                 enableAddToReport={enableAddToReport}
               />
             ) : null}
@@ -81,6 +87,8 @@ export function AssistantMessage({
                 question={question}
                 conversationId={conversationId}
                 explorerCode={explorerCode}
+                documentId={documentId}
+                documentName={documentName}
                 enableAddToReport={false}
               />
             ) : null}

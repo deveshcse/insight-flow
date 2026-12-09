@@ -55,6 +55,8 @@ async def persist_assistant_and_finish(
                 "thread_id": ctx.thread_id,
                 "document_id": str(ctx.primary.id),
                 "document_ids": ctx.document_ids,
+                "filename": ctx.primary.filename,
+                "filenames": ctx.filenames,
                 "created": ctx.created_new,
                 "plan_steps": meta["plan_steps"],
                 "explorer_code": meta["explorer_code"],

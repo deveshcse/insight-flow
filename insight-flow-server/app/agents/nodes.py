@@ -13,7 +13,11 @@ from langgraph.types import interrupt
 from langsmith import traceable
 from pydantic import BaseModel, Field
 
-from app.agents.chart_rules import charts_from_query_result, should_emit_charts
+from app.agents.chart_rules import (
+    charts_from_query_result,
+    should_emit_charts,
+    stamp_chart_ids,
+)
 from app.agents.frames import frames_catalog, resolve_used_documents
 from app.agents.llm_payloads import (
     DATA_HANDLING_CHARS,
@@ -607,7 +611,7 @@ def _normalize_charts(charts: list[ChartSpec]) -> list[dict[str, Any]]:
             if not payload.get("value_key") and payload.get("y_keys"):
                 payload["value_key"] = payload["y_keys"][0]
         normalized.append(payload)
-    return normalized
+    return stamp_chart_ids(normalized)
 
 
 def _chart_title(question: str) -> str:

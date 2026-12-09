@@ -7,6 +7,8 @@ export type AgentStep = {
 export type ChartType = "bar" | "line" | "area" | "pie" | "table"
 
 export type ChartSpec = {
+  /** Stable id for report dedupe (message_id + chart id). */
+  id?: string | null
   type: ChartType
   title?: string | null
   x_key?: string | null
@@ -121,6 +123,8 @@ export type ChatMessage = {
   nextQuestion?: SuggestedQuestion | null
   steps?: LiveStep[]
   toolCode?: string | null
+  sourceDocumentId?: string | null
+  sourceDocumentName?: string | null
   pending?: boolean
 }
 

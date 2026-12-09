@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from "uuid"
 
 import { parseCharts } from "@/features/analysis/lib/chart-spec"
+import { sourceDocumentFromMeta } from "@/features/analysis/lib/source-document"
 import type { HitlApproval } from "@/features/analysis/types"
 
 import { parseSuggestedQuestion } from "./helpers"
@@ -108,6 +109,9 @@ export function createLifecycleHandlers(deps: SubscriberDeps) {
         charts?: unknown
         next_question?: unknown
         explorer_code?: unknown
+        document_id?: unknown
+        filename?: unknown
+        used_documents?: unknown
       }
       const charts = parseCharts(nested.charts)
       const followUp =
@@ -117,11 +121,22 @@ export function createLifecycleHandlers(deps: SubscriberDeps) {
         typeof nested.explorer_code === "string"
           ? nested.explorer_code.trim()
           : ""
+      const source = sourceDocumentFromMeta({
+        document_id: nested.document_id,
+        filename: nested.filename,
+        used_documents: nested.used_documents,
+      })
       if (followUp) {
         nextQuestionRef.current = followUp
         setLiveNextQuestion(followUp)
       }
-      if (charts.length || followUp || explorerCode) {
+      if (
+        charts.length ||
+        followUp ||
+        explorerCode ||
+        source.documentId ||
+        source.documentName
+      ) {
         if (charts.length) {
           chartsRef.current = charts
           setLiveCharts(charts)
@@ -134,6 +149,10 @@ export function createLifecycleHandlers(deps: SubscriberDeps) {
               charts: charts.length ? charts : next[i].charts,
               nextQuestion: followUp ?? next[i].nextQuestion,
               toolCode: explorerCode || next[i].toolCode || null,
+              sourceDocumentId:
+                source.documentId || next[i].sourceDocumentId || null,
+              sourceDocumentName:
+                source.documentName || next[i].sourceDocumentName || null,
             }
             break
           }

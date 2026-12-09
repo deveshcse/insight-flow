@@ -57,6 +57,23 @@ async def next_item_position(session: AsyncSession, *, report_id: UUID) -> int:
     return int(result.scalar_one()) + 1
 
 
+async def find_item_by_message_chart(
+    session: AsyncSession,
+    *,
+    report_id: UUID,
+    message_id: UUID,
+    chart_id: str,
+) -> ReportItem | None:
+    result = await session.execute(
+        select(ReportItem).where(
+            ReportItem.report_id == report_id,
+            ReportItem.message_id == message_id,
+            ReportItem.chart_id == chart_id,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
 async def add_item(
     session: AsyncSession,
     *,
@@ -64,12 +81,21 @@ async def add_item(
     title: str,
     question: str | None,
     chart: dict[str, Any],
+    chart_id: str | None = None,
+    document_id: UUID | None = None,
+    document_name: str | None = None,
     explorer_code: str | None = None,
     conversation_id: UUID | None = None,
     message_id: UUID | None = None,
 ) -> ReportItem:
     position = await next_item_position(session, report_id=report.id)
     code = (explorer_code or "").strip() or None
+    resolved_chart_id = (chart_id or "").strip() or None
+    if not resolved_chart_id and isinstance(chart, dict):
+        resolved_chart_id = str(chart.get("id") or "").strip() or None
+    resolved_document_name = (document_name or "").strip() or None
+    if resolved_document_name:
+        resolved_document_name = resolved_document_name[:512]
     item = ReportItem(
         id=uuid4(),
         report_id=report.id,
@@ -78,6 +104,9 @@ async def add_item(
         question=(question or "").strip() or None,
         show_question=False,
         chart=chart,
+        chart_id=resolved_chart_id,
+        document_id=document_id,
+        document_name=resolved_document_name,
         explorer_code=code,
         conversation_id=conversation_id,
         message_id=message_id,
