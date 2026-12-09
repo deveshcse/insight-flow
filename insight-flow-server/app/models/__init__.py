@@ -8,6 +8,7 @@ from app.auth.models import User
 from app.auth.token_models import PasswordResetToken, RefreshToken
 from app.documents.chunk_models import DocumentChunk
 from app.documents.models import Document, DocumentColumn
+from app.feedback.models import ResponseFeedback
 from app.reports.models import Report, ReportItem
 from app.settings.models import UserLlmCredential
 
@@ -24,5 +25,6 @@ __all__ = [
     "ConversationShare",
     "Report",
     "ReportItem",
+    "ResponseFeedback",
     "UserLlmCredential",
 ]

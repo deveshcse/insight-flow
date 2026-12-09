@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { ArrowLeftIcon, UsersIcon } from "lucide-react"
+import { ArrowLeftIcon, MessageSquareWarningIcon, UsersIcon } from "lucide-react"
 
 import { SiteLogo } from "@/components/site-logo"
 import { User } from "@/components/user"
@@ -24,6 +24,11 @@ const adminNavItems = [
     title: "Users",
     href: "/admin",
     icon: UsersIcon,
+  },
+  {
+    title: "Feedback",
+    href: "/admin/feedback",
+    icon: MessageSquareWarningIcon,
   },
 ] as const
 
@@ -55,7 +60,12 @@ export function AdminSidebar({
                 <SidebarMenuItem key={item.href}>
                   <SidebarMenuButton
                     asChild
-                    isActive={pathname === item.href}
+                    isActive={
+                      item.href === "/admin"
+                        ? pathname === "/admin"
+                        : pathname === item.href ||
+                          pathname.startsWith(`${item.href}/`)
+                    }
                   >
                     <Link href={item.href}>
                       <item.icon />

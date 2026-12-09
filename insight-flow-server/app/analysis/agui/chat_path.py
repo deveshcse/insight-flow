@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from ag_ui.core import (
     RunFinishedEvent,
@@ -103,6 +103,7 @@ async def stream_conversational_path(ctx: AguiRunContext) -> AsyncIterator[str]:
             "document_ids": ctx.document_ids,
             "filenames": ctx.filenames,
         },
+        message_id=UUID(message_id),
     )
     await ctx.session.commit()
     yield encode(

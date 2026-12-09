@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -155,8 +155,11 @@ async def add_message(
     role: str,
     content: str,
     meta: dict[str, Any] | None = None,
+    message_id: UUID | None = None,
 ) -> ConversationMessage:
+    """Persist a turn. When ``message_id`` is set (AG-UI stream id), use it as PK."""
     message = ConversationMessage(
+        id=message_id or uuid4(),
         conversation_id=conversation.id,
         role=role,
         content=content,

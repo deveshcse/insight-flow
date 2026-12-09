@@ -34,6 +34,7 @@ type ChatLivePaneProps = {
   followUp: SuggestedQuestion | null
   conversationId: string | null
   enableAddToReport?: boolean
+  enableFeedback?: boolean
   onApprove: () => void
   onCancelApproval: () => void
   onSuggestion: (suggestion: SuggestedQuestion) => void
@@ -59,6 +60,7 @@ export function ChatLivePane({
   followUp,
   conversationId,
   enableAddToReport = true,
+  enableFeedback = false,
   onApprove,
   onCancelApproval,
   onSuggestion,
@@ -95,6 +97,7 @@ export function ChatLivePane({
       followUp={followUp}
       conversationId={conversationId}
       enableAddToReport={enableAddToReport}
+      enableFeedback={enableFeedback}
       onApprove={onApprove}
       onCancelApproval={onCancelApproval}
       onSuggestion={onSuggestion}

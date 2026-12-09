@@ -166,6 +166,7 @@ export function ChatShell({
           approvalBusy={isResuming}
           followUp={followUp}
           conversationId={conversationId}
+          enableFeedback
           onApprove={onApprove}
           onCancelApproval={onCancelApproval}
           onSuggestion={onSuggestion}

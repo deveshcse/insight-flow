@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from ag_ui.core import (
     CustomEvent,
@@ -110,6 +110,7 @@ async def stream_gate_cancelled(ctx: AguiRunContext) -> AsyncIterator[str]:
             "steps": ctx.final_state.get("steps") or [],
             "document_ids": ctx.document_ids,
         },
+        message_id=UUID(message_id),
     )
     await ctx.session.commit()
     for chunk in ctx.tracker.close_all(detail="Cancelled"):

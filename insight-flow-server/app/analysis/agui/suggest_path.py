@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from ag_ui.core import (
     CustomEvent,
@@ -147,6 +147,7 @@ async def stream_suggestion_path(ctx: AguiRunContext) -> AsyncIterator[str]:
             "filenames": ctx.filenames,
             "lightweight": True,
         },
+        message_id=UUID(message_id),
     )
     await ctx.session.commit()
     yield encode(

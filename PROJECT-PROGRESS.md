@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
-**Last updated:** 2026-12-08  
-**Current focus:** Quick doc/legal polish done; next optional admin promote UI or CSV/DQ verify
+**Last updated:** 2026-12-09  
+**Current focus:** Answer feedback MVP shipped (owned chat + admin inbox); next optional admin promote UI or CSV/DQ verify
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -29,7 +29,8 @@ Related specs:
 | LLM BYOK / settings | `user_llm_credentials` migrated; settings shows server defaults; composer brain icon picks active model; Settings can replay product tour |
 | Product tour | Done (zero-dep spotlight; `users.product_tour_completed` via PATCH preferences; Settings replay) |
 | Terms acceptance | Done (`TERMS_VERSION` + DB version stamp; register checkbox; dashboard Accept/Reject gate) |
-| Admin panel | MVP: `/admin` users table + `GET /api/admin/users` + `users.is_admin` |
+| Admin panel | MVP: `/admin` users + feedback inbox; `GET /api/admin/users` + `GET /api/admin/feedback` + `users.is_admin` |
+| Answer feedback | Done: owned-chat Feedback button + `POST /api/feedback/responses` + `response_feedback` + admin list |
 
 ---
 
@@ -40,15 +41,33 @@ Related specs:
 - [x] `users.is_admin` column + Alembic migration
 - [x] `admin/` feature package (`router` / `service` / `repository` / `schemas` / `dependencies`)
 - [x] `GET /api/admin/users` gated by `get_current_admin` (DB re-check)
+- [x] `GET /api/admin/feedback` gated by `get_current_admin`
 - [x] `UserPublic.is_admin` + JWT `is_admin` claim on login/refresh
 
 ### Frontend
 
 - [x] Isolated `features/admin/` + `app/(admin)` route group (separate from dashboard)
 - [x] shadcn `Sidebar` admin shell + shadcn `Table` users list
+- [x] `/admin/feedback` inbox table + sidebar nav
 - [x] `RequireAdmin` redirect for non-admins
 - [ ] Promote/demote admin from UI
 - [ ] Additional admin sections (runs, ingestion, system health)
+
+---
+
+## Answer feedback (MVP)
+
+### Backend
+
+- [x] `response_feedback` table + Alembic migration
+- [x] `app/feedback/` package (`models` / `schemas` / `repository` / `service` / `router`)
+- [x] `POST /api/feedback/responses` (JWT; owned assistant message; unique user+message)
+- [x] Persist AG-UI stream `message_id` as `conversation_messages.id`
+
+### Frontend
+
+- [x] `features/feedback/` button + dialog (reason chips + Other free text + optional comment)
+- [x] Wire on owned `ChatShell` only (`enableFeedback`; share page off)
 
 ---
 

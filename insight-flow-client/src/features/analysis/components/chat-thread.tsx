@@ -23,6 +23,8 @@ import type {
   SuggestedQuestion,
 } from "@/features/analysis/types"
 
+export { ChatEmptyState } from "@/features/analysis/components/chat-empty-state"
+
 type ChatThreadProps = {
   messages: ChatMessage[]
   isRunning: boolean
@@ -38,6 +40,7 @@ type ChatThreadProps = {
   followUp: SuggestedQuestion | null
   conversationId?: string | null
   enableAddToReport?: boolean
+  enableFeedback?: boolean
   onApprove: () => void
   onCancelApproval: () => void
   onSuggestion: (suggestion: SuggestedQuestion) => void
@@ -70,6 +73,7 @@ export function ChatThread({
   followUp,
   conversationId,
   enableAddToReport = true,
+  enableFeedback = false,
   onApprove,
   onCancelApproval,
   onSuggestion,
@@ -77,6 +81,7 @@ export function ChatThread({
   const liveQuestion =
     [...messages].reverse().find((m) => m.role === "user")?.content || null
   const canAddToReport = enableAddToReport && !isRunning
+  const canSendFeedback = enableFeedback && !isRunning
 
   return (
     <MessageScrollerProvider>
@@ -103,6 +108,7 @@ export function ChatThread({
                     documentId={message.sourceDocumentId}
                     documentName={message.sourceDocumentName}
                     enableAddToReport={canAddToReport}
+                    enableFeedback={canSendFeedback}
                   />
                 ) : (
                   <UserMessage content={message.content} />
@@ -155,47 +161,5 @@ export function ChatThread({
         <MessageScrollerButton />
       </MessageScroller>
     </MessageScrollerProvider>
-  )
-}
-
-type ChatEmptyStateProps = {
-  hasAttachments: boolean
-  starters: SuggestedQuestion[]
-  startersLoading: boolean
-  disabled: boolean
-  onSuggestion: (suggestion: SuggestedQuestion) => void
-}
-
-export function ChatEmptyState({
-  hasAttachments,
-  starters,
-  startersLoading,
-  disabled,
-  onSuggestion,
-}: ChatEmptyStateProps) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-6 px-4">
-      <div className="max-w-md text-center">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Ask anything about your data
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {hasAttachments
-            ? "These are the most useful questions for this file. Click one to run it."
-            : "Attach one or more CSVs and we’ll suggest the top questions you can ask."}
-        </p>
-      </div>
-      {hasAttachments ? (
-        <div className="w-full max-w-2xl">
-          <SuggestedQuestions
-            title="Top questions for this file"
-            suggestions={starters}
-            isLoading={startersLoading}
-            disabled={disabled}
-            onSelect={onSuggestion}
-          />
-        </div>
-      ) : null}
-    </div>
   )
 }

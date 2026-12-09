@@ -197,7 +197,11 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
         "critic_notes": "pdf_rag",
     }
     async for chunk in persist_assistant_and_finish(
-        ctx, answer=answer_text, charts=[], next_question=None
+        ctx,
+        answer=answer_text,
+        charts=[],
+        next_question=None,
+        message_id=message_id,
     ):
         yield chunk
     ctx.run_completed = True

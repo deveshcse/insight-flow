@@ -153,6 +153,10 @@ async def stream_synthesizer(ctx: AguiRunContext) -> AsyncIterator[str]:
     for chunk in tracker.close_all(detail="Run complete"):
         yield chunk
     async for chunk in persist_assistant_and_finish(
-        ctx, answer=answer, charts=charts, next_question=next_question
+        ctx,
+        answer=answer,
+        charts=charts,
+        next_question=next_question,
+        message_id=message_id,
     ):
         yield chunk

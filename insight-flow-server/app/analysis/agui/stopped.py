@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from ag_ui.core import (
     RunFinishedEvent,
@@ -35,6 +35,7 @@ async def emit_stopped(ctx: AguiRunContext) -> AsyncIterator[str]:
             "stopped_by_user": True,
             "document_ids": ctx.document_ids,
         },
+        message_id=UUID(message_id),
     )
     await ctx.session.commit()
     for chunk in ctx.tracker.close_all(detail="Stopped by user"):

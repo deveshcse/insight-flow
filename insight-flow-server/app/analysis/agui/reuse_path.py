@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from ag_ui.core import (
     CustomEvent,
@@ -116,6 +116,7 @@ async def stream_reuse_path(
             "plan_steps": meta.get("plan_steps") or [],
             "explorer_code": meta.get("explorer_code"),
         },
+        message_id=UUID(message_id),
     )
     await ctx.session.commit()
     yield encode(

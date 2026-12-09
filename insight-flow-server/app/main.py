@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging_setup import configure_logging
 from app.documents.router import router as documents_router
+from app.feedback.router import router as feedback_router
 from app.health.router import router as health_router
 from app.observability import apply_langsmith_env
 from app.reports.router import router as reports_router
@@ -48,6 +49,7 @@ api_router.include_router(documents_router)
 api_router.include_router(analysis_router)
 api_router.include_router(analysis_share_router)
 api_router.include_router(reports_router)
+api_router.include_router(feedback_router)
 api_router.include_router(settings_router)
 
 
@@ -62,6 +64,7 @@ async def api_root() -> dict:
         "documents": f"{API_PREFIX}/documents",
         "analysis": f"{API_PREFIX}/analysis",
         "reports": f"{API_PREFIX}/reports",
+        "feedback": f"{API_PREFIX}/feedback",
         "settings": f"{API_PREFIX}/settings/llm-credentials",
     }
 

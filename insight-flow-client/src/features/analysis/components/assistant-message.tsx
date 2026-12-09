@@ -7,12 +7,14 @@ import {
   Message,
   MessageAvatar,
   MessageContent,
+  MessageFooter,
   MessageHeader,
 } from "@/components/ui/message"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { AnalysisVisuals } from "@/features/analysis/components/analysis-visuals"
 import { AssistantMarkdown } from "@/features/analysis/components/assistant-markdown"
 import type { ChartSpec } from "@/features/analysis/types"
+import { AnswerFeedbackButton } from "@/features/feedback/components/answer-feedback-button"
 
 type AssistantMessageProps = {
   content: string
@@ -25,6 +27,7 @@ type AssistantMessageProps = {
   documentId?: string | null
   documentName?: string | null
   enableAddToReport?: boolean
+  enableFeedback?: boolean
 }
 
 export function AssistantMessage({
@@ -38,7 +41,15 @@ export function AssistantMessage({
   documentId,
   documentName,
   enableAddToReport = false,
+  enableFeedback = false,
 }: AssistantMessageProps) {
+  const showFeedback =
+    enableFeedback &&
+    !streaming &&
+    Boolean(conversationId) &&
+    Boolean(messageId) &&
+    Boolean(content.trim())
+
   return (
     <Message align="start">
       <MessageAvatar>
@@ -94,6 +105,15 @@ export function AssistantMessage({
             ) : null}
           </BubbleContent>
         </Bubble>
+        {showFeedback ? (
+          <MessageFooter>
+            <AnswerFeedbackButton
+              conversationId={conversationId!}
+              messageId={messageId!}
+              question={question}
+            />
+          </MessageFooter>
+        ) : null}
       </MessageContent>
     </Message>
   )

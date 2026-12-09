@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import UUID
 
 from ag_ui.core import RunFinishedEvent, RunFinishedSuccessOutcome
 
@@ -17,6 +18,7 @@ async def persist_assistant_and_finish(
     answer: str,
     charts: list[Any],
     next_question: Any,
+    message_id: str,
 ) -> AsyncIterator[str]:
     final_state = ctx.final_state
     used_documents = list(final_state.get("used_documents") or [])
@@ -44,6 +46,7 @@ async def persist_assistant_and_finish(
         role="assistant",
         content=answer,
         meta=meta,
+        message_id=UUID(message_id),
     )
     await ctx.session.commit()
     yield ctx.encode(
