@@ -52,6 +52,13 @@ class ResponseFeedback(Base):
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     answer_snapshot: Mapped[str] = mapped_column(Text, nullable=False)
     question_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="new",
+        server_default="new",
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

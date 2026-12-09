@@ -5,6 +5,8 @@ export type FeedbackReason =
   | "chart_wrong"
   | "other"
 
+export type FeedbackStatus = "new" | "reviewed" | "ignored"
+
 export const FEEDBACK_REASON_OPTIONS: {
   value: FeedbackReason
   label: string
@@ -14,6 +16,15 @@ export const FEEDBACK_REASON_OPTIONS: {
   { value: "unclear", label: "Unclear / unhelpful" },
   { value: "chart_wrong", label: "Chart looks wrong" },
   { value: "other", label: "Other" },
+]
+
+export const FEEDBACK_STATUS_OPTIONS: {
+  value: FeedbackStatus
+  label: string
+}[] = [
+  { value: "new", label: "New" },
+  { value: "reviewed", label: "Reviewed" },
+  { value: "ignored", label: "Ignored" },
 ]
 
 export type AnswerFeedbackCreate = {
@@ -32,6 +43,7 @@ export type AnswerFeedbackPublic = {
   reason: string
   reason_text: string | null
   comment: string | null
+  status: FeedbackStatus
   created_at: string
 }
 
@@ -47,6 +59,7 @@ export type AdminFeedbackRow = {
   comment: string | null
   answer_snapshot: string
   question_snapshot: string | null
+  status: FeedbackStatus
   created_at: string
 }
 

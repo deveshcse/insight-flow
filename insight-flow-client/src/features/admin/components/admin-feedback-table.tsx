@@ -1,5 +1,8 @@
 "use client"
 
+import Link from "next/link"
+
+import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
@@ -10,33 +13,14 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { useAdminFeedback } from "@/features/admin/hooks/use-admin-feedback"
-import { FEEDBACK_REASON_OPTIONS } from "@/features/feedback/types"
-
-function formatWhen(iso: string) {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return "—"
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
-}
-
-function reasonLabel(reason: string) {
-  return (
-    FEEDBACK_REASON_OPTIONS.find((option) => option.value === reason)?.label ??
-    reason
-  )
-}
-
-function truncate(text: string | null | undefined, max = 80) {
-  const value = (text || "").trim()
-  if (!value) return "—"
-  if (value.length <= max) return value
-  return `${value.slice(0, max - 1)}…`
-}
+import {
+  feedbackReasonLabel,
+  feedbackStatusLabel,
+  feedbackStatusVariant,
+  formatFeedbackWhen,
+  truncateFeedbackText,
+} from "@/features/admin/lib/feedback-labels"
+import type { FeedbackStatus } from "@/features/feedback/types"
 
 export function AdminFeedbackTable() {
   const { data, isLoading, isError, error } = useAdminFeedback()
@@ -68,7 +52,7 @@ export function AdminFeedbackTable() {
           <TableHead>User</TableHead>
           <TableHead>Reason</TableHead>
           <TableHead>Comment</TableHead>
-          <TableHead>Answer</TableHead>
+          <TableHead>Status</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -83,29 +67,62 @@ export function AdminFeedbackTable() {
           </TableRow>
         ) : (
           items.map((row) => (
-            <TableRow key={row.id}>
+            <TableRow key={row.id} className="cursor-pointer hover:bg-muted/40">
               <TableCell className="whitespace-nowrap text-xs">
-                {formatWhen(row.created_at)}
+                <Link
+                  href={`/admin/feedback/${row.id}`}
+                  className="block min-h-10 py-1"
+                >
+                  {formatFeedbackWhen(row.created_at)}
+                </Link>
               </TableCell>
               <TableCell>
-                <div className="font-medium">{row.user_name ?? "—"}</div>
-                <div className="text-xs text-muted-foreground">
-                  {row.user_email}
-                </div>
-              </TableCell>
-              <TableCell>
-                <div className="text-sm">{reasonLabel(row.reason)}</div>
-                {row.reason_text ? (
+                <Link
+                  href={`/admin/feedback/${row.id}`}
+                  className="block min-h-10 py-1"
+                >
+                  <div className="font-medium">{row.user_name ?? "—"}</div>
                   <div className="text-xs text-muted-foreground">
-                    {truncate(row.reason_text, 60)}
+                    {row.user_email}
                   </div>
-                ) : null}
+                </Link>
+              </TableCell>
+              <TableCell>
+                <Link
+                  href={`/admin/feedback/${row.id}`}
+                  className="block min-h-10 py-1"
+                >
+                  <div className="text-sm">
+                    {feedbackReasonLabel(row.reason)}
+                  </div>
+                  {row.reason_text ? (
+                    <div className="text-xs text-muted-foreground">
+                      {truncateFeedbackText(row.reason_text, 60)}
+                    </div>
+                  ) : null}
+                </Link>
               </TableCell>
               <TableCell className="max-w-48 text-xs">
-                {truncate(row.comment, 70)}
+                <Link
+                  href={`/admin/feedback/${row.id}`}
+                  className="block min-h-10 py-1"
+                >
+                  {truncateFeedbackText(row.comment, 70)}
+                </Link>
               </TableCell>
-              <TableCell className="max-w-[16rem] text-xs text-muted-foreground">
-                {truncate(row.answer_snapshot, 90)}
+              <TableCell>
+                <Link
+                  href={`/admin/feedback/${row.id}`}
+                  className="block min-h-10 py-1"
+                >
+                  <Badge
+                    variant={feedbackStatusVariant(
+                      row.status as FeedbackStatus
+                    )}
+                  >
+                    {feedbackStatusLabel(row.status)}
+                  </Badge>
+                </Link>
               </TableCell>
             </TableRow>
           ))

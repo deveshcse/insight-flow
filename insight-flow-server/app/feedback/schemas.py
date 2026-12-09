@@ -12,6 +12,8 @@ FeedbackReason = Literal[
     "other",
 ]
 
+FeedbackStatus = Literal["new", "reviewed", "ignored"]
+
 
 class AnswerFeedbackCreate(BaseModel):
     conversation_id: UUID
@@ -41,6 +43,7 @@ class AnswerFeedbackPublic(BaseModel):
     reason: str
     reason_text: str | None = None
     comment: str | None = None
+    status: str = "new"
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -58,8 +61,13 @@ class AdminFeedbackRow(BaseModel):
     comment: str | None
     answer_snapshot: str
     question_snapshot: str | None
+    status: str
     created_at: datetime
 
 
 class AdminFeedbackListResponse(BaseModel):
     items: list[AdminFeedbackRow]
+
+
+class AdminFeedbackStatusPatch(BaseModel):
+    status: FeedbackStatus
