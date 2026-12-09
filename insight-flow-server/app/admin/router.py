@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admin import service as admin_service
@@ -15,6 +15,12 @@ from app.feedback.schemas import (
     AdminFeedbackRow,
     AdminFeedbackStatusPatch,
 )
+from app.usage import admin_service as usage_admin_service
+from app.usage.admin_schemas import (
+    UsageRunListResponse,
+    UsageSummaryResponse,
+    UsageUserListResponse,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -25,6 +31,35 @@ async def list_users(
     _admin: User = Depends(get_current_admin),
 ) -> AdminUserListResponse:
     return await admin_service.list_users(session)
+
+
+@router.get("/usage/summary", response_model=UsageSummaryResponse)
+async def usage_summary(
+    session: AsyncSession = Depends(get_db),
+    _admin: User = Depends(get_current_admin),
+) -> UsageSummaryResponse:
+    return await usage_admin_service.get_usage_summary(session)
+
+
+@router.get("/usage/users", response_model=UsageUserListResponse)
+async def usage_users(
+    session: AsyncSession = Depends(get_db),
+    _admin: User = Depends(get_current_admin),
+) -> UsageUserListResponse:
+    return await usage_admin_service.list_usage_users(session)
+
+
+@router.get("/usage/runs", response_model=UsageRunListResponse)
+async def usage_runs(
+    session: AsyncSession = Depends(get_db),
+    _admin: User = Depends(get_current_admin),
+    user_id: UUID | None = Query(default=None),
+    ask_path: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> UsageRunListResponse:
+    return await usage_admin_service.list_usage_runs(
+        session, user_id=user_id, ask_path=ask_path, limit=limit
+    )
 
 
 @router.get("/feedback", response_model=AdminFeedbackListResponse)

@@ -193,12 +193,12 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `health/` | Liveness + DB ping (`/api/health`) |
 | `tenants/` | Reserved stub for future multi-tenancy (no runtime wiring yet) |
 | `auth/` | Register/login/refresh/logout/password reset + preferences (tour/terms) + user/token models (`is_admin`) |
-| `admin/` | Staff-only ops (`/api/admin/*`); DB-checked `get_current_admin`; users list + feedback inbox |
+| `admin/` | Staff-only ops (`/api/admin/*`); DB-checked `get_current_admin`; users list + usage/COGS + feedback inbox |
 | `documents/` | Upload/list/profile/columns/reindex + storage + CSV profilers + `pdf_rag/` |
 | `analysis/` | Chat/ask REST + AG-UI SSE (`agui/`) + conversations/memory + **share** (`share_*`, public token view/ask) + `analysis/tests/` |
 | `reports/` | User-owned reports and chart items (pin charts — not answer quality feedback) |
 | `feedback/` | Per-answer user feedback (`response_feedback`); owned-chat submit + admin list |
-| `usage/` | Non-blocking per-ask LLM COGS (`llm_usage_runs` + `llm_usage_events`); factory meters + AG-UI flush |
+| `usage/` | Non-blocking per-ask LLM COGS (`llm_usage_runs` + `llm_usage_events`); factory meters + AG-UI flush + admin aggregations |
 | `settings/` | BYOK LLM credentials (`/api/settings/llm-credentials`) |
 | `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions (shared by analysis) |
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
@@ -213,7 +213,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Area | Path | Responsibility |
 |------|------|----------------|
 | Auth | `features/auth/` | Login/register/reset, Zustand store, bootstrap |
-| Admin | `features/admin/` | Isolated `/admin` shell: sidebar, users table, feedback inbox + detail (`/admin/feedback`, `/admin/feedback/:id`), `RequireAdmin` gate |
+| Admin | `features/admin/` | Isolated `/admin` shell: sidebar, users table, **Usage & COGS** (`/admin/usage`), feedback inbox + detail (`/admin/feedback`, `/admin/feedback/:id`), `RequireAdmin` gate |
 | Documents | `features/documents/` | Upload/list/profile/delete + picker UI (CSV ready + PDF rag_status) |
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations, **share link** (`ConversationShareMenu` + public `SharedChatShell` / `SharedChatLinkExpired` at `/share/c/:token` inside app chrome); share URL helper `lib/absolute-share-url`; owned-chat **Feedback** on assistant answers |
 | Feedback | `features/feedback/` | Answer feedback button + dialog (reason chips + Other free text + optional comment); `POST /feedback/responses` |
@@ -222,7 +222,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Product tour | `features/product-tour/` | Zero-dependency first-run spotlight tour (`ProductTourHost` in dashboard layout); steps + `data-tour` anchors; Zustand active state; Skip/Done optimistically sets `product_tour_completed` on auth store + session query before `PATCH /auth/preferences` (prevents auto-start reopen) |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu (always available; duplicate message/chart → Already added toast; stores source document name/id), report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Outcome-oriented landing (`MarketingHeader` / `HeroDemo` / `OutcomePromises` / `BeforeAfterStrip` / `ProductOutcomes` + `ProductOutcomeTiles` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
-| App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)`, `app/(share)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin`, `/admin/feedback`, `/admin/feedback/:id`; **share**: `/share/c/:token` (same app chrome, no login redirect) |
+| App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)`, `app/(share)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin`, `/admin/usage`, `/admin/feedback`, `/admin/feedback/:id`; **share**: `/share/c/:token` (same app chrome, no login redirect) |
 | Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `CloseMobileSidebarOnNavigate` closes the mobile Sheet on route change and on `a[href]` taps while open; renderless `RestoreSession` leaf restores session without blocking layout/pages; `TermsAcceptanceGate` when `needs_terms_acceptance`; client `ProductTourHost` auto-starts the first-run tour; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
 | Share shell | `(share)/layout` | Same inset chrome as dashboard (`AppSidebar mode="share"` + `DashboardHeader` + `CloseMobileSidebarOnNavigate`); share mode keeps **Reports** / **Conversations** headings, lists owner reports via share token + the current shared chat only (no private lists, no New report / New chat); `BootstrapSession` soft-restores cookie for footer user/guest CTAs (no redirect); `SharedChatShell` uses `useDashboardHeader` + fixed `SharedChatAccessBadge` (“Ask and Add to report allowed”) |
 | Admin shell | `(admin)/layout` + `AdminSidebar` | Isolated from dashboard: `RequireAdmin` + shadcn `Sidebar` + `CloseMobileSidebarOnNavigate` + users + feedback tables; non-admins redirected to `/app` |
@@ -1086,6 +1086,9 @@ Alembic migration chain (high level):
 | Auth | GET | `/api/auth/me` | Bearer |
 | Auth | PATCH | `/api/auth/preferences` | Bearer (tour completed + terms accept/reject) |
 | Admin | GET | `/api/admin/users` | Bearer + `is_admin` (DB) |
+| Admin | GET | `/api/admin/usage/summary` | Bearer + `is_admin` (DB); COGS totals + p50/p90 + by path/model |
+| Admin | GET | `/api/admin/usage/users` | Bearer + `is_admin` (DB); per-user ask/cost rollup |
+| Admin | GET | `/api/admin/usage/runs` | Bearer + `is_admin` (DB); per-ask rows (`user_id`, `ask_path`, `limit`) |
 | Admin | GET | `/api/admin/feedback` | Bearer + `is_admin` (DB) |
 | Admin | GET/PATCH | `/api/admin/feedback/{id}` | Bearer + `is_admin` (DB); PATCH body `{ status }` |
 | Admin | GET | `/api/admin/conversations/{id}` | Bearer + `is_admin` (DB); read any conversation |
@@ -1129,9 +1132,10 @@ Interactive docs: `http://127.0.0.1:8000/api/docs`
 1. Account has `users.is_admin = true` (set in DB for now)  
 2. Log in → open `/admin` (separate layout + `AdminSidebar`, not the product chat shell)  
 3. `RequireAdmin` restores session; non-admins go to `/app`  
-4. Page loads `GET /api/admin/users` → shadcn table (name, email, status, role, joined)  
-5. Sidebar **Feedback** → `/admin/feedback` → list (when, user, reason, comment, status)  
-6. Open row → `/admin/feedback/:id` → full Q/A/comment + charts/verification code from flagged message + full conversation + status menu (top right)
+4. Page loads `GET /api/admin/users` → shadcn table (name, email, status, role, joined)
+5. Sidebar **Usage & COGS** → `/admin/usage` → summary cards (asks, server vs BYOK, avg/p50/p90) + path/model breakdowns + per-user + recent asks (`/api/admin/usage/*`)
+6. Sidebar **Feedback** → `/admin/feedback` → list (when, user, reason, comment, status)
+7. Open feedback row → `/admin/feedback/:id` → full Q/A/comment + charts/verification code from flagged message + full conversation + status menu (top right)
 
 ### Journey A4 — Feedback on an assistant answer
 
@@ -1286,11 +1290,12 @@ flowchart TB
 | Stop agents (composer Stop + server cancel on disconnect) | |
 | LangGraph checkpointer (Postgres / Memory) | |
 | LangSmith tracing hooks (`LANGSMITH_*`, `@traceable` on prep/sandbox/synth) | AgentTrace UI step durations; OpenTelemetry collector export |
-| Per-ask LLM usage metering (`usage/`: `llm_usage_runs` + `llm_usage_events`; factory proxies; fire-and-forget flush; `server_cost_usd` vs BYOK) | Admin usage dashboard; prep/OCR metering scope; live provider price sync; quotas |
+| Per-ask LLM usage metering (`usage/`: `llm_usage_runs` + `llm_usage_events`; factory proxies; fire-and-forget flush; `server_cost_usd` vs BYOK) | Prep/OCR metering scope; live provider price sync; quotas / plan limits |
+| Admin Usage & COGS (`/admin/usage` + `GET /api/admin/usage/summary\|users\|runs`; path/model/user/ask tables) | Date-range filters; CSV export; drill-down to `llm_usage_events` |
 | Rotating file logs (`logs/insight-flow.log`, `LOG_*` env) | Central log shipping / log UI |
 | In-process API read cache for DB list/detail GETs (`api_read_cache`, `API_READ_CACHE_*`) | Shared Redis/multi-worker cache if API scales horizontally |
 | JWT-only `get_current_user` (`sub`/`email`/`name`/`is_admin` claims; no DB) + `/auth/me` profile cache | Access-token denylist for instant revoke before `exp` |
-| Admin panel MVP (`/admin` + users + feedback list/detail; `GET/PATCH /api/admin/feedback` + `GET /api/admin/conversations/{id}`; `users.is_admin`; shadcn sidebar + tables) | More admin sections (runs, ingestion, system health); promote-admin UI |
+| Admin panel MVP (`/admin` + users + usage/COGS + feedback list/detail; `GET /api/admin/usage/*`; `GET/PATCH /api/admin/feedback` + `GET /api/admin/conversations/{id}`; `users.is_admin`; shadcn sidebar + tables) | More admin sections (ingestion, system health); promote-admin UI; usage date filters |
 | Answer feedback (`response_feedback` + status new/reviewed/ignored + `POST /api/feedback/responses`; owned-chat footer; admin detail page with full conversation; stream message id = DB id) | Share-page feedback; thumbs; filters on status |
 | Starter + follow-up suggestions | |
 | Zero-dep first-run product tour (`users.product_tour_completed` + Settings replay; force-open picker + prepare preview sheet; `data-tour` anchors) | Drive real Prepare sheet from an attached/demo CSV; live Add to Report when charts exist |

@@ -2,7 +2,12 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { ArrowLeftIcon, MessageSquareWarningIcon, UsersIcon } from "lucide-react"
+import {
+  ArrowLeftIcon,
+  ChartColumnIcon,
+  MessageSquareWarningIcon,
+  UsersIcon,
+} from "lucide-react"
 
 import { SiteLogo } from "@/components/site-logo"
 import { User } from "@/components/user"
@@ -24,6 +29,11 @@ const adminNavItems = [
     title: "Users",
     href: "/admin",
     icon: UsersIcon,
+  },
+  {
+    title: "Usage & COGS",
+    href: "/admin/usage",
+    icon: ChartColumnIcon,
   },
   {
     title: "Feedback",

@@ -213,6 +213,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Multi-frame pandas explorer (named aliases) + `used_documents` citation in answer meta
 - [x] LangSmith observability (`LANGSMITH_*` env, `apply_langsmith_env`, `@traceable` on pipeline/prep/sandbox/synthesizer)
 - [x] Per-ask LLM usage metering (`llm_usage_runs` / `llm_usage_events`; non-blocking AG-UI flush; server vs BYOK cost)
+- [x] Admin Usage & COGS UI + APIs (`/admin/usage`; summary / users / runs)
 - [x] Rotating file logs (`insight-flow-server/logs/insight-flow.log`, `LOG_*`; prepare-columns exceptions logged with traceback)
 - [x] In-process API read cache for DB list/detail GETs (`api_read_cache` / `API_READ_CACHE_*`; invalidate on writes)
 - [x] JWT-only `get_current_user` (`sub`/`email`/`name` claims; no DB) + `/auth/me` profile cache (`AUTH_USER_CACHE_TTL_SECONDS`)
