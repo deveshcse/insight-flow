@@ -7,6 +7,8 @@ from langchain_core.embeddings import Embeddings
 
 from app.core.config import Settings, get_settings
 from app.llm.resolve_key import resolve_api_credentials
+from app.usage.key_source import resolve_key_source
+from app.usage.meter_embeddings import wrap_embeddings
 
 
 def get_embeddings(*, settings: Settings | None = None) -> Embeddings:
@@ -25,9 +27,15 @@ def get_embeddings(*, settings: Settings | None = None) -> Embeddings:
 
     model = (settings.embedding_model or "models/gemini-embedding-001").strip()
     dimensions = int(settings.embedding_dimensions or 768)
-    return GoogleGenerativeAIEmbeddings(
+    embeddings = GoogleGenerativeAIEmbeddings(
         model=model,
         google_api_key=api_key,
         # Keep PDF chunk vectors compact and match document_chunks.embedding.
         output_dimensionality=dimensions,
+    )
+    return wrap_embeddings(
+        embeddings,
+        provider="google",
+        model_name=model,
+        key_source=resolve_key_source("google"),
     )

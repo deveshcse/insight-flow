@@ -11,6 +11,7 @@ from app.documents.models import Document, DocumentColumn
 from app.feedback.models import ResponseFeedback
 from app.reports.models import Report, ReportItem
 from app.settings.models import UserLlmCredential
+from app.usage.models import LlmUsageEvent, LlmUsageRun
 
 __all__ = [
     "User",
@@ -27,4 +28,6 @@ __all__ = [
     "ReportItem",
     "ResponseFeedback",
     "UserLlmCredential",
+    "LlmUsageRun",
+    "LlmUsageEvent",
 ]

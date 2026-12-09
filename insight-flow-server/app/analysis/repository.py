@@ -172,6 +172,15 @@ async def add_message(
     invalidate_conversations(
         conversation.user_id, conversation_id=conversation.id
     )
+    if role == "assistant":
+        try:
+            from app.usage import note_usage_assistant_message
+
+            note_usage_assistant_message(
+                message.id, conversation_id=conversation.id
+            )
+        except Exception:  # noqa: BLE001
+            pass
     return message
 
 

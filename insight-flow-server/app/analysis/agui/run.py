@@ -5,45 +5,23 @@ from __future__ import annotations
 import threading
 from collections.abc import AsyncIterator
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
-from ag_ui.core import RunErrorEvent, RunStartedEvent
+from ag_ui.core import RunErrorEvent
 from ag_ui.core.types import RunAgentInput
 from ag_ui.encoder import EventEncoder
-from fastapi import HTTPException, Request, status
+from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.intent import classify_question_intent
+from app.analysis.agui.context import AguiRunContext
+from app.analysis.agui.parse import forwarded_props, resume_command_value
+from app.analysis.agui.run_dispatch import dispatch_agui_run
+from app.analysis.agui.run_helpers import friendly_run_error
+from app.analysis.agui.steps import StepTracker
+from app.auth.models import User
 from app.llm.runtime import llm_override_scope
 from app.llm.user_credentials import resolve_user_llm_credentials
-from app.auth.models import User
-from app.analysis.memory import find_reusable_answer
-from app.analysis.agui.chat_path import stream_conversational_path
-from app.analysis.agui.context import AguiRunContext
-from app.analysis.agui.finalize import (
-    stream_gate_cancelled,
-    stream_interrupt,
-)
-from app.analysis.agui.graph_stream import stream_graph_updates
-from app.analysis.agui.parse import (
-    forwarded_props,
-    parse_document_ids,
-    resume_command_value,
-)
-from app.analysis.agui.pdf_rag_path import stream_pdf_rag_path
-from app.analysis.agui.prepare import prepare_new_ask, prepare_resume
-from app.analysis.agui.reuse_path import stream_reuse_path
-from app.analysis.agui.run_helpers import (
-    emit_run_meta,
-    friendly_run_error,
-)
-from app.analysis.agui.steps import StepTracker
-from app.analysis.agui.suggest_path import stream_suggestion_path
-from app.analysis.agui.synthesizer import stream_synthesizer
-from app.analysis.conversation_docs import (
-    docs_to_frame_inputs,
-    load_ask_docs_for_user,
-)
+from app.usage import begin_usage_run, reset_usage_run, schedule_usage_flush
 
 
 async def stream_agui_run(
@@ -88,110 +66,43 @@ async def stream_agui_run(
         llm_keys_by_provider=llm_keys_by_provider,
     )
 
-    with llm_override_scope(
-        llm_provider,
-        llm_model,
-        api_key=llm_api_key,
-        extras=llm_extras,
-        keys_by_provider=llm_keys_by_provider,
-    ):
-        try:
-            document_ids = parse_document_ids(props)
-            if not document_ids:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="document_ids or document_id is required in forwardedProps",
-                )
-            if props.get("conversation_id"):
-                ctx.conversation_id = UUID(str(props["conversation_id"]))
+    usage_token = begin_usage_run(
+        run_id=ctx.run_id,
+        user_id=user.id,
+        primary_provider=llm_provider,
+        primary_model=llm_model,
+    )
+    try:
+        with llm_override_scope(
+            llm_provider,
+            llm_model,
+            api_key=llm_api_key,
+            extras=llm_extras,
+            keys_by_provider=llm_keys_by_provider,
+        ):
+            try:
+                async for chunk in dispatch_agui_run(ctx):
+                    yield chunk
+            except Exception as exc:  # noqa: BLE001
+                from fastapi import HTTPException
 
-            ask_mode, ctx.docs = await load_ask_docs_for_user(
-                session, user=user, document_ids=document_ids
-            )
-            ctx.primary = ctx.docs[0]
-            ctx.frame_inputs = (
-                docs_to_frame_inputs(ctx.docs) if ask_mode == "csv" else []
-            )
-
-            if ctx.is_resume:
-                if ask_mode != "csv":
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Resume is only supported for CSV analysis runs",
+                if isinstance(exc, HTTPException):
+                    detail = (
+                        exc.detail if isinstance(exc.detail, str) else str(exc.detail)
                     )
-                await prepare_resume(ctx)
-                yield encode(
-                    RunStartedEvent(
-                        thread_id=ctx.thread_id,
-                        run_id=ctx.run_id,
-                        input=input_data,
+                    detail = friendly_run_error(detail)
+                    for chunk in tracker.close_all(detail=detail):
+                        yield chunk
+                    yield encode(
+                        RunErrorEvent(message=detail, code=str(exc.status_code))
                     )
-                )
-                yield encode(emit_run_meta(ctx))
-                for chunk in tracker.start(
-                    "approval_gate", detail="Resuming after approval…"
-                ):
-                    yield chunk
-            else:
-                await prepare_new_ask(ctx)
-                yield encode(
-                    RunStartedEvent(
-                        thread_id=ctx.thread_id,
-                        run_id=ctx.run_id,
-                        input=input_data,
+                else:
+                    detail = friendly_run_error(str(exc) or exc.__class__.__name__)
+                    for chunk in tracker.close_all(detail=detail):
+                        yield chunk
+                    yield encode(
+                        RunErrorEvent(message=detail, code="analysis_failed")
                     )
-                )
-                yield encode(emit_run_meta(ctx))
-                intent = classify_question_intent(ctx.question)
-                if intent == "conversational":
-                    async for chunk in stream_conversational_path(ctx):
-                        yield chunk
-                    return
-                if intent == "suggest_questions":
-                    async for chunk in stream_suggestion_path(ctx):
-                        yield chunk
-                    return
-                prior = await find_reusable_answer(
-                    ctx.session,
-                    conversation_id=ctx.conversation.id,
-                    question=ctx.question,
-                )
-                if prior:
-                    async for chunk in stream_reuse_path(ctx, prior):
-                        yield chunk
-                    return
-                if ask_mode == "pdf":
-                    async for chunk in stream_pdf_rag_path(ctx):
-                        yield chunk
-                    return
-                for chunk in tracker.start(
-                    "data_prep",
-                    detail="Loading CSVs · applying cached STEP 0 profile…",
-                ):
-                    yield chunk
-
-            async for chunk in stream_graph_updates(ctx):
-                yield chunk
-            if ctx.run_completed:
-                return
-            if ctx.interrupt_payload is not None:
-                async for chunk in stream_interrupt(ctx):
-                    yield chunk
-                return
-            if ctx.final_state.get("hitl_approved") is False:
-                async for chunk in stream_gate_cancelled(ctx):
-                    yield chunk
-                return
-            async for chunk in stream_synthesizer(ctx):
-                yield chunk
-        except HTTPException as exc:
-            detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
-            detail = friendly_run_error(detail)
-            for chunk in tracker.close_all(detail=detail):
-                yield chunk
-            yield encode(RunErrorEvent(message=detail, code=str(exc.status_code)))
-        except Exception as exc:  # noqa: BLE001
-            detail = friendly_run_error(str(exc) or exc.__class__.__name__)
-            for chunk in tracker.close_all(detail=detail):
-                yield chunk
-            yield encode(RunErrorEvent(message=detail, code="analysis_failed"))
+    finally:
+        schedule_usage_flush()
+        reset_usage_run(usage_token)

@@ -29,6 +29,7 @@ Related docs:
 | AG-UI / streaming events | §11, §16 |
 | Conversations / message `meta` / memory / share links | §12, §14, §15, §16 |
 | Answer feedback (≠ user reports) | §6, §14, §15, §16, §18 |
+| LLM usage / per-ask COGS metering | §3, §10, §14, §18 |
 | Charts / suggestions | §13 |
 | DB models / migrations | §14 |
 | HTTP routes / request shapes | §15 |
@@ -197,14 +198,15 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `analysis/` | Chat/ask REST + AG-UI SSE (`agui/`) + conversations/memory + **share** (`share_*`, public token view/ask) + `analysis/tests/` |
 | `reports/` | User-owned reports and chart items (pin charts — not answer quality feedback) |
 | `feedback/` | Per-answer user feedback (`response_feedback`); owned-chat submit + admin list |
+| `usage/` | Non-blocking per-ask LLM COGS (`llm_usage_runs` + `llm_usage_events`); factory meters + AG-UI flush |
 | `settings/` | BYOK LLM credentials (`/api/settings/llm-credentials`) |
 | `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions (shared by analysis) |
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
-| `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure) |
+| `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure); meters via `usage/` wrappers |
 | `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`), **API errors** (`problem_details.py` + `errors.py` + `db_connectivity.py`: RFC 9457–style envelope) |
 | `db/` | Async engine + session |
 | `models/` | Thin re-export registry for Alembic / SQLAlchemy metadata imports |
-| Feature tests | Colocated under `app/<feature>/tests/` (pytest `testpaths = ["app"]`). Examples: `analysis/tests/`, `documents/tests/`, `agents/tests/`, `connectors/tests/quality/`, `core/tests/` |
+| Feature tests | Colocated under `app/<feature>/tests/` (pytest `testpaths = ["app"]`). Examples: `analysis/tests/`, `documents/tests/`, `agents/tests/`, `connectors/tests/quality/`, `core/tests/`, `usage/tests/` |
 
 ### Client features (`insight-flow-client/src/`)
 
@@ -593,6 +595,7 @@ Important implementation details:
 - Checkpointer: `agents/checkpointer.py` — prefers **PostgresSaver** (`LANGGRAPH_CHECKPOINT=postgres`, same DB as the app) and falls back to **MemorySaver**.
 - LLM: `llm/provider.py` → `get_chat_model()` from `DEFAULT_LLM_PROVIDER` / `DEFAULT_LLM_MODEL` plus request-scoped BYOK (`llm/runtime` ContextVars). Providers: Google, OpenAI, Anthropic, Groq, OpenRouter, Mistral, Azure (key + endpoint). User stored key wins over server env for that provider.
 - **LangSmith (optional):** with `LANGSMITH_TRACING=true` + `LANGSMITH_API_KEY` (prefer Tracing Only `lsv2_tr_…`), LangGraph/LangChain auto-trace node + LLM spans. Extra `@traceable` spans: `csv_qa_pipeline` / `csv_qa_invoke` (`agents/graph.py`), `data_prep_load_frames`, `pandas_sandbox` (`connectors/pandas_explorer.py`), `synthesizer_stream` (`agents/nodes.py`). Boot calls `apply_langsmith_env()` so Settings `.env` values reach `os.environ` for the SDK. Inputs redact CSV bytes / DataFrames via `observability/tracing.py`.
+- **Per-ask usage metering (product COGS):** `app/usage/` buffers chat/embed calls in a ContextVar during AG-UI (`begin_usage_run` in `analysis/agui/run.py`). `get_chat_model` / `get_embeddings` return thin proxies that append token/cost drafts only when a run is bound (no-op otherwise; never raises into generation). On run end, `schedule_usage_flush` fire-and-forgets into a **new** DB session (`llm_usage_runs` rollup + `llm_usage_events` rows). Assistant `message_id` is linked from `analysis.repository.add_message` when role is assistant. Failures are logged and dropped — answer SSE is never blocked.
 
 ### Shared state (`CsvQAState`)
 
@@ -894,6 +897,11 @@ erDiagram
   users ||--o{ response_feedback : submits
   conversations ||--o{ response_feedback : about
   conversation_messages ||--o{ response_feedback : targets
+  users ||--o{ llm_usage_runs : incurs
+  conversations ||--o{ llm_usage_runs : about
+  conversation_messages ||--o{ llm_usage_runs : answers
+  llm_usage_runs ||--o{ llm_usage_events : details
+  users ||--o{ llm_usage_events : incurs
   reports ||--o{ report_items : contains
 
   users {
@@ -1004,7 +1012,46 @@ erDiagram
     text question_snapshot
     string status
   }
+
+  llm_usage_runs {
+    uuid id PK
+    string run_id
+    uuid user_id FK
+    uuid conversation_id FK
+    uuid message_id FK
+    string ask_path
+    string primary_provider
+    string primary_model
+    int chat_call_count
+    int embed_call_count
+    int input_tokens
+    int output_tokens
+    int total_tokens
+    numeric estimated_cost_usd
+    numeric server_cost_usd
+    numeric byok_cost_usd
+  }
+
+  llm_usage_events {
+    uuid id PK
+    uuid usage_run_id FK
+    string run_id
+    uuid user_id FK
+    uuid conversation_id FK
+    uuid message_id FK
+    string call_kind
+    string provider
+    string model
+    string key_source
+    int input_tokens
+    int output_tokens
+    int total_tokens
+    numeric estimated_cost_usd
+    int latency_ms
+  }
 ```
+
+**Usage tables (subscription COGS):** `llm_usage_runs` = one rollup row per AG-UI ask segment (`ask_path`: `csv` \| `pdf` \| `chat` \| `reuse` \| `suggest`; `server_cost_usd` vs `byok_cost_usd`). `llm_usage_events` = one row per chat/embedding call for drill-down. Approximate USD from `usage/pricing.py` (not an invoice). Query examples: `AVG/PERCENTILE server_cost_usd GROUP BY ask_path`; per-user monthly `SUM(server_cost_usd)`.
 
 Alembic migration chain (high level):
 
@@ -1025,6 +1072,7 @@ Alembic migration chain (high level):
 15. `conversation_shares` (opaque public conversation links)
 16. `report_items.chart_id` + `document_id` / `document_name` (dedupe + source file label; unique on report+message+chart when set)
 17. `response_feedback` (per-answer user feedback; unique user+message; `status` new/reviewed/ignored)
+18. `llm_usage_runs` + `llm_usage_events` (per-ask COGS rollup + per-call detail; non-blocking flush)
 
 
 ---
@@ -1238,6 +1286,7 @@ flowchart TB
 | Stop agents (composer Stop + server cancel on disconnect) | |
 | LangGraph checkpointer (Postgres / Memory) | |
 | LangSmith tracing hooks (`LANGSMITH_*`, `@traceable` on prep/sandbox/synth) | AgentTrace UI step durations; OpenTelemetry collector export |
+| Per-ask LLM usage metering (`usage/`: `llm_usage_runs` + `llm_usage_events`; factory proxies; fire-and-forget flush; `server_cost_usd` vs BYOK) | Admin usage dashboard; prep/OCR metering scope; live provider price sync; quotas |
 | Rotating file logs (`logs/insight-flow.log`, `LOG_*` env) | Central log shipping / log UI |
 | In-process API read cache for DB list/detail GETs (`api_read_cache`, `API_READ_CACHE_*`) | Shared Redis/multi-worker cache if API scales horizontally |
 | JWT-only `get_current_user` (`sub`/`email`/`name`/`is_admin` claims; no DB) + `/auth/me` profile cache | Access-token denylist for instant revoke before `exp` |
@@ -1378,6 +1427,7 @@ Optional LangSmith latency tracing:
 | **Product tour** | Zero-dep dashboard spotlight (`data-tour`); optimistic `product_tour_completed` on Skip/Done then prefs PATCH; replay from Settings |
 | **TERMS_VERSION** | Server setting; bump to force `needs_terms_acceptance` until Accept |
 | **LangSmith** | Optional cloud traces for LangGraph/LLM latency (`LANGSMITH_TRACING`) |
+| **llm_usage_runs / events** | Tabular per-ask COGS rollup + per-call detail (`app/usage/`; non-blocking) |
 
 ---
 

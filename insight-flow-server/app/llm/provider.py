@@ -9,6 +9,8 @@ from app.core.config import Settings, get_settings
 from app.llm.providers import normalize_provider
 from app.llm.resolve_key import resolve_api_credentials
 from app.llm.runtime import get_override
+from app.usage.key_source import resolve_key_source
+from app.usage.meter_chat import wrap_chat_model
 
 
 def get_chat_model(
@@ -30,7 +32,41 @@ def get_chat_model(
         model or override_model or settings.default_llm_model or ""
     ).strip()
     api_key, extras = resolve_api_credentials(chosen, settings=settings)
+    llm = _build_chat_model(
+        chosen,
+        model_name=model_name,
+        api_key=api_key,
+        extras=extras,
+        temperature=temperature,
+    )
+    return wrap_chat_model(
+        llm,
+        provider=chosen,
+        model_name=model_name or _default_model_name(chosen),
+        key_source=resolve_key_source(chosen),
+    )
 
+
+def _default_model_name(provider: str) -> str:
+    return {
+        "google": "gemini-3.1-flash-lite",
+        "openai": "gpt-4o-mini",
+        "anthropic": "claude-sonnet-4-5",
+        "groq": "llama-3.3-70b-versatile",
+        "openrouter": "qwen/qwen4-max",
+        "mistral": "mistral-small-latest",
+        "azure": "deployment",
+    }.get(provider, "unknown")
+
+
+def _build_chat_model(
+    chosen: str,
+    *,
+    model_name: str,
+    api_key: str,
+    extras: dict[str, str],
+    temperature: float,
+) -> BaseChatModel:
     if chosen == "google":
         from langchain_google_genai import ChatGoogleGenerativeAI
 
