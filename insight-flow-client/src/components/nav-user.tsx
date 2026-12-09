@@ -45,8 +45,10 @@ export function NavUser({
     avatar: string
   }
 }) {
-  const { isMobile } = useSidebar()
+  const { isMobile, setOpenMobile } = useSidebar()
   const logout = useLogout()
+
+  const closeMobileSidebar = () => setOpenMobile(false)
 
   return (
     <SidebarMenu>
@@ -92,14 +94,17 @@ export function NavUser({
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <Link href="/app/settings">
+              <Link href="/app/settings" onClick={closeMobileSidebar}>
                 <SettingsIcon />
                 Settings
               </Link>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              onSelect={() => logout.mutate()}
+              onSelect={() => {
+                closeMobileSidebar()
+                logout.mutate()
+              }}
               disabled={logout.isPending}
             >
               <LogOutIcon />

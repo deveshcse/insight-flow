@@ -214,14 +214,14 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Analysis | `features/analysis/` | Chat shell, AG-UI hook (`hooks/use-agui-run` + `hooks/agui/*`), charts, suggestions, conversations, **share link** (`ConversationShareMenu` + public `SharedChatShell` / `SharedChatLinkExpired` at `/share/c/:token` inside app chrome); share URL helper `lib/absolute-share-url` |
 | Client unit tests | colocated `*.test.ts(x)` under `src/` | Vitest + jsdom + Testing Library; `npm test` / `npm run test:watch`; prefer pure helpers / query keys / parsers (not e2e) |
 | Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; key forms only for non-server providers (and saved user keys); server defaults listed read-only; **Replay walkthrough** (`ReplayTourCard`) |
-| Product tour | `features/product-tour/` | Zero-dependency first-run spotlight tour (`ProductTourHost` in dashboard layout); steps + `data-tour` anchors; Zustand active state; completion on `users.product_tour_completed` via `PATCH /auth/preferences` (multi-device) |
+| Product tour | `features/product-tour/` | Zero-dependency first-run spotlight tour (`ProductTourHost` in dashboard layout); steps + `data-tour` anchors; Zustand active state; Skip/Done optimistically sets `product_tour_completed` on auth store + session query before `PATCH /auth/preferences` (prevents auto-start reopen) |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu, report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm) |
 | Marketing | `features/marketing/` | Outcome-oriented landing (`MarketingHeader` / `HeroDemo` / `OutcomePromises` / `BeforeAfterStrip` / `ProductOutcomes` + `ProductOutcomeTiles` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)`, `app/(share)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`; admin: `/admin`; **share**: `/share/c/:token` (same app chrome, no login redirect) |
-| Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `RestoreSession` leaf restores session without blocking layout/pages; `TermsAcceptanceGate` when `needs_terms_acceptance`; client `ProductTourHost` auto-starts the first-run tour; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
-| Share shell | `(share)/layout` | Same inset chrome as dashboard (`AppSidebar mode="share"` + `DashboardHeader`); share mode keeps **Reports** / **Conversations** headings, lists owner reports via share token + the current shared chat only (no private lists, no New report / New chat); `BootstrapSession` soft-restores cookie for footer user/guest CTAs (no redirect); `SharedChatShell` uses `useDashboardHeader` + fixed `SharedChatAccessBadge` (“Ask and Add to report allowed”) |
-| Admin shell | `(admin)/layout` + `AdminSidebar` | Isolated from dashboard: `RequireAdmin` + shadcn `Sidebar` + users table; non-admins redirected to `/app` |
-| Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell (`mode="app"|"share"`) + CSR `NavReports` / `NavConversations` / `NavSharedReportItems` / `User`→`NavUser` (or `SidebarGuestFooter` when logged out), prompt composer, shadcn primitives (`table`, `sidebar`, …) |
+| Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf); renderless `CloseMobileSidebarOnNavigate` closes the mobile Sheet on route change and on `a[href]` taps while open; renderless `RestoreSession` leaf restores session without blocking layout/pages; `TermsAcceptanceGate` when `needs_terms_acceptance`; client `ProductTourHost` auto-starts the first-run tour; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
+| Share shell | `(share)/layout` | Same inset chrome as dashboard (`AppSidebar mode="share"` + `DashboardHeader` + `CloseMobileSidebarOnNavigate`); share mode keeps **Reports** / **Conversations** headings, lists owner reports via share token + the current shared chat only (no private lists, no New report / New chat); `BootstrapSession` soft-restores cookie for footer user/guest CTAs (no redirect); `SharedChatShell` uses `useDashboardHeader` + fixed `SharedChatAccessBadge` (“Ask and Add to report allowed”) |
+| Admin shell | `(admin)/layout` + `AdminSidebar` | Isolated from dashboard: `RequireAdmin` + shadcn `Sidebar` + `CloseMobileSidebarOnNavigate` + users table; non-admins redirected to `/app` |
+| Shared UI | `components/` | `SiteLogo`, SSR `DashboardHeader` + CSR `DashboardHeaderTitle`, SSR `AppSidebar` shell (`mode="app"|"share"`) + CSR `CloseMobileSidebarOnNavigate` / `NavReports` / `NavConversations` / `NavSharedReportItems` / `User`→`NavUser` (or `SidebarGuestFooter` when logged out), prompt composer, shadcn primitives (`table`, `sidebar`, …) |
 
 Pattern on both sides: **Route → Service/Hook → Repository/API → Model/DTO**.
 
@@ -341,12 +341,12 @@ flowchart TB
 | Refresh token | HTTP-only cookie from API |
 | Session restore | `AuthBootstrap` + renderless dashboard `RestoreSession` (redirect on failure) or share `BootstrapSession` (no redirect) → shared `refreshAccessToken`; `useAuthenticatedQuery` waits only while bootstrap is pending, then fires with token or stays idle for guests |
 | Token renewal | Shared single-flight refresh (`features/auth/lib/refresh-access-token.ts`); axios 401 + AG-UI preflight + bootstrap all use it |
-| Shell SSR | `AppSidebar` and `DashboardHeader` are Server Components; only dynamic leaves (`DashboardHeaderTitle`, `NavReports`, `NavConversations`, `User`, `RestoreSession`, `ProductTourHost`) are Client Components |
+| Shell SSR | `AppSidebar` and `DashboardHeader` are Server Components; only dynamic leaves (`DashboardHeaderTitle`, `NavReports`, `NavConversations`, `User`, `RestoreSession`, `ProductTourHost`, `CloseMobileSidebarOnNavigate`) are Client Components; mobile sidebar Sheet closes on navigate / link tap so actions don’t look stuck behind the drawer |
 | Route protection | Client-side gate (not edge middleware). `proxy.ts` is currently a passthrough |
 | Chat path | **AG-UI streaming** via `useChatAsk` → `useAguiRun` (REST `ask` exists but UI doesn’t use it) |
 | Chat shell split | `useChatAttachments`, `useMergeChatMessages`, `ChatThread` / `ChatThreadSkeleton` / `ChatEmptyState` keep `chat-shell.tsx` thin |
 | AG-UI client split | `useAguiRun` orchestrates state; `hooks/agui/` owns ask/resume, SSE subscriber pieces, cache seed (≤200 lines each) |
-| Product tour | Zero-dep spotlight (`features/product-tour/`): attach step force-opens document picker (`attach-uploader`); prepare step shows `TourPreparePreviewSheet`; also composer / Add to Report / Reports anchors; target box via `useSyncExternalStore` (`useTourTargetRect`); completion via `users.product_tour_completed` + `PATCH /auth/preferences`; Settings **Start tour** replays |
+| Product tour | Zero-dep spotlight (`features/product-tour/`): attach step force-opens document picker (`attach-uploader`); prepare step shows `TourPreparePreviewSheet`; also composer / Add to Report / Reports anchors; target box via `useSyncExternalStore` (`useTourTargetRect`); Skip/Done syncs `product_tour_completed` locally (Zustand + session query) then `PATCH /auth/preferences`; Settings **Start tour** replays |
 | Terms acceptance | `users.terms_accepted_version` / `terms_accepted_at` vs Settings `TERMS_VERSION`; register requires `accept_terms`; dashboard `TermsAcceptanceGate` accept/reject; reject clears acceptance + revokes refresh tokens |
 | Unit tests | Vitest only (no Playwright/Cypress yet). Colocate next to pure modules (`query-keys`, `chart-spec`, `conversation-documents`, `absolute-share-url`, `tour-card-position`). Scope: regression on shared logic — not full UI/e2e |
 | Reports | Sidebar `NavReports` (collapsible; **+** creates and opens `/app/reports/:id`; permanent ⋯ → Export dialog (format Select, PDF default + download) or Delete with name confirm); no separate list page; chat **Add to Report** creates only when none exist, otherwise picks from the list |
@@ -1075,7 +1075,7 @@ flowchart TB
 1. Logged-in user lands on `/app*` with `users.product_tour_completed = false` (and terms already accepted)  
 2. `ProductTourHost` waits for `/auth/me`, then starts `useProductTourStore` after a short delay  
 3. Spotlight steps (welcome → attach → prepare → ask → Add to Report → Reports): attach force-opens the real document picker; prepare opens a static `TourPreparePreviewSheet`; other steps use `data-tour` or a centered tip if missing  
-4. Skip / Done / Esc → `PATCH /auth/preferences` `{ product_tour_completed: true }` (syncs across devices); **Settings → Start tour** sets it false and replays  
+4. Skip / Done / Esc → optimistically set `product_tour_completed` on auth store + React Query session (so `ProductTourHost` does not auto-restart), then `PATCH /auth/preferences` `{ product_tour_completed: true }`; **Settings → Start tour** sets it false and replays  
 
 ### Journey A1b — Terms re-acceptance
 
@@ -1333,7 +1333,7 @@ Optional LangSmith latency tracing:
 | **Auth user cache** | Short-TTL profile snapshot for `GET /auth/me` only |
 | **JWT identity** | Protected routes trust signed access claims (`sub`/`email`/`is_admin`) until `exp` |
 | **Admin** | Staff-only `/admin` UI + `/api/admin/*`; gated by `users.is_admin` (DB on API) |
-| **Product tour** | Zero-dep dashboard spotlight (`data-tour`); completion on `users.product_tour_completed`; replay from Settings |
+| **Product tour** | Zero-dep dashboard spotlight (`data-tour`); optimistic `product_tour_completed` on Skip/Done then prefs PATCH; replay from Settings |
 | **TERMS_VERSION** | Server setting; bump to force `needs_terms_acceptance` until Accept |
 | **LangSmith** | Optional cloud traces for LangGraph/LLM latency (`LANGSMITH_TRACING`) |
 

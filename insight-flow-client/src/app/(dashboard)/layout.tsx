@@ -1,4 +1,5 @@
 import { AppSidebar } from "@/components/app-sidebar"
+import { CloseMobileSidebarOnNavigate } from "@/components/close-mobile-sidebar-on-navigate"
 import { DashboardHeader } from "@/components/dashboard-header"
 import {
   SidebarInset,
@@ -15,6 +16,7 @@ export default function DashboardLayout({
 }) {
   return (
     <SidebarProvider>
+      <CloseMobileSidebarOnNavigate />
       <RestoreSession />
       <TermsAcceptanceGate />
       <ProductTourHost />

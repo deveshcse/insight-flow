@@ -1,4 +1,5 @@
 import { AppSidebar } from "@/components/app-sidebar"
+import { CloseMobileSidebarOnNavigate } from "@/components/close-mobile-sidebar-on-navigate"
 import { DashboardHeader } from "@/components/dashboard-header"
 import {
   SidebarInset,
@@ -17,6 +18,7 @@ export default function ShareLayout({
 }) {
   return (
     <SidebarProvider>
+      <CloseMobileSidebarOnNavigate />
       <BootstrapSession />
       <AppSidebar mode="share" />
       <SidebarInset className="relative min-h-0 overflow-hidden md:h-[calc(100svh-1rem)]">

@@ -23,6 +23,7 @@ import {
   SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuItem,
+  useSidebar,
 } from "@/components/ui/sidebar"
 import { NavSharedReportItems } from "@/components/nav-shared-report-items"
 import { NavReportItem } from "@/features/reports/components/nav-report-item"
@@ -39,6 +40,7 @@ type NavReportsProps = {
 
 export function NavReports({ shareMode = false }: NavReportsProps) {
   const router = useRouter()
+  const { setOpenMobile } = useSidebar()
   const [open, setOpen] = useState(true)
   const [createOpen, setCreateOpen] = useState(false)
   const [title, setTitle] = useState("")
@@ -55,6 +57,7 @@ export function NavReports({ shareMode = false }: NavReportsProps) {
       setCreateOpen(false)
       setTitle("")
       setOpen(true)
+      setOpenMobile(false)
       toast.success("Report created")
       router.push(`/app/reports/${report.id}`)
     } catch {
