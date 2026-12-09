@@ -206,7 +206,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Recharts dynamic renderer (`AnalysisVisuals`)
 - [x] `reports` / `report_items` tables + user-owned CRUD (`/reports`)
 - [x] Frontend reports sidebar + `/app/reports/[id]` (no separate list page)
-- [x] Add to Report on chat charts (create/pick → immediate add; question shown above chart title; `message_id`+`chart_id` dedupe; source `document_id`/`document_name` on items)
+- [x] Add to Report on chat charts (create/pick → immediate add; question shown above chart title; duplicate `message_id`+`chart_id` → Already added toast; source `document_id`/`document_name` on items)
 - [x] Sidebar report ⋯ menu (Delete with name confirm; Export dialog)
 - [x] Report PDF export (`ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; more formats later)
 

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { CheckIcon, FilePlus2Icon, LoaderCircleIcon } from "lucide-react"
+import { FilePlus2Icon, LoaderCircleIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -43,9 +43,6 @@ export function AddToReportMenu({
     isLoading,
     busy,
     hasReports,
-    chartId,
-    isOnAnyReport,
-    showAsAdded,
     pendingReportId,
     addTo,
     createAndAdd,
@@ -57,23 +54,8 @@ export function AddToReportMenu({
     explorerCode,
     documentId,
     documentName,
+    menuOpen: open,
   })
-
-  if (showAsAdded) {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-7 shrink-0 gap-1.5 text-xs"
-        disabled
-        data-tour="add-to-report"
-      >
-        <CheckIcon className="size-3.5" />
-        Added
-      </Button>
-    )
-  }
 
   return (
     <Popover
@@ -95,18 +77,14 @@ export function AddToReportMenu({
         >
           {busy ? (
             <LoaderCircleIcon className="size-3.5 animate-spin" />
-          ) : isOnAnyReport ? (
-            <CheckIcon className="size-3.5" />
           ) : (
             <FilePlus2Icon className="size-3.5" />
           )}
-          {busy ? "Saving…" : isOnAnyReport ? "Added" : "Add to Report"}
+          {busy ? "Saving…" : "Add to Report"}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 gap-2 p-3">
-        <p className="text-xs font-medium text-foreground">
-          {isOnAnyReport ? "Also add to" : "Add to report"}
-        </p>
+        <p className="text-xs font-medium text-foreground">Add to report</p>
         {isLoading ? (
           <ReportLoading label="Loading reports…" size="sm" className="py-3" />
         ) : !hasReports ? (
@@ -131,8 +109,6 @@ export function AddToReportMenu({
             reports={reports}
             busy={busy}
             pendingReportId={pendingReportId}
-            messageId={messageId}
-            chartId={chartId}
             onAdd={(reportId, reportTitle) => {
               void addTo(reportId, reportTitle).then((ok) => {
                 if (ok) {

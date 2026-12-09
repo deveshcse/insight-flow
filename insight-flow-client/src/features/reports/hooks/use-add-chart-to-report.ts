@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { isAxiosError } from "axios"
 import { toast } from "sonner"
 
 import { useShareSession } from "@/features/analysis/share-session"
@@ -14,11 +15,7 @@ import {
   useSharedReportMutations,
   useSharedReports,
 } from "@/features/reports/hooks/use-share-report-mutations"
-import {
-  chartCanAddToMoreReports,
-  chartIsOnAnyReport,
-  reportHasChart,
-} from "@/features/reports/lib/chart-membership"
+import { reportHasChart } from "@/features/reports/lib/chart-membership"
 import { resolveChartReportTitle } from "@/features/reports/lib/title"
 
 type UseAddChartToReportArgs = {
@@ -29,6 +26,11 @@ type UseAddChartToReportArgs = {
   explorerCode?: string | null
   documentId?: string | null
   documentName?: string | null
+  menuOpen: boolean
+}
+
+function isAlreadyAddedError(error: unknown): boolean {
+  return isAxiosError(error) && error.response?.status === 409
 }
 
 export function useAddChartToReport({
@@ -39,14 +41,18 @@ export function useAddChartToReport({
   explorerCode,
   documentId,
   documentName,
+  menuOpen,
 }: UseAddChartToReportArgs) {
   const router = useRouter()
   const share = useShareSession()
   const shareToken = share?.shareToken ?? null
   const [pendingReportId, setPendingReportId] = useState<string | null>(null)
 
-  const ownedReports = useReports(!shareToken)
-  const sharedReports = useSharedReports(shareToken, Boolean(shareToken))
+  const ownedReports = useReports(menuOpen && !shareToken)
+  const sharedReports = useSharedReports(
+    shareToken,
+    menuOpen && Boolean(shareToken)
+  )
   const ownedMutations = useReportMutations()
   const sharedMutations = useSharedReportMutations(shareToken || "")
 
@@ -60,12 +66,13 @@ export function useAddChartToReport({
   const addItem = shareToken ? sharedMutations.addItem : ownedMutations.addItem
   const busy = create.isPending || addItem.isPending
   const chartId = (chart.id || "").trim() || null
-  const isOnAnyReport = chartIsOnAnyReport(reports, messageId, chartId)
-  const canAddToMore = chartCanAddToMoreReports(reports, messageId, chartId)
 
   const addTo = async (reportId: string, reportTitle: string) => {
     const target = reports.find((report) => report.id === reportId)
-    if (target && reportHasChart(target, messageId, chartId)) return
+    if (target && reportHasChart(target, messageId, chartId)) {
+      toast.message(`Already added to ${reportTitle}`)
+      return false
+    }
     setPendingReportId(reportId)
     try {
       await addItem.mutateAsync({
@@ -93,8 +100,12 @@ export function useAddChartToReport({
         })
       }
       return true
-    } catch {
-      toast.error("Could not add chart to report")
+    } catch (error) {
+      if (isAlreadyAddedError(error)) {
+        toast.message(`Already added to ${reportTitle}`)
+      } else {
+        toast.error("Could not add chart to report")
+      }
       return false
     } finally {
       setPendingReportId(null)
@@ -120,10 +131,6 @@ export function useAddChartToReport({
     isLoading,
     busy,
     hasReports: reports.length > 0,
-    chartId,
-    isOnAnyReport,
-    canAddToMore,
-    showAsAdded: isOnAnyReport && !canAddToMore,
     pendingReportId,
     addTo,
     createAndAdd,
