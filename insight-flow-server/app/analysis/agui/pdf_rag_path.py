@@ -16,11 +16,12 @@ from ag_ui.core import (
 
 from app.core.config import get_settings
 from app.llm.embeddings import get_embeddings
-from app.llm.runtime import llm_override_scope
 from app.documents import chunks as chunk_repo
 from app.analysis.agui.context import AguiRunContext
 from app.analysis.agui.persist import persist_assistant_and_finish
 from app.analysis.agui.steps import STEP_PROGRESS_DETAIL
+from app.analysis.agui.worker_scopes import agui_thread_scopes
+from app.usage import get_usage_run
 from app.documents.pdf_rag.answer import citations_from_chunks
 from app.documents.pdf_rag.corpus import PdfCorpus, build_pdf_corpus
 from app.documents.pdf_rag.query_rewrite import (
@@ -41,9 +42,7 @@ def _build_corpus(
 ) -> PdfCorpus:
     embeddings = get_embeddings(settings=get_settings())
     return build_pdf_corpus(
-        chunks,
-        filename_by_id=filename_by_id,
-        embed_query=embeddings.embed_query,
+        chunks, filename_by_id=filename_by_id, embed_query=embeddings.embed_query
     )
 
 
@@ -54,30 +53,31 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
     document_ids = [doc.id for doc in ctx.docs]
     filename_by_id = {str(doc.id): doc.filename for doc in ctx.docs}
 
-    for chunk in tracker.start(
-        "data_prep", detail="Loading PDF excerpts…"
-    ):
+    for chunk in tracker.start("data_prep", detail="Loading PDF excerpts…"):
         yield chunk
-
     chat_history = await load_recent_chat_history(
         ctx.session,
         conversation_id=ctx.conversation_id,
         exclude_latest_user_text=ctx.question,
     )
+    usage_buf = get_usage_run()
 
     def _rewrite() -> str:
-        with llm_override_scope(ctx.llm_provider, ctx.llm_model, api_key=ctx.llm_api_key, extras=ctx.llm_extras, keys_by_provider=ctx.llm_keys_by_provider):
+        with agui_thread_scopes(ctx, usage_buf):
             return rewrite_followup_query(ctx.question, chat_history)
 
     retrieval_query = await loop.run_in_executor(None, _rewrite)
     chunks = await chunk_repo.load_chunks_with_embeddings(
         ctx.session, user_id=ctx.user.id, document_ids=document_ids
     )
-    corpus = await loop.run_in_executor(None, lambda: _build_corpus(chunks, filename_by_id))
     top_k = get_settings().pdf_rag_top_k
-    hits = await loop.run_in_executor(
-        None, lambda: corpus.search(retrieval_query, top_k=top_k)
-    )
+
+    def _retrieve() -> tuple[PdfCorpus, list[Any]]:
+        with agui_thread_scopes(ctx, usage_buf):
+            corpus = _build_corpus(chunks, filename_by_id)
+            return corpus, corpus.search(retrieval_query, top_k=top_k)
+
+    corpus, hits = await loop.run_in_executor(None, _retrieve)
 
     for chunk in tracker.finish(
         "data_prep",
@@ -100,13 +100,7 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
         loop.call_soon_threadsafe(queue.put_nowait, item)
 
     def _synthesize() -> None:
-        with llm_override_scope(
-            ctx.llm_provider,
-            ctx.llm_model,
-            api_key=ctx.llm_api_key,
-            extras=ctx.llm_extras,
-            keys_by_provider=ctx.llm_keys_by_provider,
-        ):
+        with agui_thread_scopes(ctx, usage_buf):
             try:
                 parts: list[str] = []
                 if not hits:
@@ -173,13 +167,11 @@ async def stream_pdf_rag_path(ctx: AguiRunContext) -> AsyncIterator[str]:
 
     yield encode(TextMessageEndEvent(message_id=message_id))
     yield encode(CustomEvent(name="pdf_citations", value={"citations": citations}))
-
     for chunk in tracker.finish(
         "synthesizer",
         metadata={"detail": f"Answer ready · {len(citations)} citation(s)"},
     ):
         yield chunk
-
     ctx.final_state = {
         "steps": [
             {"agent": "data_prep", "status": "completed", "detail": f"Retrieved {len(hits)} excerpt(s)"},

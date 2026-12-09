@@ -22,7 +22,8 @@ from app.agents.nodes import (
     resolve_charts,
     sanitize_answer_text,
 )
-from app.llm.runtime import llm_override_scope
+from app.analysis.agui.worker_scopes import agui_thread_scopes
+from app.usage import get_usage_run
 from app.analysis.agui.context import AguiRunContext
 from app.analysis.agui.persist import persist_assistant_and_finish
 from app.analysis.agui.steps import STEP_PROGRESS_DETAIL
@@ -48,14 +49,10 @@ async def stream_synthesizer(ctx: AguiRunContext) -> AsyncIterator[str]:
     def _enqueue(item: tuple[str, Any] | None) -> None:
         loop.call_soon_threadsafe(synth_queue.put_nowait, item)
 
+    usage_buf = get_usage_run()
+
     def _synthesize() -> None:
-        with llm_override_scope(
-            ctx.llm_provider,
-            ctx.llm_model,
-            api_key=ctx.llm_api_key,
-            extras=ctx.llm_extras,
-            keys_by_provider=ctx.llm_keys_by_provider,
-        ):
+        with agui_thread_scopes(ctx, usage_buf):
             try:
                 parts: list[str] = []
                 for delta in iter_synthesizer_answer(final_state):

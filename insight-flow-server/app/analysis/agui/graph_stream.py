@@ -18,10 +18,11 @@ from ag_ui.core import (
 from fastapi import Request
 
 from app.agents.graph import stream_csv_qa
-from app.llm.runtime import llm_override_scope
 from app.analysis.agui.context import AguiRunContext
 from app.analysis.agui.steps import STEP_PROGRESS_DETAIL, next_pipeline_step
 from app.analysis.agui.stopped import emit_stopped
+from app.analysis.agui.worker_scopes import agui_thread_scopes
+from app.usage import get_usage_run
 
 
 async def _client_gone(request: Request | None) -> bool:
@@ -98,15 +99,11 @@ async def stream_graph_updates(ctx: AguiRunContext) -> AsyncIterator[str]:
     def _enqueue(item: tuple[str, dict[str, Any]] | None) -> None:
         loop.call_soon_threadsafe(queue.put_nowait, item)
 
+    # Capture before executor — thread pools do not inherit ContextVars.
+    usage_buf = get_usage_run()
+
     def _produce() -> None:
-        # Thread pool does not inherit async-task contextvars — re-apply override.
-        with llm_override_scope(
-            ctx.llm_provider,
-            ctx.llm_model,
-            api_key=ctx.llm_api_key,
-            extras=ctx.llm_extras,
-            keys_by_provider=ctx.llm_keys_by_provider,
-        ):
+        with agui_thread_scopes(ctx, usage_buf):
             try:
                 for item in stream_csv_qa(
                     question=ctx.question or " ",

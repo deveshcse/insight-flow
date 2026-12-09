@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from uuid import UUID
 
@@ -10,6 +12,19 @@ from app.usage.types import UsageEventDraft, UsageRunBuffer
 _usage_run: ContextVar[UsageRunBuffer | None] = ContextVar(
     "llm_usage_run", default=None
 )
+
+
+@contextmanager
+def usage_run_scope(buf: UsageRunBuffer | None) -> Iterator[None]:
+    """Bind an existing buffer (e.g. in a thread-pool worker)."""
+    if buf is None:
+        yield
+        return
+    token = _usage_run.set(buf)
+    try:
+        yield
+    finally:
+        _usage_run.reset(token)
 
 
 def begin_usage_run(
