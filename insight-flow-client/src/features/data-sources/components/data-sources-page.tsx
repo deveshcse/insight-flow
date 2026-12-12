@@ -48,7 +48,7 @@ export function DataSourcesPage() {
           </p>
         ) : (
           <div className="w-full overflow-x-auto">
-            <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
+            <table className="w-full min-w-160 border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-border/60 text-muted-foreground">
                   <th className="py-2 pr-4 font-medium">Name</th>
