@@ -26,7 +26,7 @@ export function ScheduleQuestionsFields({
   const questionsError = form.formState.errors.questions
 
   return (
-    <div className="grid gap-3 sm:col-span-2">
+    <div className="grid gap-3 md:col-span-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <FieldLabel>Questions</FieldLabel>
         <div className="flex gap-1">

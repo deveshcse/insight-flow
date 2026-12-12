@@ -40,8 +40,8 @@ export function ScheduleFormFields({
   const weekday = form.watch("weekday")
 
   return (
-    <FieldGroup className="grid gap-3 p-2 sm:grid-cols-2">
-      <Field className="sm:col-span-2" data-invalid={Boolean(errors.name)}>
+    <FieldGroup className="grid gap-3 p-2 md:grid-cols-3">
+      <Field className="md:col-span-3" data-invalid={Boolean(errors.name)}>
         <FieldLabel htmlFor="sched-name">Name</FieldLabel>
         <Input
           id="sched-name"
@@ -91,7 +91,7 @@ export function ScheduleFormFields({
       </Field>
 
       {frequency === "weekly" ? (
-        <Field className="sm:col-span-2" data-invalid={Boolean(errors.weekday)}>
+        <Field data-invalid={Boolean(errors.weekday)}>
           <FieldLabel htmlFor="sched-weekday">Weekday</FieldLabel>
           <Select
             value={String(weekday)}
@@ -122,10 +122,7 @@ export function ScheduleFormFields({
       ) : null}
 
       {frequency === "monthly" ? (
-        <Field
-          className="sm:col-span-2"
-          data-invalid={Boolean(errors.day_of_month)}
-        >
+        <Field data-invalid={Boolean(errors.day_of_month)}>
           <FieldLabel htmlFor="sched-dom">Day of month (1–28)</FieldLabel>
           <Input
             id="sched-dom"
