@@ -300,9 +300,33 @@ Problems that show up as concurrent users grow (single-worker FastAPI + in-proce
 
 ### Critical (hits first)
 
-- [ ] **Release DB session during AG-UI SSE** — do not hold `Depends(get_db)` / `ctx.session` for the whole stream; open short sessions for persist only (`analysis/agui`, `db/session.py`). Avoids pool exhaustion (~10 conns/process).
+- [ ] **Release DB session during AG-UI SSE** — see approach below; full write-up in `PROJECT-INTERNALS.md` §11 (DB sessions & pool).
 - [ ] **Bound RAM per ask** — avoid full CSV → full DataFrame closed over the graph for huge files; PDF ask should not load all chunks+embeddings into `PdfCorpus` (query-only / ANN path); cap concurrent PDF index `create_task`s.
 - [ ] **Global / per-user ask concurrency semaphore** — stop unbounded `run_in_executor` agent runs from starving the event loop and default thread pool.
+
+#### Approach: release DB session during AG-UI SSE
+
+**Problem:** `POST /analysis/agui` uses `Depends(get_db)`. FastAPI keeps that session open until the SSE generator finishes, so each multi-minute ask holds 1 of ~10 pool slots (`pool_size=5` + `max_overflow=5`) while LangGraph/LLM runs and rarely touches the app DB → ~8–15 concurrent asks can starve the pool (`database_unavailable`; hung chats while `/health` still looks fine).
+
+**Fix pattern:** same as usage flush (`usage/flush.py`) — short-lived sessions around real queries only.
+
+1. Stop injecting `get_db` into the SSE endpoint (JWT auth only; no DB on the Depends chain).
+2. Open a short session for setup: BYOK resolve, load docs, `prepare_new_ask` / `prepare_resume`, commit user message — then **close** before graph/LLM streaming.
+3. Detach what mid-run needs onto `AguiRunContext` as plain IDs / fields (`conversation_id`, `document_ids`, filenames). Do not keep ORM instances bound to a closed session.
+4. Open a new short session for each later write (persist assistant, stop/cancel, interrupt finalize, suggest/reuse/chat short paths): `async with AsyncSessionLocal() as session:` → load by id → write → commit → exit.
+5. Optionally drop `session` from `AguiRunContext`; graph/synth keep using zero app-DB connections (LangGraph checkpointer already has its own pool).
+
+```text
+agui_run (no get_db)
+  └─ stream_agui_run
+       ├─ async with session: resolve keys + prepare + commit   # seconds
+       ├─ stream graph / synth / PDF RAG                       # minutes, 0 app pool
+       └─ async with session: persist assistant + commit       # seconds
+```
+
+**Do not:** only bump `pool_size`; keep one idle session “just in case”; share one `AsyncSession` across thread-pool workers.
+
+**Verify:** N concurrent long asks — pool checked-out count spikes only at prepare/persist; list/auth stay snappy.
 
 ### High
 

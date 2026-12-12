@@ -43,7 +43,7 @@ export function SchemaTableCard({ table }: SchemaTableCardProps) {
                   {column.data_type}
                 </span>
               </p>
-              <p className="mt-0.5 break-words text-muted-foreground">
+              <p className="mt-0.5 wrap-break-words text-muted-foreground">
                 {[
                   nullLabel,
                   column.distinct_count != null
