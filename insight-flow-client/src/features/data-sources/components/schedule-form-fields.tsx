@@ -22,7 +22,7 @@ export function ScheduleFormFields({
   const frequency = form.watch("frequency")
 
   return (
-    <FieldGroup className="grid gap-3 sm:grid-cols-2">
+    <FieldGroup className="grid gap-3 sm:grid-cols-2 p-2">
       <Field className="sm:col-span-2" data-invalid={Boolean(errors.name)}>
         <FieldLabel htmlFor="sched-name">Name</FieldLabel>
         <Input
