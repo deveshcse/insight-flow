@@ -16,50 +16,54 @@ export function DataSourceConnectionSection({
   const testSource = useTestDataSource(source.id)
 
   return (
-    <section className="grid gap-6">
-      <div>
-        <h2 className="text-lg font-medium">Connection</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Verify reachability. Passwords stay encrypted and are never shown.
-        </p>
+    <section className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start lg:gap-12">
+      <div className="grid gap-6">
+        <div>
+          <h2 className="text-lg font-medium">Connection</h2>
+          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+            Verify reachability. Passwords stay encrypted and are never shown.
+          </p>
+        </div>
+
+        <dl className="grid gap-x-8 gap-y-5 text-sm sm:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <dt className="text-muted-foreground">Host</dt>
+            <dd className="mt-1 font-medium">
+              {source.host}:{source.port}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Database</dt>
+            <dd className="mt-1 font-medium">{source.database_name}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Username</dt>
+            <dd className="mt-1 font-medium">{source.username}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">SSL mode</dt>
+            <dd className="mt-1 font-medium">{source.ssl_mode}</dd>
+          </div>
+          <div className="sm:col-span-2 xl:col-span-4">
+            <dt className="text-muted-foreground">Last test</dt>
+            <dd className="mt-1 font-medium">
+              {source.last_tested_at
+                ? `${source.last_test_ok ? "OK" : "Failed"} · ${new Date(
+                    source.last_tested_at
+                  ).toLocaleString()}`
+                : "Not tested yet"}
+            </dd>
+          </div>
+        </dl>
       </div>
 
-      <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div>
-          <dt className="text-muted-foreground">Host</dt>
-          <dd className="font-medium">
-            {source.host}:{source.port}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">Database</dt>
-          <dd className="font-medium">{source.database_name}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">Username</dt>
-          <dd className="font-medium">{source.username}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">SSL mode</dt>
-          <dd className="font-medium">{source.ssl_mode}</dd>
-        </div>
-        <div className="sm:col-span-2">
-          <dt className="text-muted-foreground">Last test</dt>
-          <dd className="font-medium">
-            {source.last_tested_at
-              ? `${source.last_test_ok ? "OK" : "Failed"} · ${new Date(
-                  source.last_tested_at
-                ).toLocaleString()}`
-              : "Not tested yet"}
-          </dd>
-        </div>
-      </dl>
-
-      <div>
+      <div className="flex flex-col gap-3 lg:border-l lg:border-border/60 lg:pl-8">
+        <p className="text-sm font-medium">Actions</p>
         <Button
           type="button"
           size="sm"
           variant="outline"
+          className="w-fit"
           disabled={testSource.isPending}
           onClick={() =>
             testSource.mutate(undefined, {

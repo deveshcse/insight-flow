@@ -25,7 +25,7 @@ export function DataSourceSchedulesSection({
   const [showCreateForm, setShowCreateForm] = useState(false)
 
   return (
-    <section className="grid gap-8">
+    <section className="grid gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-medium">Schedules (UTC)</h2>
@@ -43,49 +43,57 @@ export function DataSourceSchedulesSection({
         </Button>
       </div>
 
-      {showCreateForm ? (
-        <div className="grid gap-3 border-b border-border/60 pb-8">
-          <h3 className="text-sm font-medium">Create schedule</h3>
-          <ScheduleForm dataSourceId={dataSourceId} />
-        </div>
-      ) : null}
+      <div
+        className={
+          showCreateForm
+            ? "grid gap-8 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)] lg:items-start lg:gap-12"
+            : "grid gap-4"
+        }
+      >
+        {showCreateForm ? (
+          <div className="grid gap-3 lg:border-r lg:border-border/60 lg:pr-8">
+            <h3 className="text-sm font-medium">Create schedule</h3>
+            <ScheduleForm dataSourceId={dataSourceId} />
+          </div>
+        ) : null}
 
-      <div className="grid gap-4">
-        <h3 className="text-sm font-medium">Existing</h3>
-        {isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading schedules…</p>
-        ) : schedules.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No schedules yet. Create one to generate recurring reports.
-          </p>
-        ) : (
-          schedules.map((schedule) => (
-            <ScheduleRow
-              key={schedule.id}
-              scheduleId={schedule.id}
-              name={schedule.name}
-              summary={`${schedule.frequency} @ ${schedule.time_utc} UTC`}
-              nextRun={schedule.next_run_at}
-              onDelete={() =>
-                deleteSchedule.mutate(schedule.id, {
-                  onSuccess: () => toast.success("Schedule deleted"),
-                })
-              }
-              onRun={() =>
-                runNow.mutate(schedule.id, {
-                  onSuccess: (run) =>
-                    toast.success(
-                      run.report_id
-                        ? "Report generated"
-                        : run.error || "Run finished"
-                    ),
-                  onError: () => toast.error("Run failed"),
-                })
-              }
-              running={runNow.isPending}
-            />
-          ))
-        )}
+        <div className="grid min-w-0 gap-4">
+          <h3 className="text-sm font-medium">Existing</h3>
+          {isLoading ? (
+            <p className="text-sm text-muted-foreground">Loading schedules…</p>
+          ) : schedules.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No schedules yet. Create one to generate recurring reports.
+            </p>
+          ) : (
+            schedules.map((schedule) => (
+              <ScheduleRow
+                key={schedule.id}
+                scheduleId={schedule.id}
+                name={schedule.name}
+                summary={`${schedule.frequency} @ ${schedule.time_utc} UTC`}
+                nextRun={schedule.next_run_at}
+                onDelete={() =>
+                  deleteSchedule.mutate(schedule.id, {
+                    onSuccess: () => toast.success("Schedule deleted"),
+                  })
+                }
+                onRun={() =>
+                  runNow.mutate(schedule.id, {
+                    onSuccess: (run) =>
+                      toast.success(
+                        run.report_id
+                          ? "Report generated"
+                          : run.error || "Run finished"
+                      ),
+                    onError: () => toast.error("Run failed"),
+                  })
+                }
+                running={runNow.isPending}
+              />
+            ))
+          )}
+        </div>
       </div>
     </section>
   )

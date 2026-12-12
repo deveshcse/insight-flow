@@ -49,14 +49,11 @@ export function DataSourceSchemaSection({
       ) : tables.length === 0 ? (
         <p className="text-sm text-muted-foreground">No tables found.</p>
       ) : (
-        <ul className="grid gap-4">
+        <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-2 xl:grid-cols-3">
           {tables.map((table) => (
-            <li
-              key={table.name}
-              className="border-b border-border/50 pb-3 last:border-b-0"
-            >
+            <li key={table.name} className="min-w-0">
               <p className="text-sm font-medium">{table.name}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {table.columns.map((column) => column.name).join(", ")}
               </p>
             </li>

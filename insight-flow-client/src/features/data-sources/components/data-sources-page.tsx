@@ -19,8 +19,8 @@ export function DataSourcesPage() {
 
   return (
     <div className="h-full min-h-0 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 p-6">
-        <div className="flex items-start justify-between gap-4">
+      <div className="flex w-full flex-col gap-8 px-6 py-6 lg:px-8">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">
               Data sources
@@ -40,49 +40,79 @@ export function DataSourcesPage() {
           onOpenChange={setConnectOpen}
         />
 
-        <div className="grid gap-3">
-          {isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : sources.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No data sources yet. Connect a Postgres database to get started.
-            </p>
-          ) : (
-            sources.map((source) => (
-              <div
-                key={source.id}
-                className="flex items-center justify-between gap-3 border-b border-border/50 py-3"
-              >
-                <Link
-                  href={`/app/data-sources/${source.id}`}
-                  className="flex min-w-0 items-center gap-3 hover:opacity-80"
-                >
-                  <DatabaseIcon className="size-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{source.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {source.username}@{source.host}:{source.port}/
+        {isLoading ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : sources.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No data sources yet. Connect a Postgres database to get started.
+          </p>
+        ) : (
+          <div className="w-full overflow-x-auto">
+            <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-border/60 text-muted-foreground">
+                  <th className="py-2 pr-4 font-medium">Name</th>
+                  <th className="py-2 pr-4 font-medium">Host</th>
+                  <th className="py-2 pr-4 font-medium">Database</th>
+                  <th className="py-2 pr-4 font-medium">User</th>
+                  <th className="py-2 pr-4 font-medium">Last test</th>
+                  <th className="py-2 font-medium">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {sources.map((source) => (
+                  <tr
+                    key={source.id}
+                    className="border-b border-border/40 last:border-b-0"
+                  >
+                    <td className="py-3 pr-4">
+                      <Link
+                        href={`/app/data-sources/${source.id}`}
+                        className="inline-flex items-center gap-2 font-medium hover:opacity-80"
+                      >
+                        <DatabaseIcon className="size-4 shrink-0 text-muted-foreground" />
+                        {source.name}
+                      </Link>
+                    </td>
+                    <td className="py-3 pr-4 text-muted-foreground">
+                      {source.host}:{source.port}
+                    </td>
+                    <td className="py-3 pr-4 text-muted-foreground">
                       {source.database_name}
-                    </p>
-                  </div>
-                </Link>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() =>
-                    deleteSource.mutate(source.id, {
-                      onSuccess: () => toast.success("Deleted"),
-                      onError: () => toast.error("Delete failed"),
-                    })
-                  }
-                >
-                  <Trash2Icon />
-                </Button>
-              </div>
-            ))
-          )}
-        </div>
+                    </td>
+                    <td className="py-3 pr-4 text-muted-foreground">
+                      {source.username}
+                    </td>
+                    <td className="py-3 pr-4 text-muted-foreground">
+                      {source.last_tested_at
+                        ? source.last_test_ok
+                          ? "OK"
+                          : "Failed"
+                        : "—"}
+                    </td>
+                    <td className="py-3 text-right">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() =>
+                          deleteSource.mutate(source.id, {
+                            onSuccess: () => toast.success("Deleted"),
+                            onError: () => toast.error("Delete failed"),
+                          })
+                        }
+                      >
+                        <Trash2Icon />
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   )
