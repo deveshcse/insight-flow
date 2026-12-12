@@ -15,6 +15,7 @@ import { DataSourceQueryError } from "@/features/data-sources/components/data-so
 import { DataSourceSchedulesSection } from "@/features/data-sources/components/data-source-schedules-section"
 import { DataSourceSchemaSection } from "@/features/data-sources/components/data-source-schema-section"
 import { useDataSource } from "@/features/data-sources/hooks/use-data-sources"
+import { useDataSourceDetailTab } from "@/features/data-sources/hooks/use-data-source-detail-tab"
 import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
 import type { DashboardHeaderCrumb } from "@/features/dashboard/store/header-store"
 
@@ -27,6 +28,7 @@ const DATA_SOURCES_CRUMBS: DashboardHeaderCrumb[] = [
 export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
   const { data: source, isLoading, isError, error, refetch, isFetching } =
     useDataSource(dataSourceId)
+  const { tab, setTab } = useDataSourceDetailTab()
 
   const headerTitle = isLoading
     ? "Loading…"
@@ -72,7 +74,7 @@ export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
           {source.database_name}
         </p>
 
-        <Tabs defaultValue="connection" className="w-full gap-6">
+        <Tabs value={tab} onValueChange={setTab} className="w-full gap-6">
           <TabsList variant="line" aria-label="Data source sections">
             <TabsTrigger value="connection">Connection</TabsTrigger>
             <TabsTrigger value="schema">Schema</TabsTrigger>

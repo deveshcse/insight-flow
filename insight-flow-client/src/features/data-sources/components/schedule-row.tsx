@@ -1,11 +1,11 @@
 "use client"
 
-import Link from "next/link"
-import { LoaderCircleIcon } from "lucide-react"
+import { useState } from "react"
+import { ChevronDownIcon, LoaderCircleIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { DataSourceLoading } from "@/features/data-sources/components/data-source-loading"
-import { useScheduleRuns } from "@/features/data-sources/hooks/use-data-sources"
+import { ScheduleRunHistory } from "@/features/data-sources/components/schedule-run-history"
+import { formatScheduleInstantUtc } from "@/features/data-sources/format-schedule-instant"
 
 type ScheduleRowProps = {
   scheduleId: string
@@ -28,11 +28,8 @@ export function ScheduleRow({
   onRun,
   running,
 }: ScheduleRowProps) {
-  const {
-    data: runs = [],
-    isLoading: runsLoading,
-    isError: runsError,
-  } = useScheduleRuns(scheduleId)
+  const [runsOpen, setRunsOpen] = useState(false)
+  const nextRunLabel = formatScheduleInstantUtc(nextRun)
 
   return (
     <div className="rounded-xl border border-border/60 px-4 py-3">
@@ -41,9 +38,7 @@ export function ScheduleRow({
           <p className="font-medium">{name}</p>
           <p className="text-xs text-muted-foreground">
             {summary}
-            {nextRun
-              ? ` · next ${new Date(nextRun).toLocaleString()}`
-              : ""}
+            {nextRunLabel ? ` · next ${nextRunLabel}` : ""}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -78,40 +73,23 @@ export function ScheduleRow({
         </div>
       </div>
 
-      <div className="mt-3">
-        {runsLoading ? (
-          <DataSourceLoading
-            label="Loading runs…"
-            size="sm"
-            className="justify-start py-1"
+      <div className="mt-3 space-y-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-xs text-muted-foreground"
+          aria-expanded={runsOpen}
+          onClick={() => setRunsOpen((open) => !open)}
+        >
+          <ChevronDownIcon
+            className={
+              runsOpen ? "size-3.5 rotate-180 transition" : "size-3.5 transition"
+            }
           />
-        ) : runsError ? (
-          <p className="text-xs text-destructive">Could not load run history.</p>
-        ) : runs.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No runs yet.</p>
-        ) : (
-          <ul className="space-y-1 text-xs text-muted-foreground">
-            {runs.slice(0, 5).map((run) => (
-              <li key={run.id}>
-                {run.status}
-                {run.report_id ? (
-                  <>
-                    {" · "}
-                    <Link
-                      className="underline"
-                      href={`/app/reports/${run.report_id}`}
-                    >
-                      open report
-                    </Link>
-                  </>
-                ) : null}
-                {run.error ? (
-                  <span className="text-destructive">{` · ${run.error}`}</span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
+          {runsOpen ? "Hide runs" : "Show runs"}
+        </Button>
+        <ScheduleRunHistory scheduleId={scheduleId} enabled={runsOpen} />
       </div>
     </div>
   )
