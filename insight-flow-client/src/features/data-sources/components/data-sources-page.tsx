@@ -32,7 +32,7 @@ export function DataSourcesPage() {
   const openConnect = () => setConnectOpen(true)
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto">
+    <div className="h-full min-h-0 min-w-0 overflow-x-hidden overflow-y-auto">
       <DashboardHeaderActions>
         <Button type="button" size="sm" onClick={openConnect}>
           <PlusIcon />
@@ -40,7 +40,7 @@ export function DataSourcesPage() {
         </Button>
       </DashboardHeaderActions>
 
-      <div className="flex w-full flex-col gap-8 px-6 py-6 lg:px-8">
+      <div className="flex w-full min-w-0 flex-col gap-8 px-4 py-6 sm:px-6 lg:px-8">
         <p className="text-sm text-muted-foreground">
           Connect Postgres databases for scheduled reports.
         </p>

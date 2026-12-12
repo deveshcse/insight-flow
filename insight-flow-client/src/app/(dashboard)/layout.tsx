@@ -21,10 +21,10 @@ export default function DashboardLayout({
       <TermsAcceptanceGate />
       <ProductTourHost />
       <AppSidebar />
-      <SidebarInset className="relative min-h-0 overflow-hidden md:h-[calc(100svh-1rem)]">
-        <div className="absolute inset-0 flex flex-col overflow-hidden">
+      <SidebarInset className="relative min-h-0 min-w-0 overflow-hidden md:h-[calc(100svh-1rem)]">
+        <div className="absolute inset-0 flex min-w-0 flex-col overflow-hidden">
           <DashboardHeader />
-          <div className="relative min-h-0 flex-1 overflow-hidden">
+          <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             {children}
           </div>
         </div>
