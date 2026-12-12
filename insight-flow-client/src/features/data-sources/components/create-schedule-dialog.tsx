@@ -21,6 +21,7 @@ import {
   useSuggestQuestions,
 } from "@/features/data-sources/hooks/use-data-sources"
 import {
+  mergeSuggestedQuestions,
   scheduleFormSchema,
   scheduleQuestionsPayload,
   type ScheduleFormInput,
@@ -93,15 +94,23 @@ export function CreateScheduleDialog({
   const onSuggest = () => {
     suggest.mutate(undefined, {
       onSuccess: (data) => {
-        const nextQuestions =
-          data.questions.length > 0
-            ? data.questions.map((text) => ({ text }))
-            : [{ text: "" }]
+        const before = form.getValues("questions")
+        const nextQuestions = mergeSuggestedQuestions(
+          before,
+          data.questions
+        )
         form.setValue("questions", nextQuestions, {
           shouldValidate: true,
           shouldDirty: true,
         })
-        toast.success("Suggested questions added")
+        const added =
+          nextQuestions.length -
+          before.filter((q) => q.text.trim().length > 0).length
+        toast.success(
+          added > 0
+            ? `Added ${added} suggested question${added === 1 ? "" : "s"}`
+            : "No new suggestions to add"
+        )
       },
       onError: (err) =>
         toast.error(apiErrorMessage(err, "Suggest failed")),

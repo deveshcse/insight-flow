@@ -53,3 +53,24 @@ export function scheduleQuestionsPayload(
 ): { question: string }[] {
   return questions.map(({ text }) => ({ question: text.trim() }))
 }
+
+/** Append suggestions; keep typed rows; skip blanks/dupes; cap at schema max. */
+export function mergeSuggestedQuestions(
+  existing: ScheduleFormInput["questions"],
+  suggestions: string[],
+  max = 20
+): ScheduleFormInput["questions"] {
+  const kept = existing.filter((q) => q.text.trim().length > 0)
+  const seen = new Set(kept.map((q) => q.text.trim().toLowerCase()))
+  const additions: { text: string }[] = []
+  for (const raw of suggestions) {
+    const text = raw.trim()
+    if (!text) continue
+    const key = text.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    additions.push({ text })
+  }
+  const merged = [...kept, ...additions].slice(0, max)
+  return merged.length > 0 ? merged : [{ text: "" }]
+}
