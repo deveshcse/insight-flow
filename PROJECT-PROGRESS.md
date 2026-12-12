@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
-**Last updated:** 2026-12-09  
-**Current focus:** Admin feedback detail + status + conversation read shipped; next optional admin promote UI or CSV/DQ verify
+**Last updated:** 2026-12-12  
+**Current focus:** Postgres data sources + tool-loop agent + UTC scheduled reports shipped; next email digests / MySQL / chat-attach DB
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -20,9 +20,10 @@ Related specs:
 | Auth (API + UI + cookies) | Done (forgot/reset + Brevo SMTP wired) |
 | Document upload (Storage + APIs + UI picker) | Done |
 | File ingestion / profiling | CSV + PDF (OCR) done; Excel later |
-| DB connectors (user MySQL/Postgres) | Deferred until CSV Q&A works |
-| LangGraph multi-agent | CSV path working; multi-file frames + citations |
-| Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report (message+chart dedupe; source document on items) |
+| DB connectors (user Postgres) | Done (Postgres); MySQL deferred |
+| Scheduled reports | Done (UTC daily/weekly/monthly → new Report; no email yet) |
+| LangGraph multi-agent | Tool-loop CSV path; HITL only over threshold; multi-file frames + citations |
+| Charts / reports | Chart specs + Recharts + user reports CRUD / Add to Report; scheduled items carry `answer_markdown` + data source |
 | Memory + AG-UI / CopilotKit | AG-UI SSE + chat routes started (no CopilotKit UI) |
 | Deploy + polish | Per-app Docker/env (no shared root stack); separate Vercel projects + `Dockerfile.vercel` — wire env + verify deploy |
 | Marketing / legal pages | Outcome-oriented `/` landing + `/privacy` + `/terms` + SVG logo; `siteConfig.legal` filled; no GA / cookie banner yet |
@@ -162,23 +163,24 @@ Goal: after upload, user can inspect dataset shape (columns, types, nulls, sampl
 
 ---
 
-## Phase 4 — External DB connectors *(deferred)*
+## Phase 4 — External DB connectors + scheduled reports
 
-Goal: user connects MySQL/Postgres and browses schema (read-only).
+Goal: user connects Postgres, schedules questions, gets a new in-app report on a UTC cadence.
 
-**Deferred until Phase 5 CSV Q&A works.** Other sources should plug into the same agent interface.
+- [x] `data_sources` model + migration (`user_id`, encrypted password, host/port/db)
+- [x] APIs: create / list / get / patch / delete / test connection / list schema / suggest-questions
+- [ ] MySQL connector (SQLAlchemy) — deferred
+- [x] Postgres connector (SQLAlchemy) for *user* DBs (separate from app Neon DB)
+- [x] Schema discovery (tables, columns)
+- [x] Read-only SQL execution with limits/timeouts + SQLGlot validation
+- [x] Frontend: `/app/data-sources` + detail (schema, schedules)
+- [x] Ownership enforcement on all data-source routes
+- [x] `report_schedules` / questions / runs + UTC poller + run-now
+- [x] Each schedule run creates a **new** `Report` (+ `answer_markdown` / `data_source_*` on items)
+- [x] Tool-loop CSV agent (`agent` chooses tools; HITL gate only when over threshold)
+- [ ] Email digests — deferred
 
-- [ ] `data_sources` model + migration (`user_id`, type, encrypted/config fields)
-- [ ] APIs: create / list / get / delete / test connection / list schema
-- [ ] MySQL connector (SQLAlchemy)
-- [ ] Postgres connector (SQLAlchemy) for *user* DBs (separate from app Neon DB)
-- [ ] Schema discovery (tables, columns)
-- [ ] Read-only SQL execution with limits/timeouts
-- [ ] SQLGlot validation
-- [ ] Frontend: Data Sources pages
-- [ ] Ownership enforcement on all data-source routes
-
-**Done when:** connect sample DB → see tables/columns in UI.
+**Done when:** connect sample Postgres → schedule questions → run-now produces a report. ✅
 
 ---
 

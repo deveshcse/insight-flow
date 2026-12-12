@@ -97,7 +97,7 @@ flowchart LR
   App -->|"live steps + stream"| User
 ```
 
-**Current live paths:** CSV Q&A (LangGraph + pandas) and PDF Q&A RAG (Markdown → optional Gemini OCR for scans → pgvector). Excel upload shell is deferred; MySQL/Postgres user DB connectors are deferred.
+**Current live paths:** CSV Q&A (tool-loop LangGraph + pandas), PDF Q&A RAG (Markdown → optional Gemini OCR for scans → pgvector), and **Postgres data sources** with **UTC scheduled reports** (each run creates a new in-app `Report`). Excel upload shell and MySQL connectors remain deferred. Email digests are deferred.
 
 ---
 
@@ -200,7 +200,8 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `feedback/` | Per-answer user feedback (`response_feedback`); owned-chat submit + admin list |
 | `usage/` | Non-blocking per-ask LLM COGS (`llm_usage_runs` + `llm_usage_events`); factory meters + AG-UI flush + admin aggregations |
 | `settings/` | BYOK LLM credentials (`/api/settings/llm-credentials`) |
-| `agents/` | LangGraph graph, nodes, state, prompts, charts, suggestions (shared by analysis) |
+| `agents/` | LangGraph tool-loop graph, nodes, HITL helpers, state, prompts, charts, suggestions |
+| `data_sources/` | Postgres connectors CRUD, schedules, UTC poller, SQL Q&A for scheduled reports |
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
 | `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure); meters via `usage/` wrappers |
 | `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`), **API errors** (`problem_details.py` + `errors.py` + `db_connectivity.py`: RFC 9457–style envelope) |
@@ -554,7 +555,7 @@ If the sample LLM is over budget or errors, STEP 0 keeps **detector ranges** (do
 
 ### How agents work (mental model)
 
-InsightFlow does **not** run one giant “chat with CSV” prompt. It runs a **fixed pipeline of specialized agents** orchestrated by LangGraph.
+InsightFlow does **not** run one giant “chat with CSV” prompt. It runs a **tool-loop** of specialized nodes orchestrated by LangGraph: after discovery, an `agent` node chooses the next tool (`planner`, `csv_explorer`, optional `critic`, or `done`). `approval_gate` runs **only** when HITL is required for large scope.
 
 What “agent” means here:
 
@@ -576,7 +577,7 @@ CSV bytes
   → STEP 0 prepare_csv_bytes
        (full-file markdown → LLM verdict → slice → prep_profile)
   → initial CsvQAState (question, ids, profiles, asked_questions, steps=[])
-  → LangGraph: discovery → planner → approval_gate → csv_explorer → critic
+  → LangGraph: discovery → agent ⇄ {planner | approval_gate? | csv_explorer | critic} → synthesizer
        ↺ (optional one revision) → [synthesizer]
   → answer + charts + next_question (+ steps for UI/meta)
 ```
@@ -653,20 +654,22 @@ flowchart LR
 | Node | LLM? | Individual job |
 |------|------|----------------|
 | **discovery** | No | Publish schema + STEP 0 `analysis_status` / `data_handling`; set graph gate |
-| **planner** | Yes (structured `AnalysisPlan`) | Produce 3–7 steps from profile + file-profile report + question (skipped when blocked) |
-| **approval_gate** | No | Estimate rows; attach warnings to HITL payload; `interrupt()` when over threshold |
-| **csv_explorer** | Yes (structured `PandasAnalysis`) | Write pandas → sandbox (AST lint + up to `EXPLORER_MAX_RETRIES` self-repair). Does **not** re-profile structure |
-| **critic** | Yes (structured `CriticVerdict`) | Verify vs question + STEP 0 report; default **no** explorer bounce on hard fail |
-| **synthesizer** | Yes (prose stream) | Lead with `data_handling` on first analysis / blocked-partial; later ready answers skip preamble; charts; follow-up |
+| **agent** | Yes (structured `AgentDecision`) | Silent orchestrator — chooses next tool; not shown as a timeline step |
+| **planner** | Yes (structured `AnalysisPlan`) | Optional plan tool when the agent requests it |
+| **approval_gate** | No | Entered **only** when `needs_hitl_interrupt`; otherwise never visited (no Approval step) |
+| **csv_explorer** | Yes (structured `PandasAnalysis`) | Pandas sandbox tool; quietly marks HITL approved when gate was skipped |
+| **critic** | Yes (structured `CriticVerdict`) | Optional verify tool; agent may skip for simple questions |
+| **synthesizer** | Yes (prose stream) | Final answer + charts (AG-UI still streams this outside the graph) |
 
 Node-by-node handoff:
 
-1. **discovery** — Reads `prep_profile` / `profile`, publishes `schema_columns` and a step detail like `N×M · warnings · DQ k fix(es)/d deferred — {summary}` for the AG-UI timeline.
-2. **planner** — LLM + `AnalysisPlan`. Sees TPM-capped `frames_catalog` (slim columns, truncated `profile_text` / DQ). Plans only implicit filters listed in the DQ report unless the user asked for more.
-3. **approval_gate** — Deterministic scope from STEP 0 shapes; includes `data_quality_warnings` in `hitl_request`. Under threshold / auto-approve → continue. Otherwise LangGraph `interrupt`; AG-UI resume via `resume[]`.
-4. **csv_explorer** — LLM + `PandasAnalysis`. On sandbox/AST failure, retries with truncated traceback + previous code (each attempt logged as `AgentStep`). Implicit exclusions only from DQ report; other filters must be user-requested and listed in `filters_used`.
-5. **critic** — Fails runs with unjustified exclusions, entity columns containing summary/date-like values the report warned about, totals that do not reconcile, wrong top-N size/sort. May revise explorer once. Prompt uses slimmed `query_result` / code / DQ (full result stays in graph state for UI).
-6. **synthesizer** — Streams prose; must state what STEP 0 cleaned/excluded and why; charts + follow-up as before. LLM payload is likewise TPM-capped via `agents/llm_payloads.py`.
+1. **discovery** — Reads `prep_profile` / `profile`, publishes `schema_columns` for the AG-UI timeline.
+2. **agent** — LLM picks `plan_analysis` / `pandas_explore` / `critique_result` / `done` (`agents/agent_decision.py`).
+3. **planner** (optional) — LLM + `AnalysisPlan` when chosen.
+4. **approval_gate** (conditional) — Only if rows ≥ `HITL_ROW_THRESHOLD`; LangGraph `interrupt`; AG-UI resume via `resume[]`.
+5. **csv_explorer** — LLM + `PandasAnalysis` sandbox; returns to agent.
+6. **critic** (optional) — May request explorer redo via `critic_revision_hint`; returns to agent.
+7. **synthesizer** — Streams prose + charts when agent chooses `done`.
 
 ```mermaid
 sequenceDiagram
@@ -886,6 +889,8 @@ erDiagram
   users ||--o{ documents : owns
   users ||--o{ conversations : owns
   users ||--o{ reports : owns
+  users ||--o{ data_sources : owns
+  users ||--o{ report_schedules : owns
   users ||--o{ user_llm_credentials : byok
   users ||--o{ document_chunks : owns
   documents ||--o{ document_chunks : chunks
@@ -904,6 +909,10 @@ erDiagram
   llm_usage_runs ||--o{ llm_usage_events : details
   users ||--o{ llm_usage_events : incurs
   reports ||--o{ report_items : contains
+  data_sources ||--o{ report_schedules : schedules
+  report_schedules ||--o{ report_schedule_questions : asks
+  report_schedules ||--o{ report_schedule_runs : runs
+  data_sources ||--o{ report_items : sourced
 
   users {
     uuid id PK
@@ -1113,6 +1122,12 @@ Alembic migration chain (high level):
 | Reports | GET/DELETE | `/api/reports/{id}` | Bearer |
 | Reports | POST | `/api/reports/{id}/items` | Bearer |
 | Reports | PATCH/DELETE | `/api/reports/{id}/items/{item_id}` | Bearer |
+| Data sources | GET/POST | `/api/data-sources` | Bearer |
+| Data sources | GET/PATCH/DELETE | `/api/data-sources/{id}` | Bearer |
+| Data sources | POST/GET | `/api/data-sources/{id}/test`, `.../schema`, `.../suggest-questions` | Bearer |
+| Schedules | GET/POST | `/api/data-sources/{id}/schedules` | Bearer |
+| Schedules | GET/PATCH/DELETE | `/api/data-sources/schedules/{id}` | Bearer |
+| Schedules | GET/POST | `/api/data-sources/schedules/{id}/runs`, `.../run-now` | Bearer |
 
 **Read caching:** `GET /api/documents`, `GET /api/documents/{id}` (+ columns via detail), `GET /api/analysis/conversations`, `GET /api/analysis/conversations/{id}`, `GET /api/reports`, `GET /api/reports/{id}`, `GET /api/settings/llm-credentials`, and credential provider lookups for `GET /api/analysis/llm-options` are served from `api_read_cache` when warm. Mutations on those resources invalidate the matching user keys. Not cached: uploads/downloads, ask/AG-UI/SSE, suggestions, health, or public share GET/AG-UI.
 
@@ -1270,7 +1285,9 @@ flowchart TB
 | CSV upload, profile, ownership APIs | Excel deep ingestion |
 | PDF upload → PyMuPDF4LLM Markdown → Gemini OCR for scans → pgvector chunks + Q&A RAG (AG-UI + REST) | PDF table→analytics bridge; CSV+PDF mix in one ask |
 | Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
-| LangGraph CSV path (discovery→planner→approval→explorer→critic→synth, multi-frame; blocked short-circuit) | Live DuckDB SQL path / user MySQL/Postgres connectors |
+| Tool-loop LangGraph CSV path (discovery→agent⇄tools; HITL only over threshold; multi-frame; blocked short-circuit) | Live DuckDB SQL path; attach Postgres source in interactive chat |
+| Postgres `data_sources` CRUD + test + schema + encrypted passwords | MySQL connector |
+| UTC report schedules (daily/weekly/monthly) + poller + run-now → new `Report` each run | Email digests; non-UTC timezones; custom cron |
 | Structure STEP 0 (detectors + ≤48-row sample LLM; cached `file_profile`) | Richer HITL cards for ambiguous block choice; Excel structure profile |
 | Prepare sheet: `user_context` + per-column empty-fill (prep-time) | Automatic join-key / ER UI across multi-CSV |
 | Summary-row policy (statistical confirm; keep “Total … Ltd”-style entities) | |
@@ -1328,7 +1345,7 @@ Use this as a spoken outline.
 
 ### Level 4 — Agents
 
-> “Agents” here are specialized LangGraph nodes sharing `CsvQAState`, not autonomous peers. The LLM is the brain: it sees profiles + notes + samples, and the explorer writes sandboxed pandas/numpy against in-memory frames — not raw CSV dumps. Flow: discovery publishes the STEP 0 verdict → if blocked, jump to synthesizer; else planner → approval_gate (HITL when large) → csv_explorer (sandbox, minimal self-repair) → critic → synthesizer. Multi-file asks keep separate aliases; joins happen in generated code. Coordination is the graph + checkpointer. AG-UI streams synthesizer outside the graph; resume uses AG-UI `resume[]` + LangGraph `Command`.
+> “Agents” here are specialized LangGraph nodes sharing `CsvQAState`, not autonomous peers. After discovery, an orchestrator LLM chooses tools (plan, pandas explore, optional critic) instead of a fixed five-step path. HITL approval only appears when estimated rows exceed the threshold. The explorer writes sandboxed pandas against in-memory frames. Postgres data sources power scheduled reports: a UTC poller (or run-now) runs read-only SQL per question and materializes a new Report. AG-UI streams synthesizer outside the graph; resume uses AG-UI `resume[]` + LangGraph `Command`.
 
 ### Level 5 — Frontend experience
 
