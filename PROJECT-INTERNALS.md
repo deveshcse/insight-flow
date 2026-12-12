@@ -869,6 +869,8 @@ Resolution order (`chart_rules` / synthesizer path):
 1. Prefer deterministic extraction from explorer `query_result` / `chart_spec(...)`  
 2. Else, if the question/result warrants viz → LLM structured `ChartsPayload` fallback  
 
+**Scheduled Postgres reports** use `data_sources/sql_charts.chart_from_sql_rows` (not the CSV synthesizer): numeric columns (Postgres `Decimal` → `float` in `postgres_connector._jsonable`) become bar/line/pie; long/categorical or non-numeric results stay `table`. Month×segment-style results (2 categorical + 1 numeric) are wide-pivoted so each segment is a line series.
+
 Type pick (`chart_rules_util.pick_chart_type`): temporal x → `line`; small categorical part-to-whole (2–6 rows, one metric, e.g. Gender / “each …”) → `pie` with `name_key`/`value_key`; otherwise `bar`.
 
 Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` (with stable `id` from `stamp_chart_ids` / client legacy fallback) + explainable title + associated user question + explorer `explorer_code` + source `document_id` / `document_name` into a user-owned report. Dedupe key is **`message_id` + `chart_id`**: **Add to Report** always stays available and every report stays selectable; if that pair is already on the chosen report, the client (via list `chart_refs`) or API **409** shows a toast “Already added to …” instead of inserting a duplicate. Report page (`ReportShell`) defaults to **page view** (scrollable stack). **Slide view** (`ReportSlideView`) presents one `ReportItemCard` at a time with footer controls and arrow-key navigation. View mode + slide index live in `useReportUiStore` (Zustand). `ReportViewPanels` keeps page + slide trees mounted (absolute stack + opacity crossfade) so mode switches do not remount Recharts. Mode changes call `withInstantSidebar` (`data-sidebar-instant` disables the sidebar width tween for one paint) then `setOpen(false|true)`. Slide mode hides **Remove**. Each item shows the question (larger/darker) above the chart title, optional **From {document_name}**, then the chart, with collapsible **Verification code**.
@@ -1290,7 +1292,7 @@ flowchart TB
 | Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
 | Tool-loop LangGraph CSV path (discovery→agent⇄tools; HITL only over threshold; multi-frame; blocked short-circuit) | Live DuckDB SQL path; attach Postgres source in interactive chat |
 | Postgres `data_sources` CRUD + test + schema/table profile (row/null/distinct/minmax/samples; not CSV STEP 0) + encrypted passwords | MySQL connector; richer DB profiling / continuous refresh |
-| UTC report schedules (daily/weekly/monthly) + poller + run-now → new `Report` each run | Email digests; non-UTC timezones; custom cron |
+| UTC report schedules (daily/weekly/monthly) + poller + run-now → new `Report` each run; SQL results → bar/line/pie via `sql_charts` (Decimal→float) | Email digests; non-UTC timezones; custom cron |
 | Structure STEP 0 (detectors + ≤48-row sample LLM; cached `file_profile`) | Richer HITL cards for ambiguous block choice; Excel structure profile |
 | Prepare sheet: `user_context` + per-column empty-fill (prep-time) | Automatic join-key / ER UI across multi-CSV |
 | Summary-row policy (statistical confirm; keep “Total … Ltd”-style entities) | |
