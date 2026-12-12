@@ -4,7 +4,18 @@ import type { UseFormReturn } from "react-hook-form"
 
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import type { ConnectDataSourceInput } from "@/features/data-sources/schemas"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  SSL_MODES,
+  type ConnectDataSourceInput,
+  type SslMode,
+} from "@/features/data-sources/schemas"
 
 type ConnectDataSourceFieldsProps = {
   form: UseFormReturn<ConnectDataSourceInput>
@@ -12,6 +23,7 @@ type ConnectDataSourceFieldsProps = {
 
 export function ConnectDataSourceFields({ form }: ConnectDataSourceFieldsProps) {
   const { errors } = form.formState
+  const sslMode = form.watch("ssl_mode")
 
   return (
     <FieldGroup className="grid gap-3 p-2 sm:grid-cols-2">
@@ -84,12 +96,30 @@ export function ConnectDataSourceFields({ form }: ConnectDataSourceFieldsProps) 
 
       <Field data-invalid={Boolean(errors.ssl_mode)}>
         <FieldLabel htmlFor="connect-ssl_mode">SSL mode</FieldLabel>
-        <Input
-          id="connect-ssl_mode"
-          type="text"
-          aria-invalid={Boolean(errors.ssl_mode)}
-          {...form.register("ssl_mode")}
-        />
+        <Select
+          value={sslMode}
+          onValueChange={(value) =>
+            form.setValue("ssl_mode", value as SslMode, {
+              shouldValidate: true,
+              shouldDirty: true,
+            })
+          }
+        >
+          <SelectTrigger
+            id="connect-ssl_mode"
+            className="w-full"
+            aria-invalid={Boolean(errors.ssl_mode)}
+          >
+            <SelectValue placeholder="Choose SSL mode" />
+          </SelectTrigger>
+          <SelectContent>
+            {SSL_MODES.map((mode) => (
+              <SelectItem key={mode} value={mode}>
+                {mode}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <FieldError errors={[errors.ssl_mode]} />
       </Field>
     </FieldGroup>

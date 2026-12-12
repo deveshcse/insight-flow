@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect } from "react"
+import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { LoaderCircleIcon } from "lucide-react"
@@ -56,6 +57,7 @@ export function ConnectDataSourceDialog({
   open,
   onOpenChange,
 }: ConnectDataSourceDialogProps) {
+  const router = useRouter()
   const createSource = useCreateDataSource()
   const probeConnection = useProbeDataSourceConnection()
   const form = useForm<ConnectDataSourceInput>({
@@ -77,14 +79,14 @@ export function ConnectDataSourceDialog({
     createSource.mutate(
       {
         ...values,
-        ssl_mode: values.ssl_mode.trim() || "prefer",
         engine: "postgres",
       },
       {
-        onSuccess: () => {
+        onSuccess: (created) => {
           toast.success("Data source connected")
           form.reset(DEFAULTS)
           onOpenChange(false)
+          router.push(`/app/data-sources/${created.id}`)
         },
         onError: (err) =>
           toast.error(apiErrorMessage(err, "Could not create data source")),
@@ -103,7 +105,7 @@ export function ConnectDataSourceDialog({
         database_name: values.database_name,
         username: values.username,
         password: values.password,
-        ssl_mode: values.ssl_mode.trim() || "prefer",
+        ssl_mode: values.ssl_mode,
         engine: "postgres",
       },
       {

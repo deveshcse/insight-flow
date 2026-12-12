@@ -49,7 +49,10 @@ export function useCreateDataSource() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (payload: DataSourceCreatePayload) => createDataSource(payload),
-    onSuccess: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSuccess: (created) => {
+      client.setQueryData(keys.one(created.id), created)
+      void client.invalidateQueries({ queryKey: keys.all })
+    },
   })
 }
 

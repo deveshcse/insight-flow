@@ -1,7 +1,8 @@
 import Link from "next/link"
-import { DatabaseIcon, PlusIcon } from "lucide-react"
+import { PlusIcon } from "lucide-react"
 
 import { NavConversations } from "@/components/nav-conversations"
+import { NavDataSources } from "@/components/nav-data-sources"
 import { NavReports } from "@/components/nav-reports"
 import { User } from "@/components/user"
 import { SiteLogo } from "@/components/site-logo"
@@ -50,18 +51,7 @@ export function AppSidebar({ mode = "app", ...props }: AppSidebarProps) {
         </Button>
       </SidebarHeader>
       <SidebarContent>
-        {!isShare ? (
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild>
-                <Link href="/app/data-sources">
-                  <DatabaseIcon />
-                  <span>Data sources</span>
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        ) : null}
+        {!isShare ? <NavDataSources /> : null}
         <NavReports shareMode={isShare} />
         <NavConversations shareMode={isShare} />
       </SidebarContent>

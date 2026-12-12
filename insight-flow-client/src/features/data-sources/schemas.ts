@@ -1,5 +1,17 @@
 import { z } from "zod"
 
+/** libpq sslmode values offered in the connect dialog. */
+export const SSL_MODES = [
+  "disable",
+  "allow",
+  "prefer",
+  "require",
+  "verify-ca",
+  "verify-full",
+] as const
+
+export type SslMode = (typeof SSL_MODES)[number]
+
 export const connectDataSourceSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(255),
   host: z.string().trim().min(1, "Host is required").max(512),
@@ -15,7 +27,7 @@ export const connectDataSourceSchema = z.object({
     .max(255),
   username: z.string().trim().min(1, "Username is required").max(255),
   password: z.string().min(1, "Password is required").max(1024),
-  ssl_mode: z.string().trim().min(1, "SSL mode is required").max(32),
+  ssl_mode: z.enum(SSL_MODES, { error: "Choose an SSL mode" }),
 })
 
 export type ConnectDataSourceInput = z.infer<typeof connectDataSourceSchema>
