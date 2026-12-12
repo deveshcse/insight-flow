@@ -16,10 +16,13 @@ POLL_INTERVAL_SECONDS = 60
 async def schedule_poll_loop(*, stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
         try:
-            async with AsyncSessionLocal() as session:
-                count = await run_due_schedules(session)
-                if count:
-                    logger.info("Processed %s due report schedule(s)", count)
+            if AsyncSessionLocal is None:
+                logger.warning("Schedule poller skipped — database not configured")
+            else:
+                async with AsyncSessionLocal() as session:
+                    count = await run_due_schedules(session)
+                    if count:
+                        logger.info("Processed %s due report schedule(s)", count)
         except Exception:  # noqa: BLE001
             logger.exception("Schedule poller iteration failed")
         try:

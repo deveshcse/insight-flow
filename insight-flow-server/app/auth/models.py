@@ -13,6 +13,7 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.auth.token_models import PasswordResetToken, RefreshToken
     from app.analysis.models import Conversation
+    from app.data_sources.models import DataSource, ReportSchedule
     from app.documents.models import Document
     from app.reports.models import Report
     from app.settings.models import UserLlmCredential
@@ -63,4 +64,10 @@ class User(Base):
     )
     llm_credentials: Mapped[list[UserLlmCredential]] = relationship(
         "UserLlmCredential", back_populates="user", cascade="all, delete-orphan"
+    )
+    data_sources: Mapped[list[DataSource]] = relationship(
+        "DataSource", back_populates="user", cascade="all, delete-orphan"
+    )
+    report_schedules: Mapped[list[ReportSchedule]] = relationship(
+        "ReportSchedule", back_populates="user", cascade="all, delete-orphan"
     )
