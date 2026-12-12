@@ -6,60 +6,16 @@ import { DatabaseIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { ConnectDataSourceForm } from "@/features/data-sources/components/connect-data-source-form"
 import {
-  useCreateDataSource,
   useDataSources,
   useDeleteDataSource,
 } from "@/features/data-sources/hooks/use-data-sources"
 
 export function DataSourcesPage() {
   const { data: sources = [], isLoading } = useDataSources()
-  const createSource = useCreateDataSource()
   const deleteSource = useDeleteDataSource()
   const [open, setOpen] = useState(false)
-  const [form, setForm] = useState({
-    name: "",
-    host: "localhost",
-    port: "5432",
-    database_name: "",
-    username: "",
-    password: "",
-    ssl_mode: "prefer",
-  })
-
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault()
-    createSource.mutate(
-      {
-        name: form.name.trim(),
-        host: form.host.trim(),
-        port: Number(form.port) || 5432,
-        database_name: form.database_name.trim(),
-        username: form.username.trim(),
-        password: form.password,
-        ssl_mode: form.ssl_mode.trim() || "prefer",
-        engine: "postgres",
-      },
-      {
-        onSuccess: () => {
-          toast.success("Data source connected")
-          setOpen(false)
-          setForm({
-            name: "",
-            host: "localhost",
-            port: "5432",
-            database_name: "",
-            username: "",
-            password: "",
-            ssl_mode: "prefer",
-          })
-        },
-        onError: () => toast.error("Could not create data source"),
-      }
-    )
-  }
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 p-6">
@@ -77,35 +33,7 @@ export function DataSourcesPage() {
       </div>
 
       {open ? (
-        <form onSubmit={submit} className="grid gap-3 border-t border-border/60 pt-6">
-          {(
-            [
-              ["name", "Name"],
-              ["host", "Host"],
-              ["port", "Port"],
-              ["database_name", "Database"],
-              ["username", "Username"],
-              ["password", "Password"],
-              ["ssl_mode", "SSL mode"],
-            ] as const
-          ).map(([key, label]) => (
-            <div key={key} className="grid gap-1.5">
-              <Label htmlFor={key}>{label}</Label>
-              <Input
-                id={key}
-                type={key === "password" ? "password" : "text"}
-                value={form[key]}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, [key]: e.target.value }))
-                }
-                required={key !== "ssl_mode"}
-              />
-            </div>
-          ))}
-          <Button type="submit" disabled={createSource.isPending}>
-            {createSource.isPending ? "Saving…" : "Save Postgres source"}
-          </Button>
-        </form>
+        <ConnectDataSourceForm onSuccess={() => setOpen(false)} />
       ) : null}
 
       <div className="grid gap-3">
