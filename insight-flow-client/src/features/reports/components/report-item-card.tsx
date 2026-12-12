@@ -79,6 +79,16 @@ export function ReportItemCard({
               From {item.document_name}
             </p>
           ) : null}
+          {item.data_source_name ? (
+            <p className="mt-1 truncate text-xs text-muted-foreground">
+              From {item.data_source_name}
+            </p>
+          ) : null}
+          {item.answer_markdown ? (
+            <p className="mt-2 whitespace-pre-wrap text-sm text-foreground/90">
+              {item.answer_markdown}
+            </p>
+          ) : null}
         </div>
         {presentation ? null : (
           <Button

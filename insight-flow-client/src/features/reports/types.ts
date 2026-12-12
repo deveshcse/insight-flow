@@ -25,6 +25,9 @@ export type ReportItem = {
   chart_id: string | null
   document_id: string | null
   document_name: string | null
+  data_source_id?: string | null
+  data_source_name?: string | null
+  answer_markdown?: string | null
   explorer_code: string | null
   conversation_id: string | null
   message_id: string | null
