@@ -202,7 +202,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `usage/` | Non-blocking per-ask LLM COGS (`llm_usage_runs` + `llm_usage_events`); factory meters + AG-UI flush + admin aggregations |
 | `settings/` | BYOK LLM credentials (`/api/settings/llm-credentials`) |
 | `agents/` | LangGraph tool-loop graph, nodes, HITL helpers, state, prompts, charts, suggestions |
-| `data_sources/` | Postgres connectors CRUD, schema browse + table profile cache, schedules, UTC poller, SQL Q&A for scheduled reports |
+| `data_sources/` | Postgres connectors CRUD, schema browse + table profile cache, schedules, UTC poller, SQL Q&A for scheduled reports (`sql_charts` picks bar/line/pie/table from result rows; Decimals stay numeric) |
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, Postgres connector + **table profiler** (`postgres_table_profiler`), (unused live) DuckDB SQL connector |
 | `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure); meters via `usage/` wrappers |
 | `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`), **API errors** (`problem_details.py` + `errors.py` + `db_connectivity.py`: RFC 9457–style envelope) |

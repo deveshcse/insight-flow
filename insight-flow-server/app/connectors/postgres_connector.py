@@ -90,6 +90,14 @@ def _apply_limit(sql: str, row_limit: int) -> str:
 def _jsonable(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
+    # Keep numerics numeric so scheduled-report charts can detect series.
+    try:
+        from decimal import Decimal
+
+        if isinstance(value, Decimal):
+            return float(value)
+    except Exception:  # noqa: BLE001
+        pass
     if hasattr(value, "isoformat"):
         try:
             return value.isoformat()

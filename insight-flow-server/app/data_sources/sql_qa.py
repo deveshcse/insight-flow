@@ -9,12 +9,12 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 from sqlalchemy.engine import Engine
 
-from app.agents.chart_rules import stamp_chart_ids
 from app.connectors.postgres_connector import (
     PostgresConnectorError,
     list_schema,
     run_readonly_query,
 )
+from app.data_sources.sql_charts import chart_from_sql_rows
 from app.llm.provider import get_chat_model
 
 SQL_SYSTEM = """You write a single read-only Postgres SELECT (or WITH…SELECT) to answer the question.
@@ -35,17 +35,10 @@ def schema_catalog(engine: Engine) -> list[dict[str, Any]]:
     return list_schema(engine)
 
 
-def _table_chart(*, title: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
-    charts = stamp_chart_ids(
-        [{"type": "table", "title": title, "data": rows[:50]}]
-    )
-    return charts[0]
-
-
 def run_sql_question(
     engine: Engine, *, question: str, schema: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
-    """Plan SQL → execute → synthesize answer + table chart."""
+    """Plan SQL → execute → synthesize answer + chart (bar/line/pie/table)."""
     tables = schema if schema is not None else schema_catalog(engine)
     llm = get_chat_model(temperature=0)
     plan: SqlPlan = llm.with_structured_output(SqlPlan).invoke(
@@ -65,7 +58,9 @@ def run_sql_question(
             "answer": f"Could not run SQL: {exc}",
             "title": question[:80],
             "question": question,
-            "chart": _table_chart(title="Error", rows=[]),
+            "chart": chart_from_sql_rows(
+                title="Error", question=question, columns=[], rows=[]
+            ),
             "explorer_code": plan.sql,
             "error": str(exc),
         }
@@ -75,7 +70,8 @@ def run_sql_question(
             SystemMessage(
                 content=(
                     "Write a concise markdown answer from the SQL result. "
-                    "Do not invent numbers."
+                    "Do not invent numbers. Do not paste large raw tables; "
+                    "summarize the insight (a chart will visualize the data)."
                 )
             ),
             HumanMessage(
@@ -96,12 +92,18 @@ def run_sql_question(
         ]
     )
     title = answer_model.title or question[:80]
+    columns = [str(c) for c in (query_result.get("columns") or [])]
     rows = list(query_result.get("rows") or [])
     return {
         "answer": answer_model.answer,
         "title": title,
         "question": question,
-        "chart": _table_chart(title=title, rows=rows),
+        "chart": chart_from_sql_rows(
+            title=title,
+            question=question,
+            columns=columns,
+            rows=rows,
+        ),
         "explorer_code": str(query_result.get("sql") or plan.sql),
         "error": "",
         "query_result": query_result,
