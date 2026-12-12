@@ -145,7 +145,6 @@ async def update_schedule(
         if enabled
         else None
     )
-    session.add(schedule)
     await session.commit()
     loaded = await repo.get_schedule_for_user(
         session, schedule_id=schedule.id, user_id=user.id

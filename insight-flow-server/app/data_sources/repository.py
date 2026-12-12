@@ -146,16 +146,12 @@ async def list_schedules_for_source(
 async def replace_schedule_questions(
     session: AsyncSession, schedule: ReportSchedule, questions: list[str]
 ) -> None:
-    for existing in list(schedule.questions):
-        await session.delete(existing)
-    await session.flush()
+    # Clear via relationship so delete-orphan drops old rows without leaving
+    # deleted instances on the collection (session.add(schedule) would 500).
+    schedule.questions.clear()
     for index, question in enumerate(questions):
-        session.add(
-            ReportScheduleQuestion(
-                schedule_id=schedule.id,
-                position=index,
-                question=question,
-            )
+        schedule.questions.append(
+            ReportScheduleQuestion(position=index, question=question)
         )
     await session.flush()
 
