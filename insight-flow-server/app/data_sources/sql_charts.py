@@ -12,6 +12,7 @@ from app.agents.chart_rules_util import (
     pick_chart_type,
     with_pie_keys,
 )
+from app.data_sources.sql_chart_durations import normalize_duration_columns
 
 
 def chart_from_sql_rows(
@@ -26,6 +27,7 @@ def chart_from_sql_rows(
     cols = [str(c) for c in columns] or (
         list(data[0].keys()) if data else []
     )
+    cols, data = normalize_duration_columns(cols, data)
     if len(data) < 2 or not cols:
         return _table_chart(title=title, rows=data)
 

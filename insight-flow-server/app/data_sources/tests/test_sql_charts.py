@@ -49,3 +49,23 @@ def test_few_categories_with_breakdown_hint_prefer_pie() -> None:
     )
     assert chart["type"] in {"pie", "bar"}
     assert chart["x_key"] == "priority"
+
+
+def test_interval_strings_become_hours_bar() -> None:
+    rows = [
+        {"channel": "email", "average_resolution_time": "2 days, 9:10:00"},
+        {"channel": "phone", "average_resolution_time": "20:00:00"},
+        {"channel": "chat", "average_resolution_time": "0:40:00"},
+        {"channel": "portal", "average_resolution_time": "1:20:00"},
+    ]
+    chart = chart_from_sql_rows(
+        title="Resolution by channel",
+        question="Average resolution time by support channel",
+        columns=["channel", "average_resolution_time"],
+        rows=rows,
+    )
+    assert chart["type"] in {"bar", "pie"}
+    assert chart["x_key"] == "channel"
+    assert chart["y_keys"] == ["average_resolution_time_hours"]
+    chat = next(r for r in chart["data"] if r["channel"] == "chat")
+    assert chat["average_resolution_time_hours"] == round(40 / 60, 4)

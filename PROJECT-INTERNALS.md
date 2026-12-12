@@ -202,7 +202,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `usage/` | Non-blocking per-ask LLM COGS (`llm_usage_runs` + `llm_usage_events`); factory meters + AG-UI flush + admin aggregations |
 | `settings/` | BYOK LLM credentials (`/api/settings/llm-credentials`) |
 | `agents/` | LangGraph tool-loop graph, nodes, HITL helpers, state, prompts, charts, suggestions |
-| `data_sources/` | Postgres connectors CRUD, schema browse + table profile cache, schedules, UTC poller, SQL Q&A for scheduled reports (`sql_charts` picks bar/line/pie/table from result rows; Decimals stay numeric) |
+| `data_sources/` | Postgres connectors CRUD, schema browse + table profile cache, schedules, UTC poller, SQL Q&A for scheduled reports (`sql_charts` picks bar/line/pie/table; Decimal/interval numeric; durations → hours) |
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, Postgres connector + **table profiler** (`postgres_table_profiler`), (unused live) DuckDB SQL connector |
 | `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure); meters via `usage/` wrappers |
 | `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`), **API errors** (`problem_details.py` + `errors.py` + `db_connectivity.py`: RFC 9457–style envelope) |
@@ -869,7 +869,7 @@ Resolution order (`chart_rules` / synthesizer path):
 1. Prefer deterministic extraction from explorer `query_result` / `chart_spec(...)`  
 2. Else, if the question/result warrants viz → LLM structured `ChartsPayload` fallback  
 
-**Scheduled Postgres reports** use `data_sources/sql_charts.chart_from_sql_rows` (not the CSV synthesizer): numeric columns (Postgres `Decimal` → `float` in `postgres_connector._jsonable`) become bar/line/pie; long/categorical or non-numeric results stay `table`. Month×segment-style results (2 categorical + 1 numeric) are wide-pivoted so each segment is a line series.
+**Scheduled Postgres reports** use `data_sources/sql_charts.chart_from_sql_rows` (not the CSV synthesizer): numeric columns (Postgres `Decimal` → `float`; `INTERVAL`/`timedelta` → seconds in `postgres_connector._jsonable`) become bar/line/pie; duration-named / interval-string columns are rewritten to `*_hours` via `sql_chart_durations` so resolution-time style results chart; long/categorical or non-numeric results stay `table`. Month×segment-style results (2 categorical + 1 numeric) are wide-pivoted so each segment is a line series.
 
 Type pick (`chart_rules_util.pick_chart_type`): temporal x → `line`; small categorical part-to-whole (2–6 rows, one metric, e.g. Gender / “each …”) → `pie` with `name_key`/`value_key`; otherwise `bar`.
 
@@ -1292,7 +1292,7 @@ flowchart TB
 | Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
 | Tool-loop LangGraph CSV path (discovery→agent⇄tools; HITL only over threshold; multi-frame; blocked short-circuit) | Live DuckDB SQL path; attach Postgres source in interactive chat |
 | Postgres `data_sources` CRUD + test + schema/table profile (row/null/distinct/minmax/samples; not CSV STEP 0) + encrypted passwords | MySQL connector; richer DB profiling / continuous refresh |
-| UTC report schedules (daily/weekly/monthly) + poller + run-now → new `Report` each run; SQL results → bar/line/pie via `sql_charts` (Decimal→float) | Email digests; non-UTC timezones; custom cron |
+| UTC report schedules (daily/weekly/monthly) + poller + run-now → new `Report` each run; SQL results → bar/line/pie via `sql_charts` (Decimal→float; intervals→hours) | Email digests; non-UTC timezones; custom cron |
 | Structure STEP 0 (detectors + ≤48-row sample LLM; cached `file_profile`) | Richer HITL cards for ambiguous block choice; Excel structure profile |
 | Prepare sheet: `user_context` + per-column empty-fill (prep-time) | Automatic join-key / ER UI across multi-CSV |
 | Summary-row policy (statistical confirm; keep “Total … Ltd”-style entities) | |

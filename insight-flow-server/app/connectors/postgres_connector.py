@@ -98,6 +98,12 @@ def _jsonable(value: Any) -> Any:
             return float(value)
     except Exception:  # noqa: BLE001
         pass
+    # Postgres INTERVAL / datetime.timedelta — seconds (not "2 days, 9:10:00").
+    if hasattr(value, "total_seconds") and not hasattr(value, "year"):
+        try:
+            return float(value.total_seconds())
+        except Exception:  # noqa: BLE001
+            pass
     if hasattr(value, "isoformat"):
         try:
             return value.isoformat()
