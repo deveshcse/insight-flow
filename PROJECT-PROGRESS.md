@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
 **Last updated:** 2026-12-13  
-**Current focus:** Postgres data sources + tool-loop agent + UTC scheduled reports shipped; scale/growth fixes backlog filed (see below); next email digests / MySQL / chat-attach DB
+**Current focus:** Local-only load test plan before scale fixes (see To fixes); next email digests / MySQL / chat-attach DB
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -344,15 +344,109 @@ agui_run (no get_db)
 
 - [ ] Multi-run / multi-tab ask policy (UI serializes per `ChatShell`; server still accepts parallel).
 
+### Load test plan (local only — protect free tiers)
+
+**Goal:** Measure which wall hits first (DB pool, RAM, thread-pool crosstalk) **before** coding scale fixes. Re-run the same scenarios after each fix.
+
+**Hard rule — do not burn free tiers during soak**
+
+| Avoid | Use instead |
+|-------|-------------|
+| Neon `DATABASE_URL` / pooler (compute + storage) | Local Postgres (Docker) on `localhost:5432` |
+| Neon Object Storage | Local MinIO **or** one small CSV uploaded once, then reuse `document_id`s (no re-upload storm) |
+| Gemini / Groq / OpenRouter / BYOK live calls | Fake / delayed AG-UI path (see scenarios) — **zero provider tokens** |
+| Vercel / Fluid production | `uv run` API on `127.0.0.1:8000` (one uvicorn process, same as prod Dockerfile) |
+| LangSmith tracing on | Leave `LANGSMITH_*` unset |
+| Brevo SMTP | Irrelevant; do not trigger password-reset loops |
+
+Point a **separate** load-test `.env` (or override) at local Postgres; keep Neon credentials out of the shell that runs soak tests.
+
+**Local stack (minimal)**
+
+1. Docker Postgres (+ optional pgvector image if PDF RAG scenarios are needed later).
+2. `alembic upgrade head` against local DB.
+3. API: `cd insight-flow-server && uv run dev` (single process).
+4. Optional: MinIO with local `AWS_ENDPOINT_URL_S3` / bucket `uploads`.
+5. Client not required — drive `POST /api/analysis/agui` with a script (httpx / k6 / Locust).
+
+**Seed once (cheap)**
+
+- Register 1–2 users; login → access JWT.
+- Upload **one** small CSV (~1–5k rows); note `document_id`.
+- Do **not** re-upload per VU; reuse the same docs for concurrent asks.
+
+**Watch (local)**
+
+- App logs + Task Manager / `docker stats` (RSS, CPU).
+- Postgres: `SELECT count(*) FROM pg_stat_activity` (or Neon-equivalent only if you ever slip onto cloud — don’t).
+- API symptoms: `database_unavailable` / 503 on list+auth while SSE still open; `/api/health` still 200.
+- Optional later: expose SQLAlchemy `pool.checkedout()` on a debug/admin gauge (not required for v1).
+
+---
+
+#### Scenario A — DB pool held by SSE (priority #1)
+
+**Hypothesis:** ~8–15 concurrent long streams exhaust `pool_size=5` + `max_overflow=5`.
+
+**How (no LLM spend):**
+
+- Prefer a **load-test hold** path: after prepare, sleep / drip SSE heartbeats for 60–120s, then persist a stub answer (feature-flag or script-only hook — do **not** call the real LangGraph/LLM).
+- If that hook is not ready yet: run real asks only with `N≤3` and a **tiny** question, and stop — do not ramp on live keys.
+
+**Ramp:** `N = 1, 5, 10, 12, 15, 20` concurrent SSE clients; each holds ~90s.
+
+**Parallel probe (same machine):** every 2s hit `GET /api/health` + `GET /api/auth/me` + `GET /api/analysis/conversations` with a valid JWT.
+
+**Pass/fail:** At which `N` do non-stream routes fail or hang while health stays OK? Record that `N` as baseline before the session-release fix.
+
+---
+
+#### Scenario B — Thread-pool / event-loop crosstalk
+
+**Hypothesis:** Concurrent `run_in_executor` agent work slows auth/list even when pool is fine.
+
+**How:** After Scenario A baseline, either use the hold path with CPU busywork in a thread, or a **single** local mocked graph. Keep LLM mocked.
+
+**Ramp:** `N = 5, 10` long runs; measure p95 of `/auth/me` during the window.
+
+---
+
+#### Scenario C — RAM (optional, still local)
+
+**Hypothesis:** Multi-CSV / large frame loads spike RSS.
+
+**How:** Local MinIO + 1–2 larger CSVs (under `MAX_UPLOAD_SIZE_MB`); `N = 2–4` concurrent asks with **mocked** LLM. Watch peak RSS / OOM. Skip if disk/RAM on the laptop is tight.
+
+---
+
+#### Scenario D — Explicitly out of scope for free-tier safety
+
+- Production Vercel soak
+- Live provider token burn / COGS soak
+- Multi-replica schedule poller (needs ≥2 API processes; do later with local Docker Compose scale)
+- Neon connection storms
+
+---
+
+#### After each scale fix
+
+Re-run **Scenario A** with the same ramp and compare failing `N`. Mark the matching checkbox in To fixes when the wall moves.
+
+**Checklist**
+
+- [ ] Local Postgres (+ optional MinIO) wired; Neon/LLM keys **not** used in soak shell
+- [ ] Seed user + one small CSV; script can auth + open SSE
+- [ ] Scenario A baseline recorded (failing `N`, symptoms)
+- [ ] (Optional) Scenario B / C baselines
+- [ ] Re-run A after DB session-release fix
+
 ---
 
 ## Suggested next 3 tasks (in order)
 
-1. **Verify** DQ on a real messy CSV via AG-UI (discovery shows DQ summary; answer cites cleaning)
-2. **Phase 6 polish** — chart specs / reports on the cleaned multi-file path
-3. **Phase 2 leftover** — Confirm document isolation (User B cannot access User A’s files)
-
-   *(Phase 4 DB connectors stay deferred until CSV answer path is solid)*
+1. **Local load test Scenario A** — baseline DB pool wall (no Neon / no live LLM)
+2. **Fix** release DB session during AG-UI SSE (see approach above)
+3. **Re-run Scenario A** — confirm failing `N` moves up
 
 ---
 

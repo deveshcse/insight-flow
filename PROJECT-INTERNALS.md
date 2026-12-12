@@ -26,7 +26,7 @@ Related docs:
 | PDF RAG / pgvector | §8, §14, §15, §18 |
 | CSV profile / prep / connectors | §9, §18 |
 | LangGraph nodes / state / prompts | §10, §17, §19 |
-| AG-UI / streaming events | §11, §16 |
+| AG-UI / streaming events / load-test plan | §11, §16 (+ `PROJECT-PROGRESS.md` To fixes) |
 | Conversations / message `meta` / memory / share links | §12, §14, §15, §16 |
 | Answer feedback (≠ user reports) | §6, §14, §15, §16, §18 |
 | LLM usage / per-ask COGS metering | §3, §10, §14, §18 |
@@ -825,6 +825,12 @@ agui_run (no get_db)
 
 Do **not** “fix” this by only raising `pool_size`. After the change, pool checkout duration should track prepare/persist seconds, not full ask minutes.
 
+### Load testing (local only)
+
+Before implementing scale fixes, baseline with a **local-only** soak so Neon compute, object-storage ops, Gemini/Groq tokens, LangSmith, and Vercel Fluid minutes are not consumed. Full scenario ladder, free-tier avoid table, and pass/fail notes live in `PROJECT-PROGRESS.md` → **To fixes → Load test plan**.
+
+**Rules of thumb:** local Docker Postgres (not Neon URLs); optional local MinIO; single `uv run` API process; **no live LLM** for ramp tests (stub/hold SSE after prepare, or cap real asks at `N≤3`); seed one small CSV and reuse `document_id`s; probe `/api/health` + auth/list during concurrent AG-UI streams. Re-run Scenario A after the DB session-release fix to prove the wall moved.
+
 ---
 
 ## 12. Conversations & memory
@@ -1339,7 +1345,7 @@ flowchart TB
 | Admin Usage & COGS (`/admin/usage` + `GET /api/admin/usage/summary\|users\|runs`; path/model/user/ask tables) | Date-range filters; CSV export; drill-down to `llm_usage_events` |
 | Rotating file logs (`logs/insight-flow.log`, `LOG_*` env) | Central log shipping / log UI |
 | In-process API read cache for DB list/detail GETs (`api_read_cache`, `API_READ_CACHE_*`) | Shared Redis/multi-worker cache if API scales horizontally |
-| Single-worker FastAPI + in-process LangGraph/AG-UI SSE; `Depends(get_db)` held for whole AG-UI stream; schedule poller in API lifespan; usage metering without quotas | **Scale/growth fixes** (`PROJECT-PROGRESS.md` → To fixes; AG-UI DB approach in §11): short-lived sessions for prepare/persist only (no SSE-long `get_db`); bound RAM per ask; ask concurrency semaphore; rate limits + plan quotas; poller off API replicas; Fluid maxDuration + Postgres checkpointer only; checkpoint + refresh-token purge; user-Postgres pool tuning |
+| Single-worker FastAPI + in-process LangGraph/AG-UI SSE; `Depends(get_db)` held for whole AG-UI stream; schedule poller in API lifespan; usage metering without quotas | **Scale/growth fixes** (`PROJECT-PROGRESS.md` → To fixes; AG-UI DB approach + local load-test rules in §11): **local-only load test first** (Docker Postgres, no Neon/LLM/Vercel soak); then short-lived sessions for prepare/persist; bound RAM per ask; ask concurrency semaphore; rate limits + plan quotas; poller off API replicas; Fluid maxDuration + Postgres checkpointer only; checkpoint + refresh-token purge; user-Postgres pool tuning |
 | JWT-only `get_current_user` (`sub`/`email`/`name`/`is_admin` claims; no DB) + `/auth/me` profile cache | Access-token denylist for instant revoke before `exp` |
 | Admin panel MVP (`/admin` + users + usage/COGS + feedback list/detail; `GET /api/admin/usage/*`; `GET/PATCH /api/admin/feedback` + `GET /api/admin/conversations/{id}`; `users.is_admin`; shadcn sidebar + tables) | More admin sections (ingestion, system health); promote-admin UI; usage date filters |
 | Answer feedback (`response_feedback` + status new/reviewed/ignored + `POST /api/feedback/responses`; owned-chat footer; admin detail page with full conversation; stream message id = DB id) | Share-page feedback; thumbs; filters on status |
