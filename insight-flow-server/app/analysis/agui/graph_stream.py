@@ -19,7 +19,11 @@ from fastapi import Request
 
 from app.agents.graph import stream_csv_qa
 from app.analysis.agui.context import AguiRunContext
-from app.analysis.agui.steps import STEP_PROGRESS_DETAIL, next_pipeline_step
+from app.analysis.agui.steps import (
+    STEP_PROGRESS_DETAIL,
+    next_pipeline_step,
+    step_after_agent,
+)
 from app.analysis.agui.stopped import emit_stopped
 from app.analysis.agui.worker_scopes import agui_thread_scopes
 from app.usage import get_usage_run
@@ -175,6 +179,18 @@ async def stream_graph_updates(ctx: AguiRunContext) -> AsyncIterator[str]:
                 for chunk in tracker.start(
                     "discovery",
                     detail="Publishing schema from STEP 0 profiles…",
+                ):
+                    yield chunk
+            continue
+
+        # Silent orchestrator — start the chosen tool step only.
+        if node_name == "agent":
+            ctx.merged_ui_state = {**ctx.merged_ui_state, **node_state}
+            nxt = step_after_agent(ctx.merged_ui_state)
+            if nxt:
+                for chunk in tracker.start(
+                    nxt,
+                    detail=STEP_PROGRESS_DETAIL.get(nxt, f"Running {nxt}…"),
                 ):
                     yield chunk
             continue

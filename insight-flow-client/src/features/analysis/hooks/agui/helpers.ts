@@ -12,16 +12,22 @@ const STEP_TITLES: Record<string, string> = {
   csv_explorer: "CSV Explorer",
   critic: "Critic",
   synthesizer: "Synthesizer",
+  agent: "Agent",
+  schema_inspect: "Schema",
+  run_readonly_sql: "SQL",
 }
 
 const STEP_ACTIONS: Record<string, string> = {
   data_prep: "Loading CSVs and running STEP 0 data quality",
   discovery: "Publishing schema from the STEP 0 profile",
   planner: "Planning how to answer the question",
-  approval_gate: "Checking whether human approval is required",
+  approval_gate: "Waiting for your approval on a large analysis",
   csv_explorer: "Writing and running pandas analysis",
   critic: "Verifying the analysis against the question",
   synthesizer: "Writing the final answer",
+  agent: "Choosing the next analysis tool",
+  schema_inspect: "Inspecting database schema",
+  run_readonly_sql: "Running read-only SQL",
 }
 
 export function stepTitle(name: string) {

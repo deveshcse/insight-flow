@@ -7,10 +7,9 @@ from typing import Any
 
 from ag_ui.core import CustomEvent, StepFinishedEvent, StepStartedEvent
 
-from app.agents.nodes import route_after_critic
+from app.agents.agent_decision import route_after_agent
 
-# Order matches the LangGraph CSV Q&A pipeline. StepStarted is emitted for the
-# *upcoming* node so the UI can show which agent is working during LLM calls.
+# Tool-loop steps the UI may show (agent itself is silent).
 PIPELINE_STEPS = (
     "data_prep",
     "discovery",
@@ -24,7 +23,7 @@ PIPELINE_STEPS = (
 STEP_PROGRESS_DETAIL = {
     "discovery": "Reading STEP 0 profiles into schema…",
     "planner": "Calling the planner model…",
-    "approval_gate": "Estimating scope for approval…",
+    "approval_gate": "Waiting for approval…",
     "csv_explorer": "Generating and running pandas…",
     "critic": "Verifying result vs question…",
     "synthesizer": "Writing the answer…",
@@ -34,12 +33,7 @@ EncodeFn = Callable[[Any], str]
 
 
 class StepTracker:
-    """Keep AG-UI STEP_STARTED / STEP_FINISHED paired for the JS verifier.
-
-    @ag-ui/client rejects STEP_FINISHED for a step that was never started, and
-    rejects a second STEP_STARTED while the same step is still open. Critic
-    revisions re-enter csv_explorer, so that step must be re-opened explicitly.
-    """
+    """Keep AG-UI STEP_STARTED / STEP_FINISHED paired for the JS verifier."""
 
     def __init__(self, encode: EncodeFn) -> None:
         self._encode = encode
@@ -92,19 +86,27 @@ class StepTracker:
         return out
 
 
+def step_after_agent(node_state: dict[str, Any]) -> str | None:
+    """Map agent_action to the next visible STEP name (None = synthesizer outside)."""
+    decision = route_after_agent(node_state)  # type: ignore[arg-type]
+    if decision == "done":
+        return None
+    return decision
+
+
 def next_pipeline_step(node_name: str, node_state: dict[str, Any]) -> str | None:
     """Which STEP_STARTED to emit after a graph node finishes."""
-    if node_name == "critic":
-        decision = route_after_critic(node_state)  # type: ignore[arg-type]
-        if decision == "csv_explorer":
-            return "csv_explorer"
-        if decision == "end":
+    if node_name == "agent":
+        return step_after_agent(node_state)
+    if node_name == "discovery":
+        status = str(node_state.get("analysis_status") or "")
+        if status == "blocked":
             return None
-        return "synthesizer"
-    try:
-        idx = PIPELINE_STEPS.index(node_name)
-    except ValueError:
+        # Agent is silent — start first tool after agent decides (handled on agent yield).
         return None
-    if 0 <= idx < len(PIPELINE_STEPS) - 1:
-        return PIPELINE_STEPS[idx + 1]
+    if node_name == "approval_gate":
+        return "csv_explorer"
+    # Tools return to silent agent; next visible step comes from the following agent yield.
+    if node_name in {"planner", "csv_explorer", "critic"}:
+        return None
     return None

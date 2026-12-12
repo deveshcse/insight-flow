@@ -46,6 +46,9 @@ class CsvQAState(TypedDict, total=False):
     hitl_required: bool
     hitl_approved: bool | None
     hitl_request: dict[str, Any] | None
+    # Tool-loop orchestration (LLM chooses next tool)
+    agent_action: str
+    agent_round: int
     answer: str
     charts: list[dict[str, Any]]
     next_question: dict[str, str] | None

@@ -1,4 +1,4 @@
-"""Compile and run the CSV Q&A LangGraph workflow."""
+"""Compile and run the CSV Q&A LangGraph workflow (tool-loop agent)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,11 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 from langsmith import traceable
 
+from app.agents.agent_decision import (
+    agent_node,
+    route_after_agent,
+    route_after_discovery_to_agent,
+)
 from app.agents.checkpointer import get_checkpointer
 from app.agents.frames import CsvFrameInput, assign_aliases
 from app.agents.nodes import (
@@ -18,8 +23,6 @@ from app.agents.nodes import (
     csv_explorer_node,
     discovery_node,
     planner_node,
-    route_after_critic,
-    route_after_discovery,
     synthesizer_node,
 )
 from app.agents.state import CsvQAState, FrameMeta
@@ -28,8 +31,10 @@ from app.observability.tracing import redact_trace_inputs
 
 
 def build_csv_qa_graph(dfs: dict[str, Any], *, include_synthesizer: bool = True):
+    """discovery → agent ⇄ tools → synthesizer|END (LLM picks tools)."""
     graph = StateGraph(CsvQAState)
     graph.add_node("discovery", discovery_node)
+    graph.add_node("agent", agent_node)
     graph.add_node("planner", planner_node)
     graph.add_node("approval_gate", approval_gate_node)
     graph.add_node(
@@ -40,73 +45,51 @@ def build_csv_qa_graph(dfs: dict[str, Any], *, include_synthesizer: bool = True)
 
     graph.add_edge(START, "discovery")
 
+    finish = "synthesizer" if include_synthesizer else "end"
     if include_synthesizer:
         graph.add_node("synthesizer", synthesizer_node)
 
-        def _after_discovery(state: CsvQAState) -> str:
-            return route_after_discovery(state)
+    def _after_discovery(state: CsvQAState) -> str:
+        decision = route_after_discovery_to_agent(state)
+        if decision == "synthesizer":
+            return finish
+        return "agent"
 
-        graph.add_conditional_edges(
-            "discovery",
-            _after_discovery,
-            {
-                "planner": "planner",
-                "synthesizer": "synthesizer",
-            },
-        )
-        graph.add_edge("planner", "approval_gate")
-        graph.add_edge("approval_gate", "csv_explorer")
-        graph.add_edge("csv_explorer", "critic")
+    graph.add_conditional_edges(
+        "discovery",
+        _after_discovery,
+        {
+            "agent": "agent",
+            "synthesizer": "synthesizer" if include_synthesizer else END,
+            "end": END,
+        },
+    )
 
-        def _after_critic(state: CsvQAState) -> str:
-            decision = route_after_critic(state)
-            if decision == "csv_explorer":
-                return "csv_explorer"
-            return "synthesizer"
+    def _after_agent(state: CsvQAState) -> str:
+        decision = route_after_agent(state)
+        if decision == "done":
+            return finish
+        return decision
 
-        graph.add_conditional_edges(
-            "critic",
-            _after_critic,
-            {
-                "csv_explorer": "csv_explorer",
-                "synthesizer": "synthesizer",
-            },
-        )
+    graph.add_conditional_edges(
+        "agent",
+        _after_agent,
+        {
+            "planner": "planner",
+            "approval_gate": "approval_gate",
+            "csv_explorer": "csv_explorer",
+            "critic": "critic",
+            "synthesizer": "synthesizer" if include_synthesizer else END,
+            "end": END,
+        },
+    )
+
+    graph.add_edge("planner", "agent")
+    graph.add_edge("approval_gate", "csv_explorer")
+    graph.add_edge("csv_explorer", "agent")
+    graph.add_edge("critic", "agent")
+    if include_synthesizer:
         graph.add_edge("synthesizer", END)
-    else:
-        # AG-UI streams the synthesizer answer outside the graph.
-        def _after_discovery_stream(state: CsvQAState) -> str:
-            decision = route_after_discovery(state)
-            if decision == "synthesizer":
-                return "end"
-            return "planner"
-
-        graph.add_conditional_edges(
-            "discovery",
-            _after_discovery_stream,
-            {
-                "planner": "planner",
-                "end": END,
-            },
-        )
-        graph.add_edge("planner", "approval_gate")
-        graph.add_edge("approval_gate", "csv_explorer")
-        graph.add_edge("csv_explorer", "critic")
-
-        def _after_critic_stream(state: CsvQAState) -> str:
-            decision = route_after_critic(state)
-            if decision == "csv_explorer":
-                return "csv_explorer"
-            return "end"
-
-        graph.add_conditional_edges(
-            "critic",
-            _after_critic_stream,
-            {
-                "csv_explorer": "csv_explorer",
-                "end": END,
-            },
-        )
 
     return graph.compile(checkpointer=get_checkpointer())
 

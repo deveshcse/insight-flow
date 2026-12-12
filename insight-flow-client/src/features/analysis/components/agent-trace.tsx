@@ -53,6 +53,9 @@ const STEP_TITLES: Record<string, string> = {
   critic: "Critic",
   synthesizer: "Synthesizer",
   bootstrap: "Bootstrap",
+  agent: "Agent",
+  schema_inspect: "Schema",
+  run_readonly_sql: "SQL",
 }
 
 function stepStatus(

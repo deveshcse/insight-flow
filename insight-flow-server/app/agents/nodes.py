@@ -33,6 +33,8 @@ from app.agents.prompts import (
     PLANNER_SYSTEM,
     SYNTHESIZER_SYSTEM,
 )
+from app.agents.hitl import hitl_scope_request, needs_hitl_interrupt
+from app.agents.scope import frame_metas
 from app.agents.state import AgentStep, CsvQAState
 from app.agents.suggestions import suggest_follow_up
 from app.connectors.pandas_explorer import (
@@ -140,19 +142,7 @@ def _active_profile(state: CsvQAState) -> dict[str, Any]:
 
 
 def _frame_metas(state: CsvQAState) -> list[dict[str, Any]]:
-    frames = state.get("frames") or []
-    if frames:
-        return list(frames)
-    profile = _active_profile(state)
-    return [
-        {
-            "document_id": state.get("document_id"),
-            "filename": state.get("filename"),
-            "alias": "df",
-            "profile": state.get("profile") or profile,
-            "prep_profile": profile,
-        }
-    ]
+    return frame_metas(state)
 
 
 def discovery_node(state: CsvQAState) -> dict[str, Any]:
@@ -315,112 +305,17 @@ def planner_node(state: CsvQAState) -> dict[str, Any]:
     }
 
 
-def estimate_analysis_scope(state: CsvQAState) -> dict[str, Any]:
-    """Deterministic scope estimate from STEP 0 profiles (never invent rows)."""
-    frames = _frame_metas(state)
-    files: list[dict[str, Any]] = []
-    total_rows = 0
-    for frame in frames:
-        profile = frame.get("prep_profile") or frame.get("profile") or {}
-        shape = profile.get("shape") or [
-            profile.get("row_count"),
-            profile.get("column_count"),
-        ]
-        rows = 0
-        cols = 0
-        if isinstance(shape, (list, tuple)) and shape:
-            try:
-                rows = int(shape[0] or 0)
-            except (TypeError, ValueError):
-                rows = 0
-            if len(shape) > 1:
-                try:
-                    cols = int(shape[1] or 0)
-                except (TypeError, ValueError):
-                    cols = 0
-        if not rows:
-            try:
-                rows = int(profile.get("row_count") or 0)
-            except (TypeError, ValueError):
-                rows = 0
-        total_rows += max(rows, 0)
-        files.append(
-            {
-                "filename": frame.get("filename"),
-                "alias": frame.get("alias"),
-                "estimated_rows": rows,
-                "estimated_columns": cols,
-            }
-        )
-    return {
-        "estimated_rows": total_rows,
-        "file_count": len(files),
-        "files": files,
-        "plan_steps": list(state.get("plan_steps") or []),
-    }
-
-
 def approval_gate_node(state: CsvQAState) -> dict[str, Any]:
-    """HITL gate before csv_explorer when estimated scope exceeds threshold."""
-    settings = get_settings()
-    scope = estimate_analysis_scope(state)
-    estimated_rows = int(scope.get("estimated_rows") or 0)
-    threshold = int(settings.hitl_row_threshold)
-    hitl_on = bool(settings.hitl_enabled)
-    needs_approval = hitl_on and estimated_rows >= threshold
-    dq_warnings: list[str] = []
-    for frame in _frame_metas(state):
-        profile = frame.get("prep_profile") or frame.get("profile") or {}
-        dq = profile.get("data_quality_report") or {}
-        for w in dq.get("warnings") or []:
-            dq_warnings.append(str(w))
-        for issue in dq.get("deferred") or []:
-            dq_warnings.append(
-                f"Deferred quality issue: {issue.get('kind')} "
-                f"(risk={issue.get('risk')}, confidence={issue.get('confidence')})"
-            )
-    dq_note = ""
-    if dq_warnings:
-        dq_note = " Data-quality notes: " + "; ".join(dq_warnings[:3])
+    """HITL interrupt — only entered when needs_hitl_interrupt is true."""
+    request = hitl_scope_request(state)
+    estimated_rows = int(request.get("estimated_rows") or 0)
 
-    request = {
-        "action": "approve_analysis",
-        "reason": "approval_required",
-        "title": "Approve analysis run",
-        "message": (
-            f"Analysis is ready to run on about {estimated_rows:,} profiled "
-            f"row(s) across {scope.get('file_count', 0)} file(s). "
-            "Approve to continue, or cancel."
-            f"{dq_note}"
-        ),
-        "estimated_rows": estimated_rows,
-        "threshold": threshold,
-        "files": scope.get("files") or [],
-        "plan_steps": scope.get("plan_steps") or [],
-        "data_quality_warnings": dq_warnings[:10],
-    }
-
-    if not needs_approval or state.get("auto_approve_hitl"):
-        detail = (
-            "Auto-approved (blocking ask path)"
-            if state.get("auto_approve_hitl")
-            else (
-                f"Skipped — {estimated_rows:,} rows under threshold "
-                f"({threshold:,})"
-                if hitl_on
-                else "HITL disabled"
-            )
-        )
+    # Safety net if routed here while interrupt is not required.
+    if not needs_hitl_interrupt(state):
         return {
             "hitl_required": False,
             "hitl_approved": True,
             "hitl_request": request,
-            "steps": _append_step(
-                state.get("steps"),
-                agent="approval_gate",
-                status="completed",
-                detail=detail,
-            ),
         }
 
     decision = interrupt(request)
@@ -483,6 +378,10 @@ def csv_explorer_node(
             ),
         }
 
+    # Under-threshold / auto paths never visit approval_gate — mark approved quietly.
+    if state.get("hitl_approved") is not True:
+        state = {**state, "hitl_approved": True, "hitl_required": False}
+
     llm = get_chat_model(temperature=0)
     frames = _frame_metas(state)
     primary_alias = str(frames[0].get("alias") or "df") if frames else "df"
@@ -541,11 +440,14 @@ def csv_explorer_node(
                 filters_used=analysis.filters_used,
             )
             return {
+                "hitl_approved": True,
+                "hitl_required": bool(state.get("hitl_required")),
                 "explorer_code": result["code"],
                 "filters_used": last_filters,
                 "query_result": result,
                 "used_documents": used,
                 "error": "",
+                "critic_revision_hint": None,
                 "steps": _append_step(
                     steps,
                     agent="csv_explorer",
