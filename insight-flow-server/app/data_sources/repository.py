@@ -179,21 +179,3 @@ async def list_runs(
         .limit(limit)
     )
     return list(result.scalars().all())
-
-
-# claim_due_schedules lives in claim_due.py (keeps this module ≤200 lines)
-from app.data_sources.claim_due import claim_due_schedules  # noqa: E402
-
-__all__ = [
-    "claim_due_schedules",
-    "create_data_source",
-    "create_run",
-    "create_schedule",
-    "delete_data_source",
-    "get_for_user",
-    "get_schedule_for_user",
-    "list_for_user",
-    "list_runs",
-    "list_schedules_for_source",
-    "replace_schedule_questions",
-]
