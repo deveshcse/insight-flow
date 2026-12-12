@@ -36,7 +36,7 @@ export function ScheduleRow({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate font-medium">{name}</p>
-          <p className="break-words text-xs text-muted-foreground">
+          <p className="wrap-break-words text-xs text-muted-foreground">
             {summary}
             {nextRunLabel ? ` · next ${nextRunLabel}` : ""}
           </p>
