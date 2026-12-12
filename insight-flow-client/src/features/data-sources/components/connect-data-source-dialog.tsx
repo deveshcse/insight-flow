@@ -15,7 +15,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { ConnectDataSourceFields } from "@/features/data-sources/components/connect-data-source-fields"
-import { useCreateDataSource } from "@/features/data-sources/hooks/use-data-sources"
+import {
+  useCreateDataSource,
+  useProbeDataSourceConnection,
+} from "@/features/data-sources/hooks/use-data-sources"
 import {
   connectDataSourceSchema,
   type ConnectDataSourceInput,
@@ -31,6 +34,15 @@ const DEFAULTS: ConnectDataSourceInput = {
   ssl_mode: "prefer",
 }
 
+const CONNECTION_FIELDS = [
+  "host",
+  "port",
+  "database_name",
+  "username",
+  "password",
+  "ssl_mode",
+] as const satisfies ReadonlyArray<keyof ConnectDataSourceInput>
+
 const FORM_ID = "connect-data-source-form"
 
 type ConnectDataSourceDialogProps = {
@@ -43,17 +55,19 @@ export function ConnectDataSourceDialog({
   onOpenChange,
 }: ConnectDataSourceDialogProps) {
   const createSource = useCreateDataSource()
+  const probeConnection = useProbeDataSourceConnection()
   const form = useForm<ConnectDataSourceInput>({
     resolver: zodResolver(connectDataSourceSchema),
     defaultValues: DEFAULTS,
   })
+  const isBusy = createSource.isPending || probeConnection.isPending
 
   useEffect(() => {
     if (open) form.reset(DEFAULTS)
   }, [open, form])
 
   const handleOpenChange = (next: boolean) => {
-    if (createSource.isPending) return
+    if (isBusy) return
     onOpenChange(next)
   }
 
@@ -75,9 +89,35 @@ export function ConnectDataSourceDialog({
     )
   })
 
+  const onTestConnection = async () => {
+    const isValid = await form.trigger([...CONNECTION_FIELDS])
+    if (!isValid) return
+    const values = form.getValues()
+    probeConnection.mutate(
+      {
+        host: values.host,
+        port: values.port,
+        database_name: values.database_name,
+        username: values.username,
+        password: values.password,
+        ssl_mode: values.ssl_mode.trim() || "prefer",
+        engine: "postgres",
+      },
+      {
+        onSuccess: (result) =>
+          toast[result.ok ? "success" : "error"](
+            result.ok
+              ? `Connected · ${result.server_version || "ok"}`
+              : result.detail || "Connection failed"
+          ),
+        onError: () => toast.error("Could not test connection"),
+      }
+    )
+  }
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="flex max-h-[min(90dvh,44rem)] w-full flex-col gap-4 overflow-hidden sm:max-w-2xl">
+      <DialogContent className="flex  w-full flex-col  overflow-hidden sm:max-w-2xl">
         <DialogHeader className="shrink-0">
           <DialogTitle>Connect Postgres</DialogTitle>
           <DialogDescription>
@@ -93,22 +133,28 @@ export function ConnectDataSourceDialog({
           <ConnectDataSourceFields form={form} />
         </form>
 
-        <DialogFooter className="shrink-0">
+        <DialogFooter className="shrink-0 sm:justify-between">
           <Button
             type="button"
-            variant="outline"
-            disabled={createSource.isPending}
-            onClick={() => handleOpenChange(false)}
+            variant="secondary"
+            disabled={isBusy}
+            onClick={() => void onTestConnection()}
           >
-            Cancel
+            {probeConnection.isPending ? "Testing…" : "Test connection"}
           </Button>
-          <Button
-            type="submit"
-            form={FORM_ID}
-            disabled={createSource.isPending}
-          >
-            {createSource.isPending ? "Saving…" : "Connect"}
-          </Button>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isBusy}
+              onClick={() => handleOpenChange(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form={FORM_ID} disabled={isBusy}>
+              {createSource.isPending ? "Saving…" : "Connect"}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

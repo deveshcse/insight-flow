@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import User
 from app.connectors.postgres_connector import (
     PostgresConnectorError,
+    build_postgres_url,
+    create_postgres_engine,
     list_schema,
     test_connection,
 )
@@ -19,6 +21,7 @@ from app.data_sources import repository as repo
 from app.data_sources.connection import engine_for_data_source
 from app.data_sources.models import DataSource
 from app.data_sources.schemas import (
+    DataSourceConnectionProbe,
     DataSourceCreate,
     DataSourcePublic,
     DataSourceSchemaResponse,
@@ -94,6 +97,28 @@ async def delete_data_source(
     row = await _owned(session, user=user, data_source_id=data_source_id)
     await repo.delete_data_source(session, row)
     await session.commit()
+
+
+async def probe_connection(payload: DataSourceConnectionProbe) -> DataSourceTestResult:
+    """Test credentials without persisting a data source."""
+    url = build_postgres_url(
+        host=payload.host.strip(),
+        port=payload.port,
+        database=payload.database_name.strip(),
+        username=payload.username.strip(),
+        password=payload.password,
+        ssl_mode=payload.ssl_mode.strip() or "prefer",
+    )
+    engine = create_postgres_engine(url)
+    try:
+        result = test_connection(engine)
+        return DataSourceTestResult(
+            ok=True, server_version=result.get("server_version")
+        )
+    except Exception as exc:  # noqa: BLE001
+        return DataSourceTestResult(ok=False, detail=str(exc))
+    finally:
+        engine.dispose()
 
 
 async def test_data_source(

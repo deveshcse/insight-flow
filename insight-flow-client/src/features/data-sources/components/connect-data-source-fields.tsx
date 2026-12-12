@@ -14,8 +14,8 @@ export function ConnectDataSourceFields({ form }: ConnectDataSourceFieldsProps) 
   const { errors } = form.formState
 
   return (
-    <FieldGroup className="gap-3">
-      <Field data-invalid={Boolean(errors.name)}>
+    <FieldGroup className="grid gap-3 p-2 sm:grid-cols-2">
+      <Field className="sm:col-span-2" data-invalid={Boolean(errors.name)}>
         <FieldLabel htmlFor="connect-name">Name</FieldLabel>
         <Input
           id="connect-name"

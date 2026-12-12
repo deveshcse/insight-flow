@@ -2,7 +2,9 @@ import { apiClient } from "@/lib/api-client"
 
 import type {
   DataSource,
+  DataSourceConnectionProbePayload,
   DataSourceCreatePayload,
+  DataSourceTestResult,
   ReportSchedule,
   ReportScheduleCreatePayload,
   ScheduleRun,
@@ -30,10 +32,22 @@ export async function deleteDataSource(id: string): Promise<void> {
   await apiClient.delete(`/data-sources/${id}`)
 }
 
+export async function probeDataSourceConnection(
+  payload: DataSourceConnectionProbePayload
+): Promise<DataSourceTestResult> {
+  const { data } = await apiClient.post<DataSourceTestResult>(
+    "/data-sources/test-connection",
+    payload
+  )
+  return data
+}
+
 export async function testDataSource(
   id: string
-): Promise<{ ok: boolean; server_version?: string | null; detail?: string | null }> {
-  const { data } = await apiClient.post(`/data-sources/${id}/test`)
+): Promise<DataSourceTestResult> {
+  const { data } = await apiClient.post<DataSourceTestResult>(
+    `/data-sources/${id}/test`
+  )
   return data
 }
 

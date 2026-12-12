@@ -24,6 +24,22 @@ export type DataSourceCreatePayload = {
   engine?: "postgres"
 }
 
+export type DataSourceConnectionProbePayload = {
+  host: string
+  port: number
+  database_name: string
+  username: string
+  password: string
+  ssl_mode?: string
+  engine?: "postgres"
+}
+
+export type DataSourceTestResult = {
+  ok: boolean
+  server_version?: string | null
+  detail?: string | null
+}
+
 export type SchemaColumn = {
   name: string
   data_type: string

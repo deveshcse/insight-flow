@@ -12,11 +12,13 @@ import {
   listDataSources,
   listScheduleRuns,
   listSchedules,
+  probeDataSourceConnection,
   runScheduleNow,
   suggestScheduleQuestions,
   testDataSource,
 } from "@/features/data-sources/api/data-sources"
 import type {
+  DataSourceConnectionProbePayload,
   DataSourceCreatePayload,
   ReportScheduleCreatePayload,
 } from "@/features/data-sources/types"
@@ -46,6 +48,13 @@ export function useCreateDataSource() {
   return useMutation({
     mutationFn: (payload: DataSourceCreatePayload) => createDataSource(payload),
     onSuccess: () => client.invalidateQueries({ queryKey: keys.all }),
+  })
+}
+
+export function useProbeDataSourceConnection() {
+  return useMutation({
+    mutationFn: (payload: DataSourceConnectionProbePayload) =>
+      probeDataSourceConnection(payload),
   })
 }
 

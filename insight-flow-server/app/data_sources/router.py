@@ -8,6 +8,7 @@ from app.core.dependencies import get_current_user
 from app.data_sources import service, suggest
 from app.data_sources.schedules_router import router as schedules_router
 from app.data_sources.schemas import (
+    DataSourceConnectionProbe,
     DataSourceCreate,
     DataSourcePublic,
     DataSourceSchemaResponse,
@@ -38,6 +39,15 @@ async def list_data_sources(
     current_user: User = Depends(get_current_user),
 ) -> list[DataSourcePublic]:
     return await service.list_data_sources(session, user=current_user)
+
+
+@router.post("/test-connection", response_model=DataSourceTestResult)
+async def probe_data_source_connection(
+    payload: DataSourceConnectionProbe,
+    current_user: User = Depends(get_current_user),
+) -> DataSourceTestResult:
+    _ = current_user
+    return await service.probe_connection(payload)
 
 
 @router.get("/{data_source_id}", response_model=DataSourcePublic)

@@ -45,6 +45,18 @@ class DataSourcePublic(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class DataSourceConnectionProbe(BaseModel):
+    """Unsaved credentials used only to probe connectivity before create."""
+
+    host: str = Field(min_length=1, max_length=512)
+    port: int = Field(default=5432, ge=1, le=65535)
+    database_name: str = Field(min_length=1, max_length=255)
+    username: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=1, max_length=1024)
+    ssl_mode: str = Field(default="prefer", max_length=32)
+    engine: Literal["postgres"] = "postgres"
+
+
 class DataSourceTestResult(BaseModel):
     ok: bool
     server_version: str | None = None
