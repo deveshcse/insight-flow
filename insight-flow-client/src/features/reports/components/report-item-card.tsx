@@ -37,6 +37,8 @@ export function ReportItemCard({
   const chart = parseCharts([item.chart])[0]
   const removing = removeItem.isPending
   const code = (item.explorer_code || "").trim()
+  const codeLanguage =
+    item.data_source_id || item.data_source_name ? "sql" : "pandas"
 
   const remove = () => {
     removeItem.mutate(
@@ -125,7 +127,7 @@ export function ReportItemCard({
           <CollapsibleContent className="mt-2">
             <CodeBlock size="sm">
               <CodeBlockHeader>
-                <CodeBlockTitle>pandas</CodeBlockTitle>
+                <CodeBlockTitle>{codeLanguage}</CodeBlockTitle>
                 <CodeBlockCopyButton value={code} />
               </CodeBlockHeader>
               <CodeBlockContent wrap>{code}</CodeBlockContent>
