@@ -16,11 +16,13 @@ import {
   runScheduleNow,
   suggestScheduleQuestions,
   testDataSource,
+  updateSchedule,
 } from "@/features/data-sources/api/data-sources"
 import type {
   DataSourceConnectionProbePayload,
   DataSourceCreatePayload,
   ReportScheduleCreatePayload,
+  ReportScheduleUpdatePayload,
 } from "@/features/data-sources/types"
 
 const keys = {
@@ -95,6 +97,21 @@ export function useCreateSchedule(dataSourceId: string) {
   return useMutation({
     mutationFn: (payload: ReportScheduleCreatePayload) =>
       createSchedule(dataSourceId, payload),
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: keys.schedules(dataSourceId) }),
+  })
+}
+
+export function useUpdateSchedule(dataSourceId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      scheduleId,
+      payload,
+    }: {
+      scheduleId: string
+      payload: ReportScheduleUpdatePayload
+    }) => updateSchedule(scheduleId, payload),
     onSuccess: () =>
       client.invalidateQueries({ queryKey: keys.schedules(dataSourceId) }),
   })

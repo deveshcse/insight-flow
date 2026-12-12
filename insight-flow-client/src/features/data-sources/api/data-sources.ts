@@ -7,6 +7,7 @@ import type {
   DataSourceTestResult,
   ReportSchedule,
   ReportScheduleCreatePayload,
+  ReportScheduleUpdatePayload,
   DataSourceSchemaResponse,
   ScheduleRun,
 } from "@/features/data-sources/types"
@@ -84,6 +85,17 @@ export async function createSchedule(
 ): Promise<ReportSchedule> {
   const { data } = await apiClient.post<ReportSchedule>(
     `/data-sources/${dataSourceId}/schedules`,
+    payload
+  )
+  return data
+}
+
+export async function updateSchedule(
+  scheduleId: string,
+  payload: ReportScheduleUpdatePayload
+): Promise<ReportSchedule> {
+  const { data } = await apiClient.patch<ReportSchedule>(
+    `/data-sources/schedules/${scheduleId}`,
     payload
   )
   return data

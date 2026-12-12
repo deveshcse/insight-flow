@@ -90,6 +90,16 @@ export type ReportScheduleCreatePayload = {
   questions: { question: string }[]
 }
 
+export type ReportScheduleUpdatePayload = {
+  name?: string
+  frequency?: "daily" | "weekly" | "monthly"
+  time_utc?: string
+  weekday?: number | null
+  day_of_month?: number | null
+  enabled?: boolean
+  questions?: { question: string }[]
+}
+
 export type ScheduleRun = {
   id: string
   status: string
