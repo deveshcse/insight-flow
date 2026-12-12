@@ -84,6 +84,9 @@ async def add_item(
     chart_id: str | None = None,
     document_id: UUID | None = None,
     document_name: str | None = None,
+    data_source_id: UUID | None = None,
+    data_source_name: str | None = None,
+    answer_markdown: str | None = None,
     explorer_code: str | None = None,
     conversation_id: UUID | None = None,
     message_id: UUID | None = None,
@@ -96,6 +99,10 @@ async def add_item(
     resolved_document_name = (document_name or "").strip() or None
     if resolved_document_name:
         resolved_document_name = resolved_document_name[:512]
+    source_name = (data_source_name or "").strip() or None
+    if source_name:
+        source_name = source_name[:255]
+    answer = (answer_markdown or "").strip() or None
     item = ReportItem(
         id=uuid4(),
         report_id=report.id,
@@ -107,6 +114,9 @@ async def add_item(
         chart_id=resolved_chart_id,
         document_id=document_id,
         document_name=resolved_document_name,
+        data_source_id=data_source_id,
+        data_source_name=source_name,
+        answer_markdown=answer,
         explorer_code=code,
         conversation_id=conversation_id,
         message_id=message_id,

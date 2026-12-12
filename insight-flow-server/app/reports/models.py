@@ -72,6 +72,14 @@ class ReportItem(Base):
         index=True,
     )
     document_name: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    data_source_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("data_sources.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    data_source_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    answer_markdown: Mapped[str | None] = mapped_column(Text, nullable=True)
     explorer_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

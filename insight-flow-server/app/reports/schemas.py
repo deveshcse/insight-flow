@@ -16,6 +16,9 @@ class ReportItemCreate(BaseModel):
     chart_id: str | None = Field(default=None, max_length=255)
     document_id: UUID | None = None
     document_name: str | None = Field(default=None, max_length=512)
+    data_source_id: UUID | None = None
+    data_source_name: str | None = Field(default=None, max_length=255)
+    answer_markdown: str | None = Field(default=None, max_length=50_000)
     explorer_code: str | None = Field(default=None, max_length=100_000)
     conversation_id: UUID | None = None
     message_id: UUID | None = None
@@ -37,6 +40,9 @@ class ReportItemPublic(BaseModel):
     chart_id: str | None = None
     document_id: UUID | None = None
     document_name: str | None = None
+    data_source_id: UUID | None = None
+    data_source_name: str | None = None
+    answer_markdown: str | None = None
     explorer_code: str | None = None
     conversation_id: UUID | None = None
     message_id: UUID | None = None
