@@ -15,12 +15,25 @@ import { DataSourceQueryError } from "@/features/data-sources/components/data-so
 import { DataSourceSchedulesSection } from "@/features/data-sources/components/data-source-schedules-section"
 import { DataSourceSchemaSection } from "@/features/data-sources/components/data-source-schema-section"
 import { useDataSource } from "@/features/data-sources/hooks/use-data-sources"
+import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
 
 type DataSourceDetailProps = { dataSourceId: string }
 
 export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
-  const { data: source, isLoading, isError, error, refetch } =
+  const { data: source, isLoading, isError, error, refetch, isFetching } =
     useDataSource(dataSourceId)
+
+  const headerTitle = isLoading
+    ? "Loading…"
+    : isError || !source
+      ? "Data source"
+      : source.name
+
+  useDashboardHeader({
+    title: headerTitle,
+    busy: isLoading,
+    fetching: !isLoading && isFetching && Boolean(source),
+  })
 
   if (isLoading) {
     return (
@@ -55,10 +68,7 @@ export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
           >
             ← Data sources
           </Link>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-            {source.name}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-2 text-sm text-muted-foreground">
             {source.engine} · {source.username}@{source.host}:{source.port}/
             {source.database_name}
           </p>

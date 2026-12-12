@@ -1,7 +1,8 @@
 "use client"
 
-import { FileBarChartIcon, LoaderCircleIcon } from "lucide-react"
+import { FileBarChartIcon } from "lucide-react"
 
+import { SidebarNavLoading } from "@/components/sidebar-nav-loading"
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -27,12 +28,7 @@ export function NavSharedReportItems() {
           </span>
         </SidebarMenuItem>
       ) : isLoading ? (
-        <SidebarMenuItem>
-          <span className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
-            <LoaderCircleIcon className="size-3.5 animate-spin" />
-            Loading…
-          </span>
-        </SidebarMenuItem>
+        <SidebarNavLoading />
       ) : isError ? (
         <SidebarMenuItem>
           <span className="px-2 text-xs text-destructive">

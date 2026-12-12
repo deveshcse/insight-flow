@@ -7,9 +7,11 @@ import { useDashboardHeaderStore } from "@/features/dashboard/store/header-store
 
 function titleFromPath(pathname: string): string {
   if (pathname.startsWith("/app/settings")) return "LLM API keys"
+  if (pathname.startsWith("/app/data-sources")) return "Data sources"
   if (pathname.startsWith("/app/reports")) return "Report"
   if (pathname.startsWith("/app/c/")) return "Conversation"
-  if (pathname.startsWith("/app")) return "New chat"
+  if (pathname === "/app" || pathname === "/app/") return "New chat"
+  if (pathname.startsWith("/app")) return "InsightFlow"
   return "InsightFlow"
 }
 

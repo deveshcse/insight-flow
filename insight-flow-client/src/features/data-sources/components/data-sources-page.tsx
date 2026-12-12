@@ -16,6 +16,7 @@ import {
   useDataSources,
   useDeleteDataSource,
 } from "@/features/data-sources/hooks/use-data-sources"
+import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
 import { apiErrorMessage } from "@/lib/api-error-message"
 import type { DataSource } from "@/features/data-sources/types"
 
@@ -26,18 +27,15 @@ export function DataSourcesPage() {
   const [connectOpen, setConnectOpen] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<DataSource | null>(null)
 
+  useDashboardHeader({ title: "Data sources", busy: isLoading })
+
   return (
     <div className="h-full min-h-0 overflow-y-auto">
       <div className="flex w-full flex-col gap-8 px-6 py-6 lg:px-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Data sources
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Connect Postgres databases for scheduled reports.
-            </p>
-          </div>
+          <p className="text-sm text-muted-foreground">
+            Connect Postgres databases for scheduled reports.
+          </p>
           <Button type="button" size="sm" onClick={() => setConnectOpen(true)}>
             <PlusIcon />
             Connect

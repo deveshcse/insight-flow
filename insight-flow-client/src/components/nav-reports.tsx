@@ -6,6 +6,7 @@ import { ChevronRightIcon, LoaderCircleIcon, PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { SidebarNavLoading } from "@/components/sidebar-nav-loading"
 import {
   Collapsible,
   CollapsibleContent,
@@ -138,12 +139,7 @@ export function NavReports({ shareMode = false }: NavReportsProps) {
           ) : (
             <SidebarMenu>
               {showLoading ? (
-                <SidebarMenuItem>
-                  <span className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
-                    <LoaderCircleIcon className="size-3.5 animate-spin" />
-                    Loading…
-                  </span>
-                </SidebarMenuItem>
+                <SidebarNavLoading />
               ) : !isLoggedIn ? (
                 <SidebarMenuItem>
                   <span className="px-2 text-xs text-muted-foreground">

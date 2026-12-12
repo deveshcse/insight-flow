@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { MessageSquareIcon } from "lucide-react"
 
+import { SidebarNavLoading } from "@/components/sidebar-nav-loading"
 import {
   SidebarGroup,
   SidebarGroupLabel,
@@ -45,9 +46,7 @@ function SharedConversationItems() {
           </span>
         </SidebarMenuItem>
       ) : isLoading && !data ? (
-        <SidebarMenuItem>
-          <span className="px-2 text-xs text-muted-foreground">Loading…</span>
-        </SidebarMenuItem>
+        <SidebarNavLoading />
       ) : isError && !data ? (
         <SidebarMenuItem>
           <span className="px-2 text-xs text-destructive">
@@ -77,9 +76,7 @@ function OwnedConversationItems() {
   return (
     <SidebarMenu>
       {showLoading ? (
-        <SidebarMenuItem>
-          <span className="px-2 text-xs text-muted-foreground">Loading…</span>
-        </SidebarMenuItem>
+        <SidebarNavLoading />
       ) : !isLoggedIn ? (
         <SidebarMenuItem>
           <span className="px-2 text-xs text-muted-foreground">
