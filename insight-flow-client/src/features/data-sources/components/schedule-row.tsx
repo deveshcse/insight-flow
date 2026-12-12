@@ -32,11 +32,11 @@ export function ScheduleRow({
   const nextRunLabel = formatScheduleInstantUtc(nextRun)
 
   return (
-    <div className="rounded-xl border border-border/60 px-4 py-3">
+    <div className="min-w-0 rounded-xl border border-border/60 px-3 py-3 sm:px-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-medium">{name}</p>
-          <p className="text-xs text-muted-foreground">
+          <p className="truncate font-medium">{name}</p>
+          <p className="break-words text-xs text-muted-foreground">
             {summary}
             {nextRunLabel ? ` · next ${nextRunLabel}` : ""}
           </p>

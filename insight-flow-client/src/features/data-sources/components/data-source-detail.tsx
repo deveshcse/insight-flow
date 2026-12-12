@@ -45,7 +45,7 @@ export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
 
   if (isLoading) {
     return (
-      <div className="h-full min-h-0 overflow-y-auto">
+      <div className="h-full min-h-0 min-w-0 overflow-x-hidden overflow-y-auto">
         <DataSourceLoading label="Loading data source…" />
       </div>
     )
@@ -53,7 +53,7 @@ export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
 
   if (isError || !source) {
     return (
-      <div className="h-full min-h-0 overflow-y-auto px-6 py-6 lg:px-8">
+      <div className="h-full min-h-0 min-w-0 overflow-x-hidden overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
         <DataSourceQueryError
           error={error}
           fallback="Data source not found."
@@ -67,27 +67,33 @@ export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
   }
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto">
-      <div className="flex w-full flex-col gap-6 px-6 py-6 lg:px-8">
-        <p className="text-sm text-muted-foreground">
+    <div className="h-full min-h-0 min-w-0 overflow-x-hidden overflow-y-auto">
+      <div className="flex w-full min-w-0 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
+        <p className="min-w-0 break-all text-sm text-muted-foreground">
           {source.engine} · {source.username}@{source.host}:{source.port}/
           {source.database_name}
         </p>
 
-        <Tabs value={tab} onValueChange={setTab} className="w-full gap-6">
-          <TabsList variant="line" aria-label="Data source sections">
-            <TabsTrigger value="connection">Connection</TabsTrigger>
-            <TabsTrigger value="schema">Schema</TabsTrigger>
-            <TabsTrigger value="schedules">Schedules</TabsTrigger>
-          </TabsList>
+        <Tabs
+          value={tab}
+          onValueChange={setTab}
+          className="w-full min-w-0 gap-6"
+        >
+          <div className="max-w-full min-w-0 overflow-x-auto">
+            <TabsList variant="line" aria-label="Data source sections">
+              <TabsTrigger value="connection">Connection</TabsTrigger>
+              <TabsTrigger value="schema">Schema</TabsTrigger>
+              <TabsTrigger value="schedules">Schedules</TabsTrigger>
+            </TabsList>
+          </div>
 
-          <TabsContent value="connection" className="w-full">
+          <TabsContent value="connection" className="w-full min-w-0">
             <DataSourceConnectionSection source={source} />
           </TabsContent>
-          <TabsContent value="schema" className="w-full">
+          <TabsContent value="schema" className="w-full min-w-0">
             <DataSourceSchemaSection dataSourceId={dataSourceId} />
           </TabsContent>
-          <TabsContent value="schedules" className="w-full">
+          <TabsContent value="schedules" className="w-full min-w-0">
             <DataSourceSchedulesSection dataSourceId={dataSourceId} />
           </TabsContent>
         </Tabs>

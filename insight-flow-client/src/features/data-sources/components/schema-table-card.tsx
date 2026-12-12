@@ -11,9 +11,9 @@ function formatNullFraction(value: number | null | undefined): string | null {
 
 export function SchemaTableCard({ table }: SchemaTableCardProps) {
   return (
-    <li className="min-w-0 rounded-xl border border-border/60 p-4">
+    <li className="min-w-0 overflow-hidden rounded-xl border border-border/60 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-sm font-medium">{table.name}</p>
+        <p className="min-w-0 break-all text-sm font-medium">{table.name}</p>
         <p className="text-xs text-muted-foreground">
           {table.profiled
             ? table.row_count == null
@@ -36,14 +36,14 @@ export function SchemaTableCard({ table }: SchemaTableCardProps) {
               : null
           const samples = (column.sample_values || []).slice(0, 3).join(", ")
           return (
-            <li key={column.name} className="text-xs">
-              <p className="font-medium">
+            <li key={column.name} className="min-w-0 text-xs">
+              <p className="break-all font-medium">
                 {column.name}{" "}
                 <span className="font-normal text-muted-foreground">
                   {column.data_type}
                 </span>
               </p>
-              <p className="mt-0.5 text-muted-foreground">
+              <p className="mt-0.5 break-words text-muted-foreground">
                 {[
                   nullLabel,
                   column.distinct_count != null

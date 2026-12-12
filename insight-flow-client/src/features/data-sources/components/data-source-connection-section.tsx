@@ -19,33 +19,33 @@ export function DataSourceConnectionSection({
   const testSource = useTestDataSource(source.id)
 
   return (
-    <section className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start lg:gap-12">
-      <div className="grid gap-6">
-        <div>
+    <section className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start lg:gap-12">
+      <div className="grid min-w-0 gap-6">
+        <div className="min-w-0">
           <h2 className="text-lg font-medium">Connection</h2>
           <p className="mt-1 max-w-xl text-sm text-muted-foreground">
             Verify reachability. Passwords stay encrypted and are never shown.
           </p>
         </div>
 
-        <dl className="grid gap-x-8 gap-y-5 text-sm sm:grid-cols-2 xl:grid-cols-4">
-          <div>
+        <dl className="grid min-w-0 gap-x-8 gap-y-5 text-sm sm:grid-cols-2 xl:grid-cols-4">
+          <div className="min-w-0">
             <dt className="text-muted-foreground">Host</dt>
-            <dd className="mt-1 font-medium">
+            <dd className="mt-1 break-all font-medium">
               {source.host}:{source.port}
             </dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-muted-foreground">Database</dt>
-            <dd className="mt-1 font-medium">{source.database_name}</dd>
+            <dd className="mt-1 break-all font-medium">{source.database_name}</dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-muted-foreground">Username</dt>
-            <dd className="mt-1 font-medium">{source.username}</dd>
+            <dd className="mt-1 break-all font-medium">{source.username}</dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-muted-foreground">SSL mode</dt>
-            <dd className="mt-1 font-medium">{source.ssl_mode}</dd>
+            <dd className="mt-1 break-all font-medium">{source.ssl_mode}</dd>
           </div>
           <div className="sm:col-span-2 xl:col-span-4">
             <dt className="text-muted-foreground">Last test</dt>
