@@ -23,9 +23,9 @@ import {
 import {
   mergeSuggestedQuestions,
   scheduleFormSchema,
-  scheduleQuestionsPayload,
   type ScheduleFormInput,
 } from "@/features/data-sources/schemas"
+import { buildScheduleWritePayload } from "@/features/data-sources/schedule-form-values"
 import { apiErrorMessage } from "@/lib/api-error-message"
 
 const DEFAULTS: ScheduleFormInput = {
@@ -69,16 +69,7 @@ export function CreateScheduleDialog({
 
   const onSubmit = form.handleSubmit((values) => {
     createSchedule.mutate(
-      {
-        name: values.name,
-        frequency: values.frequency,
-        time_utc: values.time_utc,
-        weekday: values.frequency === "weekly" ? values.weekday : null,
-        day_of_month:
-          values.frequency === "monthly" ? values.day_of_month : null,
-        enabled: true,
-        questions: scheduleQuestionsPayload(values.questions),
-      },
+      buildScheduleWritePayload(values, true),
       {
         onSuccess: () => {
           toast.success("Schedule created")

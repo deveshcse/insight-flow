@@ -176,6 +176,7 @@ Goal: user connects Postgres, schedules questions, gets a new in-app report on a
 - [x] Frontend: `/app/data-sources` + detail (schema, schedules)
 - [x] Ownership enforcement on all data-source routes
 - [x] `report_schedules` / questions / runs + UTC poller + run-now
+- [x] Edit schedule UI (PATCH name / timing / questions; Suggest appends)
 - [x] Each schedule run creates a **new** `Report` (+ `answer_markdown` / `data_source_*` on items)
 - [x] Scheduled SQL Q&A emits bar/line/pie (or table fallback) via `sql_charts`; Decimals + intervals stay chartable (durations → hours)
 - [x] Tool-loop CSV agent (`agent` chooses tools; HITL gate only when over threshold)

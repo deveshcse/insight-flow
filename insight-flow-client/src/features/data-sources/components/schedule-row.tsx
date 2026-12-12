@@ -12,6 +12,7 @@ type ScheduleRowProps = {
   name: string
   summary: string
   nextRun: string | null
+  onEdit: () => void
   onDelete: () => void
   onRun: () => void
   running: boolean
@@ -22,6 +23,7 @@ export function ScheduleRow({
   name,
   summary,
   nextRun,
+  onEdit,
   onDelete,
   onRun,
   running,
@@ -44,7 +46,7 @@ export function ScheduleRow({
               : ""}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             size="sm"
@@ -54,6 +56,15 @@ export function ScheduleRow({
           >
             {running ? <LoaderCircleIcon className="animate-spin" /> : null}
             Run now
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={running}
+            onClick={onEdit}
+          >
+            Edit
           </Button>
           <Button
             type="button"

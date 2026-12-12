@@ -10,12 +10,14 @@ import { DataSourceEmptyState } from "@/features/data-sources/components/data-so
 import { DataSourceLoading } from "@/features/data-sources/components/data-source-loading"
 import { DataSourceQueryError } from "@/features/data-sources/components/data-source-query-error"
 import { DeleteScheduleDialog } from "@/features/data-sources/components/delete-schedule-dialog"
+import { EditScheduleDialog } from "@/features/data-sources/components/edit-schedule-dialog"
 import { ScheduleRow } from "@/features/data-sources/components/schedule-row"
 import {
   useDeleteSchedule,
   useRunScheduleNow,
   useSchedules,
 } from "@/features/data-sources/hooks/use-data-sources"
+import type { ReportSchedule } from "@/features/data-sources/types"
 import { apiErrorMessage } from "@/lib/api-error-message"
 
 type DataSourceSchedulesSectionProps = {
@@ -35,6 +37,7 @@ export function DataSourceSchedulesSection({
   const deleteSchedule = useDeleteSchedule(dataSourceId)
   const runNow = useRunScheduleNow(dataSourceId)
   const [createOpen, setCreateOpen] = useState(false)
+  const [editing, setEditing] = useState<ReportSchedule | null>(null)
   const [pendingDelete, setPendingDelete] = useState<{
     id: string
     name: string
@@ -59,6 +62,15 @@ export function DataSourceSchedulesSection({
         dataSourceId={dataSourceId}
         open={createOpen}
         onOpenChange={setCreateOpen}
+      />
+
+      <EditScheduleDialog
+        dataSourceId={dataSourceId}
+        schedule={editing}
+        open={Boolean(editing)}
+        onOpenChange={(open) => {
+          if (!open) setEditing(null)
+        }}
       />
 
       <DeleteScheduleDialog
@@ -109,6 +121,7 @@ export function DataSourceSchedulesSection({
               name={schedule.name}
               summary={`${schedule.frequency} @ ${schedule.time_utc} UTC`}
               nextRun={schedule.next_run_at}
+              onEdit={() => setEditing(schedule)}
               onDelete={() =>
                 setPendingDelete({ id: schedule.id, name: schedule.name })
               }
