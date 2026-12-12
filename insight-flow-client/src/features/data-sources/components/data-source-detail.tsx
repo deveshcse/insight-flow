@@ -16,8 +16,13 @@ import { DataSourceSchedulesSection } from "@/features/data-sources/components/d
 import { DataSourceSchemaSection } from "@/features/data-sources/components/data-source-schema-section"
 import { useDataSource } from "@/features/data-sources/hooks/use-data-sources"
 import { useDashboardHeader } from "@/features/dashboard/hooks/use-dashboard-header"
+import type { DashboardHeaderCrumb } from "@/features/dashboard/store/header-store"
 
 type DataSourceDetailProps = { dataSourceId: string }
+
+const DATA_SOURCES_CRUMBS: DashboardHeaderCrumb[] = [
+  { label: "Data sources", href: "/app/data-sources" },
+]
 
 export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
   const { data: source, isLoading, isError, error, refetch, isFetching } =
@@ -31,6 +36,7 @@ export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
 
   useDashboardHeader({
     title: headerTitle,
+    crumbs: DATA_SOURCES_CRUMBS,
     busy: isLoading,
     fetching: !isLoading && isFetching && Boolean(source),
   })
@@ -61,18 +67,10 @@ export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
   return (
     <div className="h-full min-h-0 overflow-y-auto">
       <div className="flex w-full flex-col gap-6 px-6 py-6 lg:px-8">
-        <header>
-          <Link
-            href="/app/data-sources"
-            className="text-sm text-muted-foreground"
-          >
-            ← Data sources
-          </Link>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {source.engine} · {source.username}@{source.host}:{source.port}/
-            {source.database_name}
-          </p>
-        </header>
+        <p className="text-sm text-muted-foreground">
+          {source.engine} · {source.username}@{source.host}:{source.port}/
+          {source.database_name}
+        </p>
 
         <Tabs defaultValue="connection" className="w-full gap-6">
           <TabsList variant="line" aria-label="Data source sections">
