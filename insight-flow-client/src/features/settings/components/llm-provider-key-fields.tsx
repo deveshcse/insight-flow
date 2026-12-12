@@ -1,9 +1,11 @@
 "use client"
 
 import { useState } from "react"
+import type { UseFormReturn } from "react-hook-form"
 import { EyeIcon, EyeOffIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import {
   InputGroup,
   InputGroupAddon,
@@ -11,46 +13,29 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import type { LlmKeyFormInput } from "@/features/settings/schemas"
 import type { LlmCredentialPublic } from "@/features/settings/types"
 import { PROVIDER_META } from "@/features/settings/lib/provider-meta"
 
 type LlmProviderKeyFieldsProps = {
   credential: LlmCredentialPublic
-  apiKey: string
-  baseUrl: string
-  organizationId: string
-  projectId: string
-  workspaceId: string
+  form: UseFormReturn<LlmKeyFormInput>
   showAdvanced: boolean
   disabled?: boolean
-  onApiKeyChange: (value: string) => void
-  onBaseUrlChange: (value: string) => void
-  onOrganizationIdChange: (value: string) => void
-  onProjectIdChange: (value: string) => void
-  onWorkspaceIdChange: (value: string) => void
   onToggleAdvanced: () => void
 }
 
 export function LlmProviderKeyFields({
   credential,
-  apiKey,
-  baseUrl,
-  organizationId,
-  projectId,
-  workspaceId,
+  form,
   showAdvanced,
   disabled = false,
-  onApiKeyChange,
-  onBaseUrlChange,
-  onOrganizationIdChange,
-  onProjectIdChange,
-  onWorkspaceIdChange,
   onToggleAdvanced,
 }: LlmProviderKeyFieldsProps) {
   const [showKey, setShowKey] = useState(false)
   const meta = PROVIDER_META[credential.provider]
   const hasOptional = credential.optional_fields.length > 0
+  const errors = form.formState.errors
 
   return (
     <div className="space-y-4">
@@ -68,8 +53,8 @@ export function LlmProviderKeyFields({
         </p>
       ) : null}
 
-      <div className="space-y-2">
-        <Label htmlFor={`key-${credential.provider}`}>API key</Label>
+      <Field data-invalid={Boolean(errors.api_key)}>
+        <FieldLabel htmlFor={`key-${credential.provider}`}>API key</FieldLabel>
         <InputGroup>
           <InputGroupInput
             id={`key-${credential.provider}`}
@@ -81,9 +66,9 @@ export function LlmProviderKeyFields({
                 ? "Paste a new key to replace"
                 : "Paste API key"
             }
-            value={apiKey}
-            onChange={(event) => onApiKeyChange(event.target.value)}
             disabled={disabled}
+            aria-invalid={Boolean(errors.api_key)}
+            {...form.register("api_key")}
           />
           <InputGroupAddon align="inline-end">
             <InputGroupButton
@@ -96,25 +81,29 @@ export function LlmProviderKeyFields({
             </InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
-      </div>
+        <FieldError errors={[errors.api_key]} />
+      </Field>
 
       {credential.requires_base_url ? (
-        <div className="space-y-2">
-          <Label htmlFor={`base-${credential.provider}`}>Endpoint URL</Label>
+        <Field data-invalid={Boolean(errors.base_url)}>
+          <FieldLabel htmlFor={`base-${credential.provider}`}>
+            Endpoint URL
+          </FieldLabel>
           <Input
             id={`base-${credential.provider}`}
             type="url"
             placeholder="https://YOUR-RESOURCE.openai.azure.com"
-            value={baseUrl}
-            onChange={(event) => onBaseUrlChange(event.target.value)}
             disabled={disabled}
+            aria-invalid={Boolean(errors.base_url)}
+            {...form.register("base_url")}
           />
-          {credential.has_base_url && !baseUrl.trim() ? (
+          {credential.has_base_url ? (
             <p className="text-muted-foreground text-xs">
               Leave blank to keep the saved endpoint when replacing the key.
             </p>
           ) : null}
-        </div>
+          <FieldError errors={[errors.base_url]} />
+        </Field>
       ) : null}
 
       {hasOptional ? (
@@ -131,47 +120,40 @@ export function LlmProviderKeyFields({
           {showAdvanced ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {credential.optional_fields.includes("organization_id") ? (
-                <div className="space-y-1.5">
-                  <Label htmlFor={`org-${credential.provider}`}>
+                <Field>
+                  <FieldLabel htmlFor={`org-${credential.provider}`}>
                     Organization ID
-                  </Label>
+                  </FieldLabel>
                   <Input
                     id={`org-${credential.provider}`}
-                    value={organizationId}
-                    onChange={(event) =>
-                      onOrganizationIdChange(event.target.value)
-                    }
                     disabled={disabled}
+                    {...form.register("organization_id")}
                   />
-                </div>
+                </Field>
               ) : null}
               {credential.optional_fields.includes("project_id") ? (
-                <div className="space-y-1.5">
-                  <Label htmlFor={`proj-${credential.provider}`}>
+                <Field>
+                  <FieldLabel htmlFor={`proj-${credential.provider}`}>
                     Project ID
-                  </Label>
+                  </FieldLabel>
                   <Input
                     id={`proj-${credential.provider}`}
-                    value={projectId}
-                    onChange={(event) => onProjectIdChange(event.target.value)}
                     disabled={disabled}
+                    {...form.register("project_id")}
                   />
-                </div>
+                </Field>
               ) : null}
               {credential.optional_fields.includes("workspace_id") ? (
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor={`ws-${credential.provider}`}>
+                <Field className="sm:col-span-2">
+                  <FieldLabel htmlFor={`ws-${credential.provider}`}>
                     Workspace ID
-                  </Label>
+                  </FieldLabel>
                   <Input
                     id={`ws-${credential.provider}`}
-                    value={workspaceId}
-                    onChange={(event) =>
-                      onWorkspaceIdChange(event.target.value)
-                    }
                     disabled={disabled}
+                    {...form.register("workspace_id")}
                   />
-                </div>
+                </Field>
               ) : null}
             </div>
           ) : null}

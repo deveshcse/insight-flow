@@ -1,6 +1,8 @@
 "use client"
 
 import Link from "next/link"
+import { useForm } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
 import { toast } from "sonner"
 import { cn } from "cn"
 
@@ -15,11 +17,16 @@ import {
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useResetPassword } from "@/features/auth/hooks/use-auth-mutations"
+import {
+  resetPasswordSchema,
+  type ResetPasswordInput,
+} from "@/features/auth/schemas"
 
 type ResetPasswordFormProps = {
   className?: string
@@ -28,25 +35,18 @@ type ResetPasswordFormProps = {
 
 export function ResetPasswordForm({ className, token }: ResetPasswordFormProps) {
   const resetPassword = useResetPassword()
+  const form = useForm<ResetPasswordInput>({
+    resolver: zodResolver(resetPasswordSchema),
+    defaultValues: { password: "", confirm_password: "" },
+  })
 
-  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  const onSubmit = form.handleSubmit((values) => {
     if (!token) {
       toast.error("Missing reset token. Request a new password reset link.")
       return
     }
-
-    const formData = new FormData(event.currentTarget)
-    const password = String(formData.get("password") ?? "")
-    const confirmPassword = String(formData.get("confirm_password") ?? "")
-
-    if (password !== confirmPassword) {
-      toast.error("Passwords do not match")
-      return
-    }
-
-    resetPassword.mutate({ token, password })
-  }
+    resetPassword.mutate({ token, password: values.password })
+  })
 
   return (
     <div className={cn("flex flex-col gap-6", className)}>
@@ -76,31 +76,37 @@ export function ResetPasswordForm({ className, token }: ResetPasswordFormProps) 
           ) : (
             <form onSubmit={onSubmit}>
               <FieldGroup>
-                <Field>
+                <Field data-invalid={Boolean(form.formState.errors.password)}>
                   <FieldLabel htmlFor="password">New password</FieldLabel>
                   <Input
                     id="password"
-                    name="password"
                     type="password"
                     autoComplete="new-password"
-                    minLength={8}
-                    required
+                    aria-invalid={Boolean(form.formState.errors.password)}
+                    {...form.register("password")}
                   />
                   <FieldDescription>
                     Must be at least 8 characters long.
                   </FieldDescription>
+                  <FieldError errors={[form.formState.errors.password]} />
                 </Field>
-                <Field>
+                <Field
+                  data-invalid={Boolean(form.formState.errors.confirm_password)}
+                >
                   <FieldLabel htmlFor="confirm_password">
                     Confirm password
                   </FieldLabel>
                   <Input
                     id="confirm_password"
-                    name="confirm_password"
                     type="password"
                     autoComplete="new-password"
-                    minLength={8}
-                    required
+                    aria-invalid={Boolean(
+                      form.formState.errors.confirm_password
+                    )}
+                    {...form.register("confirm_password")}
+                  />
+                  <FieldError
+                    errors={[form.formState.errors.confirm_password]}
                   />
                 </Field>
                 <Field>

@@ -1,8 +1,8 @@
 "use client"
 
-import { useState } from "react"
 import Link from "next/link"
-import { toast } from "sonner"
+import { Controller, useForm } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -16,11 +16,13 @@ import { Checkbox } from "@/components/ui/checkbox"
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useRegister } from "@/features/auth/hooks/use-auth-mutations"
+import { registerSchema, type RegisterInput } from "@/features/auth/schemas"
 
 type RegisterFormProps = {
   redirectTo: string
@@ -28,29 +30,25 @@ type RegisterFormProps = {
 
 export function RegisterForm({ redirectTo }: RegisterFormProps) {
   const register = useRegister(redirectTo)
-  const [acceptTerms, setAcceptTerms] = useState(false)
+  const form = useForm<RegisterInput>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: {
+      name: "",
+      email: "",
+      password: "",
+      confirm_password: "",
+      accept_terms: false,
+    },
+  })
 
-  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const formData = new FormData(event.currentTarget)
-    const password = String(formData.get("password") ?? "")
-    const confirmPassword = String(formData.get("confirm_password") ?? "")
-
-    if (password !== confirmPassword) {
-      return
-    }
-    if (!acceptTerms) {
-      toast.error("Accept the Terms of Service to create an account")
-      return
-    }
-
+  const onSubmit = form.handleSubmit((values) => {
     register.mutate({
-      name: String(formData.get("name") ?? ""),
-      email: String(formData.get("email") ?? ""),
-      password,
+      name: values.name,
+      email: values.email,
+      password: values.password,
       accept_terms: true,
     })
-  }
+  })
 
   return (
     <Card>
@@ -63,59 +61,76 @@ export function RegisterForm({ redirectTo }: RegisterFormProps) {
       <CardContent>
         <form onSubmit={onSubmit}>
           <FieldGroup>
-            <Field>
+            <Field data-invalid={Boolean(form.formState.errors.name)}>
               <FieldLabel htmlFor="name">Full Name</FieldLabel>
               <Input
                 id="name"
-                name="name"
                 type="text"
                 placeholder="John Doe"
-                required
+                autoComplete="name"
+                aria-invalid={Boolean(form.formState.errors.name)}
+                {...form.register("name")}
               />
+              <FieldError errors={[form.formState.errors.name]} />
             </Field>
-            <Field>
+            <Field data-invalid={Boolean(form.formState.errors.email)}>
               <FieldLabel htmlFor="email">Email</FieldLabel>
               <Input
                 id="email"
-                name="email"
                 type="email"
                 placeholder="m@example.com"
-                required
+                autoComplete="email"
+                aria-invalid={Boolean(form.formState.errors.email)}
+                {...form.register("email")}
               />
               <FieldDescription>
                 We&apos;ll use this to contact you. We will not share your email
                 with anyone else.
               </FieldDescription>
+              <FieldError errors={[form.formState.errors.email]} />
             </Field>
-            <Field>
+            <Field data-invalid={Boolean(form.formState.errors.password)}>
               <FieldLabel htmlFor="password">Password</FieldLabel>
               <Input
                 id="password"
-                name="password"
                 type="password"
-                minLength={8}
-                required
+                autoComplete="new-password"
+                aria-invalid={Boolean(form.formState.errors.password)}
+                {...form.register("password")}
               />
               <FieldDescription>
                 Must be at least 8 characters long.
               </FieldDescription>
+              <FieldError errors={[form.formState.errors.password]} />
             </Field>
-            <Field>
+            <Field data-invalid={Boolean(form.formState.errors.confirm_password)}>
               <FieldLabel htmlFor="confirm_password">Confirm Password</FieldLabel>
               <Input
                 id="confirm_password"
-                name="confirm_password"
                 type="password"
-                minLength={8}
-                required
+                autoComplete="new-password"
+                aria-invalid={Boolean(form.formState.errors.confirm_password)}
+                {...form.register("confirm_password")}
               />
               <FieldDescription>Please confirm your password.</FieldDescription>
+              <FieldError errors={[form.formState.errors.confirm_password]} />
             </Field>
-            <Field orientation="horizontal">
-              <Checkbox
-                id="accept_terms"
-                checked={acceptTerms}
-                onCheckedChange={(checked) => setAcceptTerms(checked === true)}
+            <Field
+              orientation="horizontal"
+              data-invalid={Boolean(form.formState.errors.accept_terms)}
+            >
+              <Controller
+                control={form.control}
+                name="accept_terms"
+                render={({ field }) => (
+                  <Checkbox
+                    id="accept_terms"
+                    checked={field.value}
+                    onCheckedChange={(checked) =>
+                      field.onChange(checked === true)
+                    }
+                  />
+                )}
               />
               <FieldLabel htmlFor="accept_terms" className="font-normal">
                 I agree to the{" "}
@@ -128,8 +143,9 @@ export function RegisterForm({ redirectTo }: RegisterFormProps) {
                 </Link>
               </FieldLabel>
             </Field>
+            <FieldError errors={[form.formState.errors.accept_terms]} />
             <Field>
-              <Button type="submit" disabled={register.isPending || !acceptTerms}>
+              <Button type="submit" disabled={register.isPending}>
                 {register.isPending ? "Creating account..." : "Create Account"}
               </Button>
               <FieldDescription className="text-center">

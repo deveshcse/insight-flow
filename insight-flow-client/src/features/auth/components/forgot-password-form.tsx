@@ -2,6 +2,8 @@
 
 import Link from "next/link"
 import { useState } from "react"
+import { useForm } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
 import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
@@ -15,11 +17,16 @@ import {
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useForgotPassword } from "@/features/auth/hooks/use-auth-mutations"
+import {
+  forgotPasswordSchema,
+  type ForgotPasswordInput,
+} from "@/features/auth/schemas"
 
 type ForgotPasswordFormProps = {
   className?: string
@@ -28,21 +35,21 @@ type ForgotPasswordFormProps = {
 export function ForgotPasswordForm({ className }: ForgotPasswordFormProps) {
   const forgotPassword = useForgotPassword()
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const form = useForm<ForgotPasswordInput>({
+    resolver: zodResolver(forgotPasswordSchema),
+    defaultValues: { email: "" },
+  })
 
-  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const formData = new FormData(event.currentTarget)
-    const email = String(formData.get("email") ?? "").trim()
-
+  const onSubmit = form.handleSubmit((values) => {
     forgotPassword.mutate(
-      { email },
+      { email: values.email },
       {
         onSuccess: (data) => {
           setSuccessMessage(data.message)
         },
       }
     )
-  }
+  })
 
   return (
     <div className={cn("flex flex-col gap-6", className)}>
@@ -68,16 +75,17 @@ export function ForgotPasswordForm({ className }: ForgotPasswordFormProps) {
           ) : (
             <form onSubmit={onSubmit}>
               <FieldGroup>
-                <Field>
+                <Field data-invalid={Boolean(form.formState.errors.email)}>
                   <FieldLabel htmlFor="email">Email</FieldLabel>
                   <Input
                     id="email"
-                    name="email"
                     type="email"
                     placeholder="m@example.com"
                     autoComplete="email"
-                    required
+                    aria-invalid={Boolean(form.formState.errors.email)}
+                    {...form.register("email")}
                   />
+                  <FieldError errors={[form.formState.errors.email]} />
                 </Field>
                 <Field>
                   <Button type="submit" disabled={forgotPassword.isPending}>

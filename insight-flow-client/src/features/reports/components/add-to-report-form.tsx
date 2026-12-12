@@ -1,49 +1,65 @@
 "use client"
 
+import { useEffect } from "react"
+import { useForm } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
 import { LoaderCircleIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Field, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import {
+  createReportTitleSchema,
+  type CreateReportTitleInput,
+} from "@/features/reports/schemas"
 
 type AddToReportCreateFormProps = {
-  newTitle: string
-  onTitleChange: (value: string) => void
   busy: boolean
   showBack?: boolean
   emptyHint?: boolean
+  defaultTitle?: string
   onBack?: () => void
-  onSubmit: () => void
+  onSubmitTitle: (title: string) => void | Promise<void>
 }
 
 export function AddToReportCreateForm({
-  newTitle,
-  onTitleChange,
   busy,
   showBack = false,
   emptyHint = false,
+  defaultTitle = "",
   onBack,
-  onSubmit,
+  onSubmitTitle,
 }: AddToReportCreateFormProps) {
+  const form = useForm<CreateReportTitleInput>({
+    resolver: zodResolver(createReportTitleSchema),
+    defaultValues: { title: defaultTitle },
+  })
+
+  useEffect(() => {
+    form.reset({ title: defaultTitle })
+  }, [defaultTitle, form])
+
+  const onSubmit = form.handleSubmit(async (values) => {
+    await onSubmitTitle(values.title)
+  })
+
   return (
-    <div className="flex flex-col gap-2">
+    <form onSubmit={onSubmit} className="flex flex-col gap-2">
       {emptyHint ? (
         <p className="text-xs text-muted-foreground">
           No reports yet. Create one to save this chart.
         </p>
       ) : null}
-      <Input
-        value={newTitle}
-        onChange={(event) => onTitleChange(event.target.value)}
-        placeholder="Report title"
-        disabled={busy}
-        autoFocus
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault()
-            onSubmit()
-          }
-        }}
-      />
+      <Field data-invalid={Boolean(form.formState.errors.title)}>
+        <Input
+          placeholder="Report title"
+          disabled={busy}
+          autoFocus
+          aria-invalid={Boolean(form.formState.errors.title)}
+          {...form.register("title")}
+        />
+        <FieldError errors={[form.formState.errors.title]} />
+      </Field>
       <div className="flex gap-2">
         {showBack && onBack ? (
           <Button
@@ -58,11 +74,10 @@ export function AddToReportCreateForm({
           </Button>
         ) : null}
         <Button
-          type="button"
+          type="submit"
           size="sm"
           className="flex-1 gap-1.5"
           disabled={busy}
-          onClick={onSubmit}
         >
           {busy ? (
             <LoaderCircleIcon className="size-3.5 animate-spin" />
@@ -70,6 +85,6 @@ export function AddToReportCreateForm({
           {busy ? "Saving…" : "Create & add"}
         </Button>
       </div>
-    </div>
+    </form>
   )
 }

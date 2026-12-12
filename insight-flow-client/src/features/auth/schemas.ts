@@ -11,6 +11,9 @@ export const registerSchema = z
     email: z.email("Enter a valid email"),
     password: z.string().min(8, "Password must be at least 8 characters"),
     confirm_password: z.string().min(1, "Confirm your password"),
+    accept_terms: z.boolean().refine((value) => value === true, {
+      message: "Accept the Terms of Service to create an account",
+    }),
   })
   .refine((data) => data.password === data.confirm_password, {
     message: "Passwords do not match",

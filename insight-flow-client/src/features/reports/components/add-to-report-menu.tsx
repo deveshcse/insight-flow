@@ -37,7 +37,6 @@ export function AddToReportMenu({
   disabled = false,
 }: AddToReportMenuProps) {
   const [open, setOpen] = useState(false)
-  const [newTitle, setNewTitle] = useState("")
   const {
     reports,
     isLoading,
@@ -63,7 +62,6 @@ export function AddToReportMenu({
       onOpenChange={(next) => {
         if (busy) return
         setOpen(next)
-        if (!next) setNewTitle("")
       }}
     >
       <PopoverTrigger asChild>
@@ -89,19 +87,12 @@ export function AddToReportMenu({
           <ReportLoading label="Loading reports…" size="sm" className="py-3" />
         ) : !hasReports ? (
           <AddToReportCreateForm
-            newTitle={newTitle}
-            onTitleChange={setNewTitle}
             busy={busy}
             showBack={false}
             emptyHint
-            onBack={() => undefined}
-            onSubmit={() => {
-              void createAndAdd(newTitle).then((ok) => {
-                if (ok) {
-                  setOpen(false)
-                  setNewTitle("")
-                }
-              })
+            onSubmitTitle={async (title) => {
+              const ok = await createAndAdd(title)
+              if (ok) setOpen(false)
             }}
           />
         ) : (
@@ -111,10 +102,7 @@ export function AddToReportMenu({
             pendingReportId={pendingReportId}
             onAdd={(reportId, reportTitle) => {
               void addTo(reportId, reportTitle).then((ok) => {
-                if (ok) {
-                  setOpen(false)
-                  setNewTitle("")
-                }
+                if (ok) setOpen(false)
               })
             }}
           />

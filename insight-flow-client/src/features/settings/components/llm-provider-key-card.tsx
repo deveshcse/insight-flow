@@ -100,62 +100,61 @@ export function LlmProviderKeyCard({
         </CollapsibleTrigger>
 
         <CollapsibleContent className="border-border space-y-4 border-t px-4 py-4">
-          <LlmProviderKeyFields
-            credential={credential}
-            apiKey={form.apiKey}
-            baseUrl={form.baseUrl}
-            organizationId={form.organizationId}
-            projectId={form.projectId}
-            workspaceId={form.workspaceId}
-            showAdvanced={form.showAdvanced}
-            disabled={form.busy}
-            onApiKeyChange={form.setApiKey}
-            onBaseUrlChange={form.setBaseUrl}
-            onOrganizationIdChange={form.setOrganizationId}
-            onProjectIdChange={form.setProjectId}
-            onWorkspaceIdChange={form.setWorkspaceId}
-            onToggleAdvanced={() => form.setShowAdvanced((value) => !value)}
-          />
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              void form.onSave()
+            }}
+            className="space-y-4"
+          >
+            <LlmProviderKeyFields
+              credential={credential}
+              form={form.form}
+              showAdvanced={form.showAdvanced}
+              disabled={form.busy}
+              onToggleAdvanced={() => form.setShowAdvanced((value) => !value)}
+            />
 
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void form.onSave()}
-              disabled={form.busy || !form.canSave}
-            >
-              {form.upsertPending ? (
-                <LoaderCircleIcon className="animate-spin" />
-              ) : null}
-              {credential.configured ? "Replace key" : "Save key"}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => void form.onValidate()}
-              disabled={
-                form.busy || (!form.apiKey.trim() && !credential.configured)
-              }
-            >
-              {form.validatePending ? (
-                <LoaderCircleIcon className="animate-spin" />
-              ) : null}
-              Test connection
-            </Button>
-            {credential.configured ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="submit"
+                size="sm"
+                disabled={form.busy || !form.canSave}
+              >
+                {form.upsertPending ? (
+                  <LoaderCircleIcon className="animate-spin" />
+                ) : null}
+                {credential.configured ? "Replace key" : "Save key"}
+              </Button>
               <Button
                 type="button"
                 size="sm"
-                variant="ghost"
-                className="text-destructive hover:text-destructive"
-                onClick={() => form.setRemoveOpen(true)}
-                disabled={form.busy}
+                variant="secondary"
+                onClick={() => void form.onValidate()}
+                disabled={
+                  form.busy ||
+                  (!form.form.watch("api_key").trim() && !credential.configured)
+                }
               >
-                Remove
+                {form.validatePending ? (
+                  <LoaderCircleIcon className="animate-spin" />
+                ) : null}
+                Test connection
               </Button>
-            ) : null}
-          </div>
+              {credential.configured ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => form.setRemoveOpen(true)}
+                  disabled={form.busy}
+                >
+                  Remove
+                </Button>
+              ) : null}
+            </div>
+          </form>
         </CollapsibleContent>
       </Collapsible>
 
