@@ -6,7 +6,7 @@ import { DatabaseIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import { ConnectDataSourceForm } from "@/features/data-sources/components/connect-data-source-form"
+import { ConnectDataSourceDialog } from "@/features/data-sources/components/connect-data-source-dialog"
 import {
   useDataSources,
   useDeleteDataSource,
@@ -15,7 +15,7 @@ import {
 export function DataSourcesPage() {
   const { data: sources = [], isLoading } = useDataSources()
   const deleteSource = useDeleteDataSource()
-  const [open, setOpen] = useState(false)
+  const [connectOpen, setConnectOpen] = useState(false)
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 p-6">
@@ -26,15 +26,16 @@ export function DataSourcesPage() {
             Connect Postgres databases for scheduled reports.
           </p>
         </div>
-        <Button type="button" size="sm" onClick={() => setOpen((v) => !v)}>
+        <Button type="button" size="sm" onClick={() => setConnectOpen(true)}>
           <PlusIcon />
           Connect
         </Button>
       </div>
 
-      {open ? (
-        <ConnectDataSourceForm onSuccess={() => setOpen(false)} />
-      ) : null}
+      <ConnectDataSourceDialog
+        open={connectOpen}
+        onOpenChange={setConnectOpen}
+      />
 
       <div className="grid gap-3">
         {isLoading ? (
