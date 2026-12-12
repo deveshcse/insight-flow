@@ -181,22 +181,19 @@ async def list_runs(
     return list(result.scalars().all())
 
 
-async def claim_due_schedules(
-    session: AsyncSession, *, now: datetime, limit: int = 5
-) -> list[ReportSchedule]:
-    result = await session.execute(
-        select(ReportSchedule)
-        .where(
-            ReportSchedule.enabled.is_(True),
-            ReportSchedule.next_run_at.is_not(None),
-            ReportSchedule.next_run_at <= now,
-        )
-        .options(
-            selectinload(ReportSchedule.questions),
-            selectinload(ReportSchedule.data_source),
-        )
-        .order_by(ReportSchedule.next_run_at.asc())
-        .limit(limit)
-        .with_for_update(skip_locked=True)
-    )
-    return list(result.scalars().all())
+# claim_due_schedules lives in claim_due.py (keeps this module ≤200 lines)
+from app.data_sources.claim_due import claim_due_schedules  # noqa: E402
+
+__all__ = [
+    "claim_due_schedules",
+    "create_data_source",
+    "create_run",
+    "create_schedule",
+    "delete_data_source",
+    "get_for_user",
+    "get_schedule_for_user",
+    "list_for_user",
+    "list_runs",
+    "list_schedules_for_source",
+    "replace_schedule_questions",
+]

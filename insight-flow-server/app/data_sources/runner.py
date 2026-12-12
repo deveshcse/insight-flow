@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.data_sources import repository as repo
+from app.data_sources.claim_due import claim_due_schedules
 from app.data_sources.connection import engine_for_data_source
 from app.data_sources.models import ReportSchedule
 from app.data_sources.schedule_time import compute_next_run_at
@@ -88,7 +89,7 @@ async def run_schedule(
 
 async def run_due_schedules(session: AsyncSession, *, limit: int = 5) -> int:
     now = datetime.now(UTC)
-    due = await repo.claim_due_schedules(session, now=now, limit=limit)
+    due = await claim_due_schedules(session, now=now, limit=limit)
     count = 0
     for schedule in due:
         await run_schedule(session, schedule=schedule)
