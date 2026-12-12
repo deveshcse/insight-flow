@@ -4,6 +4,13 @@ import type { UseFormReturn } from "react-hook-form"
 
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { ScheduleQuestionsFields } from "@/features/data-sources/components/schedule-questions-fields"
 import type { ScheduleFormInput } from "@/features/data-sources/schemas"
 
@@ -13,6 +20,16 @@ type ScheduleFormFieldsProps = {
   onSuggest: () => void
 }
 
+const WEEKDAYS = [
+  { value: "0", label: "Monday" },
+  { value: "1", label: "Tuesday" },
+  { value: "2", label: "Wednesday" },
+  { value: "3", label: "Thursday" },
+  { value: "4", label: "Friday" },
+  { value: "5", label: "Saturday" },
+  { value: "6", label: "Sunday" },
+] as const
+
 export function ScheduleFormFields({
   form,
   suggestPending,
@@ -20,9 +37,10 @@ export function ScheduleFormFields({
 }: ScheduleFormFieldsProps) {
   const { errors } = form.formState
   const frequency = form.watch("frequency")
+  const weekday = form.watch("weekday")
 
   return (
-    <FieldGroup className="grid gap-3 sm:grid-cols-2 p-2">
+    <FieldGroup className="grid gap-3 p-2 sm:grid-cols-2">
       <Field className="sm:col-span-2" data-invalid={Boolean(errors.name)}>
         <FieldLabel htmlFor="sched-name">Name</FieldLabel>
         <Input
@@ -35,16 +53,29 @@ export function ScheduleFormFields({
 
       <Field data-invalid={Boolean(errors.frequency)}>
         <FieldLabel htmlFor="sched-freq">Frequency</FieldLabel>
-        <select
-          id="sched-freq"
-          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-          aria-invalid={Boolean(errors.frequency)}
-          {...form.register("frequency")}
+        <Select
+          value={frequency}
+          onValueChange={(value) =>
+            form.setValue(
+              "frequency",
+              value as ScheduleFormInput["frequency"],
+              { shouldValidate: true, shouldDirty: true }
+            )
+          }
         >
-          <option value="daily">Daily</option>
-          <option value="weekly">Weekly</option>
-          <option value="monthly">Monthly</option>
-        </select>
+          <SelectTrigger
+            id="sched-freq"
+            className="w-full"
+            aria-invalid={Boolean(errors.frequency)}
+          >
+            <SelectValue placeholder="Choose frequency" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="daily">Daily</SelectItem>
+            <SelectItem value="weekly">Weekly</SelectItem>
+            <SelectItem value="monthly">Monthly</SelectItem>
+          </SelectContent>
+        </Select>
         <FieldError errors={[errors.frequency]} />
       </Field>
 
@@ -61,17 +92,31 @@ export function ScheduleFormFields({
 
       {frequency === "weekly" ? (
         <Field className="sm:col-span-2" data-invalid={Boolean(errors.weekday)}>
-          <FieldLabel htmlFor="sched-weekday">
-            Weekday (0=Mon … 6=Sun)
-          </FieldLabel>
-          <Input
-            id="sched-weekday"
-            type="number"
-            min={0}
-            max={6}
-            aria-invalid={Boolean(errors.weekday)}
-            {...form.register("weekday", { valueAsNumber: true })}
-          />
+          <FieldLabel htmlFor="sched-weekday">Weekday</FieldLabel>
+          <Select
+            value={String(weekday)}
+            onValueChange={(value) =>
+              form.setValue("weekday", Number(value), {
+                shouldValidate: true,
+                shouldDirty: true,
+              })
+            }
+          >
+            <SelectTrigger
+              id="sched-weekday"
+              className="w-full"
+              aria-invalid={Boolean(errors.weekday)}
+            >
+              <SelectValue placeholder="Choose weekday" />
+            </SelectTrigger>
+            <SelectContent>
+              {WEEKDAYS.map((day) => (
+                <SelectItem key={day.value} value={day.value}>
+                  {day.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <FieldError errors={[errors.weekday]} />
         </Field>
       ) : null}
