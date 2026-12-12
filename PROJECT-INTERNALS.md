@@ -181,6 +181,7 @@ insight-flow/
     ├── Dockerfile               # conventional Docker / Compose (multi-stage, port 8000)
     ├── Dockerfile.vercel        # Vercel Container Runtime (same image; listens on $PORT)
     ├── docker-entrypoint.sh     # optional RUN_MIGRATIONS=true → alembic upgrade
+    ├── scripts/                 # ops helpers (e.g. seed_test_postgres.sql for demo PG)
     └── .dockerignore
 ```
 
@@ -201,8 +202,8 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `usage/` | Non-blocking per-ask LLM COGS (`llm_usage_runs` + `llm_usage_events`); factory meters + AG-UI flush + admin aggregations |
 | `settings/` | BYOK LLM credentials (`/api/settings/llm-credentials`) |
 | `agents/` | LangGraph tool-loop graph, nodes, HITL helpers, state, prompts, charts, suggestions |
-| `data_sources/` | Postgres connectors CRUD, schedules, UTC poller, SQL Q&A for scheduled reports |
-| `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, (unused live) DuckDB SQL connector |
+| `data_sources/` | Postgres connectors CRUD, schema browse + table profile cache, schedules, UTC poller, SQL Q&A for scheduled reports |
+| `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, Postgres connector + **table profiler** (`postgres_table_profiler`), (unused live) DuckDB SQL connector |
 | `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure); meters via `usage/` wrappers |
 | `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`), **API errors** (`problem_details.py` + `errors.py` + `db_connectivity.py`: RFC 9457–style envelope) |
 | `db/` | Async engine + session |
@@ -222,7 +223,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | Settings | `features/settings/` | BYOK at `/app/settings`: chat-style header; LLM key forms use **RHF + Zod** (`schemas.ts` / `useLlmProviderKeyForm`); server defaults listed read-only; **Replay walkthrough** (`ReplayTourCard`) |
 | Product tour | `features/product-tour/` | Zero-dependency first-run spotlight tour (`ProductTourHost` in dashboard layout); steps + `data-tour` anchors; Zustand active state; Skip/Done optimistically sets `product_tour_completed` on auth store + session query before `PATCH /auth/preferences` (prevents auto-start reopen) |
 | Reports | `features/reports/` | User reports CRUD hooks, Add to Report menu (always available; duplicate message/chart → Already added toast; stores source document name/id), report detail UI (`ReportShell` page/slide via `useReportUiStore`; slide collapses sidebar); sidebar `NavReportItem` ⋯ menu (Export → `ExportReportDialog` PDF via `ExportChartFrame` + `html2canvas-pro` + `exportReportPdf`; Delete → `DeleteReportDialog` name confirm via RHF + Zod); create-report title form also RHF + Zod (`schemas.ts`) |
-| Data sources | `features/data-sources/` | Postgres connect + schedule UI at `/app/data-sources` (full-width; list table; detail scrolls via `h-full min-h-0 overflow-y-auto`; `useDashboardHeader` so chrome title is **Data sources** / source name, not “New chat”); shared **loading / empty / query-error** (`DataSourceLoading`, `DataSourceEmptyState`, `DataSourceQueryError` + `apiErrorMessage` + Try again); destructive deletes use AlertDialog confirm (`DeleteDataSourceDialog` / `DeleteScheduleDialog`) + `text-destructive` triggers; last-test `Badge`; detail **Connection / Schema / Schedules** via shadcn `Tabs`; **New schedule** / **Connect** dialogs (two-column fields; per-question inputs; probe via `POST /data-sources/test-connection`); RHF+Zod; suggest questions; per-row run-now pending; run history links to reports |
+| Data sources | `features/data-sources/` | Postgres connect + schedule UI at `/app/data-sources` (full-width; list table; detail scrolls via `h-full min-h-0 overflow-y-auto`; `useDashboardHeader` crumbs for parent nav); shared **loading / empty / query-error**; destructive deletes via AlertDialog; last-test `Badge`; detail **Connection / Schema & profile / Schedules** tabs — **Load schema** runs read-only table profiling (row counts, null %, distinct, min/max, samples) via `GET .../schema` + `postgres_table_profiler`, cached on `schema_cache`, shown in `SchemaTableCard`; suggest-questions prefers cached profiles; **New schedule** / **Connect** dialogs (RHF+Zod, shadcn Select, per-question inputs, probe `POST /test-connection`); per-row run-now; run history → reports |
 | Marketing | `features/marketing/` | Outcome-oriented landing (`MarketingHeader` / `HeroDemo` / `OutcomePromises` / `BeforeAfterStrip` / `ProductOutcomes` + `ProductOutcomeTiles` / `MarketingFooter`), shared `LegalDoc` for Privacy + Terms; header CTAs include `ThemeToggle` |
 | App routes | `app/(auth)`, `app/(dashboard)`, `app/(admin)`, `app/(marketing)`, `app/(share)` | Marketing: `/`, `/privacy`, `/terms`; auth: `/login`, `/register`, …; app: `/app`, `/app/c/:id`, `/app/settings`, `/app/reports/:id`, `/app/data-sources`, `/app/data-sources/:id`; admin: `/admin`, `/admin/usage`, `/admin/feedback`, `/admin/feedback/:id`; **share**: `/share/c/:token` (same app chrome, no login redirect) |
 | Dashboard shell | `(dashboard)/layout` + `DashboardHeader` | SSR `AppSidebar` + SSR `DashboardHeader` shell (`DashboardHeaderTitle` client leaf; optional clickable `crumbs` from `useDashboardHeader` for parent navigation, e.g. Data sources → source name); renderless `CloseMobileSidebarOnNavigate` closes the mobile Sheet on route change and on `a[href]` taps while open; renderless `RestoreSession` leaf restores session without blocking layout/pages; `TermsAcceptanceGate` when `needs_terms_acceptance`; client `ProductTourHost` auto-starts the first-run tour; pages call `useDashboardHeader`; optional trailing actions via `DashboardHeaderActions` portal |
@@ -1126,7 +1127,7 @@ Alembic migration chain (high level):
 | Data sources | GET/POST | `/api/data-sources` | Bearer |
 | Data sources | POST | `/api/data-sources/test-connection` | Bearer (unsaved credential probe) |
 | Data sources | GET/PATCH/DELETE | `/api/data-sources/{id}` | Bearer |
-| Data sources | POST/GET | `/api/data-sources/{id}/test`, `.../schema`, `.../suggest-questions` | Bearer |
+| Data sources | POST/GET | `/api/data-sources/{id}/test`, `.../schema` (list + lightweight table profile → `schema_cache`), `.../suggest-questions` | Bearer |
 | Schedules | GET/POST | `/api/data-sources/{id}/schedules` | Bearer |
 | Schedules | GET/PATCH/DELETE | `/api/data-sources/schedules/{id}` | Bearer |
 | Schedules | GET/POST | `/api/data-sources/schedules/{id}/runs`, `.../run-now` | Bearer |
@@ -1288,7 +1289,7 @@ flowchart TB
 | PDF upload → PyMuPDF4LLM Markdown → Gemini OCR for scans → pgvector chunks + Q&A RAG (AG-UI + REST) | PDF table→analytics bridge; CSV+PDF mix in one ask |
 | Multi-CSV chat attachments + auto-save column sheet | Automatic join-key / ER UI |
 | Tool-loop LangGraph CSV path (discovery→agent⇄tools; HITL only over threshold; multi-frame; blocked short-circuit) | Live DuckDB SQL path; attach Postgres source in interactive chat |
-| Postgres `data_sources` CRUD + test + schema + encrypted passwords | MySQL connector |
+| Postgres `data_sources` CRUD + test + schema/table profile (row/null/distinct/minmax/samples; not CSV STEP 0) + encrypted passwords | MySQL connector; richer DB profiling / continuous refresh |
 | UTC report schedules (daily/weekly/monthly) + poller + run-now → new `Report` each run | Email digests; non-UTC timezones; custom cron |
 | Structure STEP 0 (detectors + ≤48-row sample LLM; cached `file_profile`) | Richer HITL cards for ambiguous block choice; Excel structure profile |
 | Prepare sheet: `user_context` + per-column empty-fill (prep-time) | Automatic join-key / ER UI across multi-CSV |
@@ -1386,7 +1387,7 @@ npm run dev
 
 **Dev test user (seeded in dev DB):** `test@insightflow.com` / `TestUser123!`
 
-**Dev test Postgres (data-source connect dialog):** Docker container `insight-flow-test-pg` (`postgres:16-alpine`, host port **5433** → container 5432). Start: `docker run -d --name insight-flow-test-pg -e POSTGRES_USER=insight -e POSTGRES_PASSWORD=insightpass -e POSTGRES_DB=insight_demo -p 5433:5432 postgres:16-alpine`. Connect UI values: host `localhost`, port `5433`, database `insight_demo`, username `insight`, password `insightpass`, SSL mode `prefer`. Stop: `docker rm -f insight-flow-test-pg`. Sample schema (re-seed after recreate): `customers`, `products`, `orders`, `order_items` with a few demo rows (names/emails, hardware/software SKUs, paid/shipped/pending orders).
+**Dev test Postgres (data-source connect dialog):** Docker container `insight-flow-test-pg` (`postgres:16-alpine`, host port **5433** → container 5432). Start: `docker run -d --name insight-flow-test-pg -e POSTGRES_USER=insight -e POSTGRES_PASSWORD=insightpass -e POSTGRES_DB=insight_demo -p 5433:5432 postgres:16-alpine`. Connect UI values: host `localhost`, port `5433`, database `insight_demo`, username `insight`, password `insightpass`, SSL mode `prefer`. Stop: `docker rm -f insight-flow-test-pg`. Re-seed (idempotent drop/create): `docker exec -i insight-flow-test-pg psql -U insight -d insight_demo < insight-flow-server/scripts/seed_test_postgres.sql`. Demo schema is a small commerce/SaaS model (**15 tables**): `regions`, `departments`, `employees`, `warehouses`, `customers`, `products`, `inventory_levels`, `orders`, `order_items`, `payments`, `shipments`, `subscriptions`, `product_reviews`, `support_tickets`, `ticket_messages` — FKs across org → customers → orders/payments/shipments/subs/tickets, plus inventory by warehouse. Rough row counts after seed: ~18 customers, 15 products, 25 orders, 52 line items, 24 payments, 14 subscriptions, 10 tickets.
 
 **Promote an admin** (no UI yet): `UPDATE users SET is_admin = true WHERE email = 'you@example.com';` then log out/in (or refresh) and open `/admin`.
 

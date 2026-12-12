@@ -10,10 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.connectors.postgres_connector import (
-    PostgresConnectorError,
     build_postgres_url,
     create_postgres_engine,
-    list_schema,
     test_connection,
 )
 from app.core.credential_crypto import encrypt_secret
@@ -24,11 +22,8 @@ from app.data_sources.schemas import (
     DataSourceConnectionProbe,
     DataSourceCreate,
     DataSourcePublic,
-    DataSourceSchemaResponse,
     DataSourceTestResult,
     DataSourceUpdate,
-    SchemaColumn,
-    SchemaTable,
 )
 
 
@@ -141,37 +136,6 @@ async def test_data_source(
         session.add(row)
         await session.commit()
         return DataSourceTestResult(ok=False, detail=str(exc))
-    finally:
-        engine.dispose()
-
-
-async def get_schema(
-    session: AsyncSession, *, user: User, data_source_id: UUID
-) -> DataSourceSchemaResponse:
-    row = await _owned(session, user=user, data_source_id=data_source_id)
-    engine = engine_for_data_source(row)
-    try:
-        tables_raw = list_schema(engine)
-        tables = [
-            SchemaTable(
-                name=t["name"],
-                columns=[SchemaColumn(**c) for c in t.get("columns") or []],
-            )
-            for t in tables_raw
-        ]
-        row.schema_cache = {"tables": [t.model_dump() for t in tables]}
-        session.add(row)
-        await session.commit()
-        return DataSourceSchemaResponse(tables=tables, cached=False)
-    except PostgresConnectorError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-        ) from exc
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Schema inspection failed: {exc}",
-        ) from exc
     finally:
         engine.dispose()
 

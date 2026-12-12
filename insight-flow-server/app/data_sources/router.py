@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.core.dependencies import get_current_user
-from app.data_sources import service, suggest
+from app.data_sources import schema_browse, service, suggest
 from app.data_sources.schedules_router import router as schedules_router
 from app.data_sources.schemas import (
     DataSourceConnectionProbe,
@@ -104,7 +104,7 @@ async def get_schema(
     session: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> DataSourceSchemaResponse:
-    return await service.get_schema(
+    return await schema_browse.get_schema(
         session, user=current_user, data_source_id=data_source_id
     )
 

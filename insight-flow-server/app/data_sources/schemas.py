@@ -67,11 +67,19 @@ class SchemaColumn(BaseModel):
     name: str
     data_type: str
     nullable: bool = True
+    null_fraction: float | None = None
+    distinct_count: int | None = None
+    min_value: str | None = None
+    max_value: str | None = None
+    sample_values: list[str] = Field(default_factory=list)
 
 
 class SchemaTable(BaseModel):
     name: str
     columns: list[SchemaColumn] = Field(default_factory=list)
+    row_count: int | None = None
+    profiled: bool = False
+    profile_error: str | None = None
 
 
 class DataSourceSchemaResponse(BaseModel):

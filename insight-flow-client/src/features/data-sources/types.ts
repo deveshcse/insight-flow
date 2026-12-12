@@ -44,11 +44,24 @@ export type SchemaColumn = {
   name: string
   data_type: string
   nullable: boolean
+  null_fraction?: number | null
+  distinct_count?: number | null
+  min_value?: string | null
+  max_value?: string | null
+  sample_values?: string[]
 }
 
 export type SchemaTable = {
   name: string
   columns: SchemaColumn[]
+  row_count?: number | null
+  profiled?: boolean
+  profile_error?: string | null
+}
+
+export type DataSourceSchemaResponse = {
+  tables: SchemaTable[]
+  cached: boolean
 }
 
 export type ReportSchedule = {

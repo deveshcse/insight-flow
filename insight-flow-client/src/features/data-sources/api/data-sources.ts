@@ -7,8 +7,8 @@ import type {
   DataSourceTestResult,
   ReportSchedule,
   ReportScheduleCreatePayload,
+  DataSourceSchemaResponse,
   ScheduleRun,
-  SchemaTable,
 } from "@/features/data-sources/types"
 
 export async function listDataSources(): Promise<DataSource[]> {
@@ -53,8 +53,8 @@ export async function testDataSource(
 
 export async function fetchDataSourceSchema(
   id: string
-): Promise<{ tables: SchemaTable[] }> {
-  const { data } = await apiClient.get<{ tables: SchemaTable[] }>(
+): Promise<DataSourceSchemaResponse> {
+  const { data } = await apiClient.get<DataSourceSchemaResponse>(
     `/data-sources/${id}/schema`
   )
   return data

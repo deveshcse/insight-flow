@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { DataSourceEmptyState } from "@/features/data-sources/components/data-source-empty-state"
 import { DataSourceLoading } from "@/features/data-sources/components/data-source-loading"
 import { DataSourceQueryError } from "@/features/data-sources/components/data-source-query-error"
+import { SchemaTableCard } from "@/features/data-sources/components/schema-table-card"
 import { useDataSourceSchema } from "@/features/data-sources/hooks/use-data-sources"
 
 type DataSourceSchemaSectionProps = {
@@ -24,9 +25,10 @@ export function DataSourceSchemaSection({
     <section className="grid gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-medium">Schema</h2>
+          <h2 className="text-lg font-medium">Schema & profile</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Browse public tables available for scheduled SQL questions.
+            Loads public tables with row counts, null rates, and sample values
+            (read-only).
           </p>
         </div>
         <Button
@@ -43,7 +45,7 @@ export function DataSourceSchemaSection({
             <LoaderCircleIcon className="animate-spin" />
           ) : null}
           {schemaQuery.isFetching
-            ? "Loading…"
+            ? "Profiling…"
             : loadSchema
               ? "Refresh"
               : "Load schema"}
@@ -53,7 +55,7 @@ export function DataSourceSchemaSection({
       {!loadSchema ? (
         <DataSourceEmptyState
           title="Schema not loaded"
-          description="Load the public schema to see tables and columns."
+          description="Load schema to profile tables for better scheduled questions."
           action={
             <Button
               type="button"
@@ -66,7 +68,7 @@ export function DataSourceSchemaSection({
           }
         />
       ) : schemaQuery.isLoading ? (
-        <DataSourceLoading label="Loading schema…" />
+        <DataSourceLoading label="Profiling tables…" />
       ) : schemaQuery.isError ? (
         <DataSourceQueryError
           error={schemaQuery.error}
@@ -79,14 +81,9 @@ export function DataSourceSchemaSection({
           description="This database has no public base tables to browse."
         />
       ) : (
-        <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {tables.map((table) => (
-            <li key={table.name} className="min-w-0">
-              <p className="text-sm font-medium">{table.name}</p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                {table.columns.map((column) => column.name).join(", ")}
-              </p>
-            </li>
+            <SchemaTableCard key={table.name} table={table} />
           ))}
         </ul>
       )}

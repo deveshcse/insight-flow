@@ -168,7 +168,7 @@ Goal: after upload, user can inspect dataset shape (columns, types, nulls, sampl
 Goal: user connects Postgres, schedules questions, gets a new in-app report on a UTC cadence.
 
 - [x] `data_sources` model + migration (`user_id`, encrypted password, host/port/db)
-- [x] APIs: create / list / get / patch / delete / test connection (`/{id}/test` + unsaved `POST /test-connection`) / list schema / suggest-questions
+- [x] APIs: create / list / get / patch / delete / test connection (`/{id}/test` + unsaved `POST /test-connection`) / list schema + lightweight table profile (`schema_cache`) / suggest-questions (uses profiles when cached)
 - [ ] MySQL connector (SQLAlchemy) — deferred
 - [x] Postgres connector (SQLAlchemy) for *user* DBs (separate from app Neon DB)
 - [x] Schema discovery (tables, columns)
