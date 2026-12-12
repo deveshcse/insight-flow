@@ -1386,7 +1386,7 @@ npm run dev
 
 **Dev test user (seeded in dev DB):** `test@insightflow.com` / `TestUser123!`
 
-**Dev test Postgres (data-source connect dialog):** Docker container `insight-flow-test-pg` (`postgres:16-alpine`, host port **5433** → container 5432). Start: `docker run -d --name insight-flow-test-pg -e POSTGRES_USER=insight -e POSTGRES_PASSWORD=insightpass -e POSTGRES_DB=insight_demo -p 5433:5432 postgres:16-alpine`. Connect UI values: host `localhost`, port `5433`, database `insight_demo`, username `insight`, password `insightpass`, SSL mode `prefer`. Stop: `docker rm -f insight-flow-test-pg`.
+**Dev test Postgres (data-source connect dialog):** Docker container `insight-flow-test-pg` (`postgres:16-alpine`, host port **5433** → container 5432). Start: `docker run -d --name insight-flow-test-pg -e POSTGRES_USER=insight -e POSTGRES_PASSWORD=insightpass -e POSTGRES_DB=insight_demo -p 5433:5432 postgres:16-alpine`. Connect UI values: host `localhost`, port `5433`, database `insight_demo`, username `insight`, password `insightpass`, SSL mode `prefer`. Stop: `docker rm -f insight-flow-test-pg`. Sample schema (re-seed after recreate): `customers`, `products`, `orders`, `order_items` with a few demo rows (names/emails, hardware/software SKUs, paid/shipped/pending orders).
 
 **Promote an admin** (no UI yet): `UPDATE users SET is_admin = true WHERE email = 'you@example.com';` then log out/in (or refresh) and open `/admin`.
 
