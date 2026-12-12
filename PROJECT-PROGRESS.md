@@ -1,7 +1,7 @@
 # InsightFlow AI — Implementation Progress
 
-**Last updated:** 2026-12-12  
-**Current focus:** Postgres data sources + tool-loop agent + UTC scheduled reports shipped; next email digests / MySQL / chat-attach DB
+**Last updated:** 2026-12-13  
+**Current focus:** Postgres data sources + tool-loop agent + UTC scheduled reports shipped; scale/growth fixes backlog filed (see below); next email digests / MySQL / chat-attach DB
 
 Use this file as the single source of truth across chats. When a step is done, change `- [ ]` to `- [x]` and update **Current focus** + **Last updated**.
 
@@ -291,6 +291,34 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Legal operator details in `siteConfig.legal` (adjust email/jurisdiction if the formal entity differs)
 
 **Done when:** public demo link works end-to-end on synthetic data.
+
+---
+
+## To fixes — scale / growth
+
+Problems that show up as concurrent users grow (single-worker FastAPI + in-process agents). Track here; mark `[x]` when fixed. Details live in `PROJECT-INTERNALS.md` §18 planned column.
+
+### Critical (hits first)
+
+- [ ] **Release DB session during AG-UI SSE** — do not hold `Depends(get_db)` / `ctx.session` for the whole stream; open short sessions for persist only (`analysis/agui`, `db/session.py`). Avoids pool exhaustion (~10 conns/process).
+- [ ] **Bound RAM per ask** — avoid full CSV → full DataFrame closed over the graph for huge files; PDF ask should not load all chunks+embeddings into `PdfCorpus` (query-only / ANN path); cap concurrent PDF index `create_task`s.
+- [ ] **Global / per-user ask concurrency semaphore** — stop unbounded `run_in_executor` agent runs from starving the event loop and default thread pool.
+
+### High
+
+- [ ] **App rate limits + plan quotas** — SlowAPI/gateway + share-link ask limits; use usage metering for COGS quotas (shared server LLM keys).
+- [ ] **Schedule poller not tied to every API replica** — dedicated worker / leader election; fix claim+commit so multi-replica does not duplicate runs (`data_sources/poller.py`).
+- [ ] **Long SSE deploy limits** — confirm Fluid `maxDuration` / plan; keep Postgres checkpointer (no MemorySaver in prod); consider workers vs single uvicorn for non-stream routes.
+
+### Medium (when scaling horizontally)
+
+- [ ] **Shared cache (Redis or equivalent)** — replace process-local `TtlMemoryCache` / `api_read_cache` / `auth_user_cache` so multi-replica invalidation works.
+- [ ] **Purge jobs** — LangGraph checkpoint TTL + expired/revoked refresh-token cleanup.
+- [ ] **User Postgres connector pools** — raise/tune beyond `pool_size=1`; bound concurrent schema-profile fan-out.
+
+### Product / lower priority
+
+- [ ] Multi-run / multi-tab ask policy (UI serializes per `ChatShell`; server still accepts parallel).
 
 ---
 
