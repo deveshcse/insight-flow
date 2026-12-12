@@ -79,13 +79,15 @@ export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
           onValueChange={setTab}
           className="w-full min-w-0 gap-6"
         >
-          <div className="max-w-full min-w-0 overflow-x-auto">
-            <TabsList variant="line" aria-label="Data source sections">
-              <TabsTrigger value="connection">Connection</TabsTrigger>
-              <TabsTrigger value="schema">Schema</TabsTrigger>
-              <TabsTrigger value="schedules">Schedules</TabsTrigger>
-            </TabsList>
-          </div>
+          <TabsList
+            variant="line"
+            aria-label="Data source sections"
+            className="max-w-full"
+          >
+            <TabsTrigger value="connection">Connection</TabsTrigger>
+            <TabsTrigger value="schema">Schema</TabsTrigger>
+            <TabsTrigger value="schedules">Schedules</TabsTrigger>
+          </TabsList>
 
           <TabsContent value="connection" className="w-full min-w-0">
             <DataSourceConnectionSection source={source} />
