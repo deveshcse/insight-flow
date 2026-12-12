@@ -20,8 +20,8 @@ import {
   useSuggestQuestions,
 } from "@/features/data-sources/hooks/use-data-sources"
 import {
-  questionsFromText,
   scheduleFormSchema,
+  scheduleQuestionsPayload,
   type ScheduleFormInput,
 } from "@/features/data-sources/schemas"
 
@@ -31,7 +31,7 @@ const DEFAULTS: ScheduleFormInput = {
   time_utc: "09:00",
   weekday: 0,
   day_of_month: 1,
-  questions_text: "",
+  questions: [{ text: "" }],
 }
 
 const FORM_ID = "create-schedule-form"
@@ -74,7 +74,7 @@ export function CreateScheduleDialog({
         day_of_month:
           values.frequency === "monthly" ? values.day_of_month : null,
         enabled: true,
-        questions: questionsFromText(values.questions_text),
+        questions: scheduleQuestionsPayload(values.questions),
       },
       {
         onSuccess: () => {
@@ -90,7 +90,11 @@ export function CreateScheduleDialog({
   const onSuggest = () => {
     suggest.mutate(undefined, {
       onSuccess: (data) => {
-        form.setValue("questions_text", data.questions.join("\n"), {
+        const nextQuestions =
+          data.questions.length > 0
+            ? data.questions.map((text) => ({ text }))
+            : [{ text: "" }]
+        form.setValue("questions", nextQuestions, {
           shouldValidate: true,
           shouldDirty: true,
         })

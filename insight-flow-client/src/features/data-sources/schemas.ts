@@ -20,52 +20,36 @@ export const connectDataSourceSchema = z.object({
 
 export type ConnectDataSourceInput = z.infer<typeof connectDataSourceSchema>
 
-export const scheduleFormSchema = z
-  .object({
-    name: z.string().trim().min(1, "Name is required").max(255),
-    frequency: z.enum(["daily", "weekly", "monthly"]),
-    time_utc: z
-      .string()
-      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM in 24h UTC (e.g. 09:00)"),
-    weekday: z
-      .number({ error: "Weekday must be a number" })
-      .int()
-      .min(0, "Weekday must be 0–6")
-      .max(6, "Weekday must be 0–6"),
-    day_of_month: z
-      .number({ error: "Day of month must be a number" })
-      .int()
-      .min(1, "Day must be 1–28")
-      .max(28, "Day must be 1–28"),
-    questions_text: z.string(),
-  })
-  .superRefine((data, ctx) => {
-    const questions = data.questions_text
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-    if (questions.length === 0) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Add at least one question (one per line)",
-        path: ["questions_text"],
-      })
-    }
-    if (questions.length > 20) {
-      ctx.addIssue({
-        code: "custom",
-        message: "At most 20 questions per schedule",
-        path: ["questions_text"],
-      })
-    }
-  })
+export const scheduleQuestionSchema = z.object({
+  text: z.string().trim().min(1, "Question is required").max(4000),
+})
+
+export const scheduleFormSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(255),
+  frequency: z.enum(["daily", "weekly", "monthly"]),
+  time_utc: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM in 24h UTC (e.g. 09:00)"),
+  weekday: z
+    .number({ error: "Weekday must be a number" })
+    .int()
+    .min(0, "Weekday must be 0–6")
+    .max(6, "Weekday must be 0–6"),
+  day_of_month: z
+    .number({ error: "Day of month must be a number" })
+    .int()
+    .min(1, "Day must be 1–28")
+    .max(28, "Day must be 1–28"),
+  questions: z
+    .array(scheduleQuestionSchema)
+    .min(1, "Add at least one question")
+    .max(20, "At most 20 questions per schedule"),
+})
 
 export type ScheduleFormInput = z.infer<typeof scheduleFormSchema>
 
-export function questionsFromText(text: string): { question: string }[] {
-  return text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((question) => ({ question }))
+export function scheduleQuestionsPayload(
+  questions: ScheduleFormInput["questions"]
+): { question: string }[] {
+  return questions.map(({ text }) => ({ question: text.trim() }))
 }

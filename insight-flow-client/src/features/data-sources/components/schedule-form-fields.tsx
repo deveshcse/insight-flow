@@ -2,9 +2,9 @@
 
 import type { UseFormReturn } from "react-hook-form"
 
-import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { ScheduleQuestionsFields } from "@/features/data-sources/components/schedule-questions-fields"
 import type { ScheduleFormInput } from "@/features/data-sources/schemas"
 
 type ScheduleFormFieldsProps = {
@@ -94,32 +94,11 @@ export function ScheduleFormFields({
         </Field>
       ) : null}
 
-      <Field
-        className="sm:col-span-2"
-        data-invalid={Boolean(errors.questions_text)}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <FieldLabel htmlFor="sched-questions">
-            Questions (one per line)
-          </FieldLabel>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={suggestPending}
-            onClick={onSuggest}
-          >
-            {suggestPending ? "Suggesting…" : "Suggest"}
-          </Button>
-        </div>
-        <textarea
-          id="sched-questions"
-          className="min-h-28 w-full rounded-md border border-input bg-background p-3 text-sm"
-          aria-invalid={Boolean(errors.questions_text)}
-          {...form.register("questions_text")}
-        />
-        <FieldError errors={[errors.questions_text]} />
-      </Field>
+      <ScheduleQuestionsFields
+        form={form}
+        suggestPending={suggestPending}
+        onSuggest={onSuggest}
+      />
     </FieldGroup>
   )
 }
