@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 
+import { Button } from "@/components/ui/button"
 import {
   Tabs,
   TabsContent,
@@ -9,6 +10,8 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs"
 import { DataSourceConnectionSection } from "@/features/data-sources/components/data-source-connection-section"
+import { DataSourceLoading } from "@/features/data-sources/components/data-source-loading"
+import { DataSourceQueryError } from "@/features/data-sources/components/data-source-query-error"
 import { DataSourceSchedulesSection } from "@/features/data-sources/components/data-source-schedules-section"
 import { DataSourceSchemaSection } from "@/features/data-sources/components/data-source-schema-section"
 import { useDataSource } from "@/features/data-sources/hooks/use-data-sources"
@@ -16,12 +19,28 @@ import { useDataSource } from "@/features/data-sources/hooks/use-data-sources"
 type DataSourceDetailProps = { dataSourceId: string }
 
 export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
-  const { data: source, isLoading } = useDataSource(dataSourceId)
+  const { data: source, isLoading, isError, error, refetch } =
+    useDataSource(dataSourceId)
 
-  if (isLoading || !source) {
+  if (isLoading) {
     return (
       <div className="h-full min-h-0 overflow-y-auto">
-        <p className="px-6 py-6 text-sm text-muted-foreground">Loading…</p>
+        <DataSourceLoading label="Loading data source…" />
+      </div>
+    )
+  }
+
+  if (isError || !source) {
+    return (
+      <div className="h-full min-h-0 overflow-y-auto px-6 py-6 lg:px-8">
+        <DataSourceQueryError
+          error={error}
+          fallback="Data source not found."
+          onRetry={() => void refetch()}
+        />
+        <Button asChild variant="outline" size="sm" className="mt-4">
+          <Link href="/app/data-sources">Back to data sources</Link>
+        </Button>
       </div>
     )
   }
@@ -29,22 +48,20 @@ export function DataSourceDetail({ dataSourceId }: DataSourceDetailProps) {
   return (
     <div className="h-full min-h-0 overflow-y-auto">
       <div className="flex w-full flex-col gap-6 px-6 py-6 lg:px-8">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <Link
-              href="/app/data-sources"
-              className="text-sm text-muted-foreground"
-            >
-              ← Data sources
-            </Link>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-              {source.name}
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {source.engine} · {source.username}@{source.host}:{source.port}/
-              {source.database_name}
-            </p>
-          </div>
+        <header>
+          <Link
+            href="/app/data-sources"
+            className="text-sm text-muted-foreground"
+          >
+            ← Data sources
+          </Link>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">
+            {source.name}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {source.engine} · {source.username}@{source.host}:{source.port}/
+            {source.database_name}
+          </p>
         </header>
 
         <Tabs defaultValue="connection" className="w-full gap-6">

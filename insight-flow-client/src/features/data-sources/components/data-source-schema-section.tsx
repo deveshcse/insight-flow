@@ -1,8 +1,12 @@
 "use client"
 
 import { useState } from "react"
+import { LoaderCircleIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { DataSourceEmptyState } from "@/features/data-sources/components/data-source-empty-state"
+import { DataSourceLoading } from "@/features/data-sources/components/data-source-loading"
+import { DataSourceQueryError } from "@/features/data-sources/components/data-source-query-error"
 import { useDataSourceSchema } from "@/features/data-sources/hooks/use-data-sources"
 
 type DataSourceSchemaSectionProps = {
@@ -30,8 +34,14 @@ export function DataSourceSchemaSection({
           size="sm"
           variant="outline"
           disabled={schemaQuery.isFetching}
-          onClick={() => setLoadSchema(true)}
+          onClick={() => {
+            if (loadSchema) void schemaQuery.refetch()
+            else setLoadSchema(true)
+          }}
         >
+          {schemaQuery.isFetching ? (
+            <LoaderCircleIcon className="animate-spin" />
+          ) : null}
           {schemaQuery.isFetching
             ? "Loading…"
             : loadSchema
@@ -41,13 +51,33 @@ export function DataSourceSchemaSection({
       </div>
 
       {!loadSchema ? (
-        <p className="text-sm text-muted-foreground">
-          Schema is not loaded yet.
-        </p>
+        <DataSourceEmptyState
+          title="Schema not loaded"
+          description="Load the public schema to see tables and columns."
+          action={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setLoadSchema(true)}
+            >
+              Load schema
+            </Button>
+          }
+        />
       ) : schemaQuery.isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading schema…</p>
+        <DataSourceLoading label="Loading schema…" />
+      ) : schemaQuery.isError ? (
+        <DataSourceQueryError
+          error={schemaQuery.error}
+          fallback="Could not load schema."
+          onRetry={() => void schemaQuery.refetch()}
+        />
       ) : tables.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No tables found.</p>
+        <DataSourceEmptyState
+          title="No tables found"
+          description="This database has no public base tables to browse."
+        />
       ) : (
         <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-2 xl:grid-cols-3">
           {tables.map((table) => (

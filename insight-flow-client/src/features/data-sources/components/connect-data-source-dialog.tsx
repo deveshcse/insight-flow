@@ -3,6 +3,7 @@
 import { useEffect } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
+import { LoaderCircleIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -23,6 +24,7 @@ import {
   connectDataSourceSchema,
   type ConnectDataSourceInput,
 } from "@/features/data-sources/schemas"
+import { apiErrorMessage } from "@/lib/api-error-message"
 
 const DEFAULTS: ConnectDataSourceInput = {
   name: "",
@@ -84,7 +86,8 @@ export function ConnectDataSourceDialog({
           form.reset(DEFAULTS)
           onOpenChange(false)
         },
-        onError: () => toast.error("Could not create data source"),
+        onError: (err) =>
+          toast.error(apiErrorMessage(err, "Could not create data source")),
       }
     )
   })
@@ -110,14 +113,15 @@ export function ConnectDataSourceDialog({
               ? `Connected · ${result.server_version || "ok"}`
               : result.detail || "Connection failed"
           ),
-        onError: () => toast.error("Could not test connection"),
+        onError: (err) =>
+          toast.error(apiErrorMessage(err, "Could not test connection")),
       }
     )
   }
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="flex  w-full flex-col  overflow-hidden sm:max-w-2xl">
+      <DialogContent className="flex max-h-[min(90dvh,44rem)] w-full flex-col gap-4 overflow-hidden sm:max-w-2xl">
         <DialogHeader className="shrink-0">
           <DialogTitle>Connect Postgres</DialogTitle>
           <DialogDescription>
@@ -140,6 +144,9 @@ export function ConnectDataSourceDialog({
             disabled={isBusy}
             onClick={() => void onTestConnection()}
           >
+            {probeConnection.isPending ? (
+              <LoaderCircleIcon className="animate-spin" />
+            ) : null}
             {probeConnection.isPending ? "Testing…" : "Test connection"}
           </Button>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -152,6 +159,9 @@ export function ConnectDataSourceDialog({
               Cancel
             </Button>
             <Button type="submit" form={FORM_ID} disabled={isBusy}>
+              {createSource.isPending ? (
+                <LoaderCircleIcon className="animate-spin" />
+              ) : null}
               {createSource.isPending ? "Saving…" : "Connect"}
             </Button>
           </div>

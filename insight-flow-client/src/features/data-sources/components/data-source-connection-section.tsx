@@ -1,10 +1,13 @@
 "use client"
 
+import { LoaderCircleIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { DataSourceLastTestBadge } from "@/features/data-sources/components/data-source-last-test-badge"
 import { useTestDataSource } from "@/features/data-sources/hooks/use-data-sources"
 import type { DataSource } from "@/features/data-sources/types"
+import { apiErrorMessage } from "@/lib/api-error-message"
 
 type DataSourceConnectionSectionProps = {
   source: DataSource
@@ -46,12 +49,16 @@ export function DataSourceConnectionSection({
           </div>
           <div className="sm:col-span-2 xl:col-span-4">
             <dt className="text-muted-foreground">Last test</dt>
-            <dd className="mt-1 font-medium">
-              {source.last_tested_at
-                ? `${source.last_test_ok ? "OK" : "Failed"} · ${new Date(
-                    source.last_tested_at
-                  ).toLocaleString()}`
-                : "Not tested yet"}
+            <dd className="mt-2 flex flex-wrap items-center gap-2">
+              <DataSourceLastTestBadge
+                lastTestedAt={source.last_tested_at}
+                lastTestOk={source.last_test_ok}
+              />
+              {source.last_tested_at ? (
+                <span className="text-muted-foreground">
+                  {new Date(source.last_tested_at).toLocaleString()}
+                </span>
+              ) : null}
             </dd>
           </div>
         </dl>
@@ -73,9 +80,14 @@ export function DataSourceConnectionSection({
                     ? `Connected · ${result.server_version || "ok"}`
                     : result.detail || "Connection failed"
                 ),
+              onError: (err) =>
+                toast.error(apiErrorMessage(err, "Could not test connection")),
             })
           }
         >
+          {testSource.isPending ? (
+            <LoaderCircleIcon className="animate-spin" />
+          ) : null}
           {testSource.isPending ? "Testing…" : "Test connection"}
         </Button>
       </div>

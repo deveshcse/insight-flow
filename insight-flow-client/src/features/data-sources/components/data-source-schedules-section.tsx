@@ -6,12 +6,17 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { CreateScheduleDialog } from "@/features/data-sources/components/create-schedule-dialog"
+import { DataSourceEmptyState } from "@/features/data-sources/components/data-source-empty-state"
+import { DataSourceLoading } from "@/features/data-sources/components/data-source-loading"
+import { DataSourceQueryError } from "@/features/data-sources/components/data-source-query-error"
+import { DeleteScheduleDialog } from "@/features/data-sources/components/delete-schedule-dialog"
 import { ScheduleRow } from "@/features/data-sources/components/schedule-row"
 import {
   useDeleteSchedule,
   useRunScheduleNow,
   useSchedules,
 } from "@/features/data-sources/hooks/use-data-sources"
+import { apiErrorMessage } from "@/lib/api-error-message"
 
 type DataSourceSchedulesSectionProps = {
   dataSourceId: string
@@ -20,10 +25,20 @@ type DataSourceSchedulesSectionProps = {
 export function DataSourceSchedulesSection({
   dataSourceId,
 }: DataSourceSchedulesSectionProps) {
-  const { data: schedules = [], isLoading } = useSchedules(dataSourceId)
+  const {
+    data: schedules = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useSchedules(dataSourceId)
   const deleteSchedule = useDeleteSchedule(dataSourceId)
   const runNow = useRunScheduleNow(dataSourceId)
   const [createOpen, setCreateOpen] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<{
+    id: string
+    name: string
+  } | null>(null)
 
   return (
     <section className="grid gap-6">
@@ -46,15 +61,48 @@ export function DataSourceSchedulesSection({
         onOpenChange={setCreateOpen}
       />
 
-      <div className="grid gap-4">
-        {isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading schedules…</p>
-        ) : schedules.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No schedules yet. Create one to generate recurring reports.
-          </p>
-        ) : (
-          schedules.map((schedule) => (
+      <DeleteScheduleDialog
+        open={Boolean(pendingDelete)}
+        name={pendingDelete?.name || ""}
+        deleting={deleteSchedule.isPending}
+        onOpenChange={(open) => {
+          if (!open && !deleteSchedule.isPending) setPendingDelete(null)
+        }}
+        onConfirm={() => {
+          if (!pendingDelete) return
+          deleteSchedule.mutate(pendingDelete.id, {
+            onSuccess: () => {
+              toast.success("Schedule deleted")
+              setPendingDelete(null)
+            },
+            onError: (err) =>
+              toast.error(apiErrorMessage(err, "Could not delete schedule")),
+          })
+        }}
+      />
+
+      {isLoading ? (
+        <DataSourceLoading label="Loading schedules…" />
+      ) : isError ? (
+        <DataSourceQueryError
+          error={error}
+          fallback="Could not load schedules."
+          onRetry={() => void refetch()}
+        />
+      ) : schedules.length === 0 ? (
+        <DataSourceEmptyState
+          title="No schedules yet"
+          description="Create a schedule to generate recurring reports from this database."
+          action={
+            <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+              <PlusIcon />
+              New schedule
+            </Button>
+          }
+        />
+      ) : (
+        <div className="grid gap-4">
+          {schedules.map((schedule) => (
             <ScheduleRow
               key={schedule.id}
               scheduleId={schedule.id}
@@ -62,9 +110,7 @@ export function DataSourceSchedulesSection({
               summary={`${schedule.frequency} @ ${schedule.time_utc} UTC`}
               nextRun={schedule.next_run_at}
               onDelete={() =>
-                deleteSchedule.mutate(schedule.id, {
-                  onSuccess: () => toast.success("Schedule deleted"),
-                })
+                setPendingDelete({ id: schedule.id, name: schedule.name })
               }
               onRun={() =>
                 runNow.mutate(schedule.id, {
@@ -74,14 +120,15 @@ export function DataSourceSchedulesSection({
                         ? "Report generated"
                         : run.error || "Run finished"
                     ),
-                  onError: () => toast.error("Run failed"),
+                  onError: (err) =>
+                    toast.error(apiErrorMessage(err, "Run failed")),
                 })
               }
-              running={runNow.isPending}
+              running={runNow.isPending && runNow.variables === schedule.id}
             />
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      )}
     </section>
   )
 }

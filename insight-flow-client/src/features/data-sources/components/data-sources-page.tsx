@@ -7,15 +7,24 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { ConnectDataSourceDialog } from "@/features/data-sources/components/connect-data-source-dialog"
+import { DataSourceEmptyState } from "@/features/data-sources/components/data-source-empty-state"
+import { DataSourceLastTestBadge } from "@/features/data-sources/components/data-source-last-test-badge"
+import { DataSourceLoading } from "@/features/data-sources/components/data-source-loading"
+import { DataSourceQueryError } from "@/features/data-sources/components/data-source-query-error"
+import { DeleteDataSourceDialog } from "@/features/data-sources/components/delete-data-source-dialog"
 import {
   useDataSources,
   useDeleteDataSource,
 } from "@/features/data-sources/hooks/use-data-sources"
+import { apiErrorMessage } from "@/lib/api-error-message"
+import type { DataSource } from "@/features/data-sources/types"
 
 export function DataSourcesPage() {
-  const { data: sources = [], isLoading } = useDataSources()
+  const { data: sources = [], isLoading, isError, error, refetch } =
+    useDataSources()
   const deleteSource = useDeleteDataSource()
   const [connectOpen, setConnectOpen] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<DataSource | null>(null)
 
   return (
     <div className="h-full min-h-0 overflow-y-auto">
@@ -40,12 +49,49 @@ export function DataSourcesPage() {
           onOpenChange={setConnectOpen}
         />
 
+        <DeleteDataSourceDialog
+          open={Boolean(pendingDelete)}
+          name={pendingDelete?.name || ""}
+          deleting={deleteSource.isPending}
+          onOpenChange={(open) => {
+            if (!open && !deleteSource.isPending) setPendingDelete(null)
+          }}
+          onConfirm={() => {
+            if (!pendingDelete) return
+            deleteSource.mutate(pendingDelete.id, {
+              onSuccess: () => {
+                toast.success("Deleted")
+                setPendingDelete(null)
+              },
+              onError: (err) =>
+                toast.error(apiErrorMessage(err, "Delete failed")),
+            })
+          }}
+        />
+
         {isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <DataSourceLoading label="Loading data sources…" />
+        ) : isError ? (
+          <DataSourceQueryError
+            error={error}
+            fallback="Could not load data sources."
+            onRetry={() => void refetch()}
+          />
         ) : sources.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No data sources yet. Connect a Postgres database to get started.
-          </p>
+          <DataSourceEmptyState
+            title="No data sources yet"
+            description="Connect a Postgres database to schedule recurring reports."
+            action={
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setConnectOpen(true)}
+              >
+                <PlusIcon />
+                Connect
+              </Button>
+            }
+          />
         ) : (
           <div className="w-full overflow-x-auto">
             <table className="w-full min-w-160 border-collapse text-left text-sm">
@@ -85,24 +131,21 @@ export function DataSourcesPage() {
                     <td className="py-3 pr-4 text-muted-foreground">
                       {source.username}
                     </td>
-                    <td className="py-3 pr-4 text-muted-foreground">
-                      {source.last_tested_at
-                        ? source.last_test_ok
-                          ? "OK"
-                          : "Failed"
-                        : "—"}
+                    <td className="py-3 pr-4">
+                      <DataSourceLastTestBadge
+                        lastTestedAt={source.last_tested_at}
+                        lastTestOk={source.last_test_ok}
+                      />
                     </td>
                     <td className="py-3 text-right">
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
-                        onClick={() =>
-                          deleteSource.mutate(source.id, {
-                            onSuccess: () => toast.success("Deleted"),
-                            onError: () => toast.error("Delete failed"),
-                          })
-                        }
+                        className="text-destructive hover:text-destructive"
+                        aria-label={`Delete ${source.name}`}
+                        disabled={deleteSource.isPending}
+                        onClick={() => setPendingDelete(source)}
                       >
                         <Trash2Icon />
                       </Button>

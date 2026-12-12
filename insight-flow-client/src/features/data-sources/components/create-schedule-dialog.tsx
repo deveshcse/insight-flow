@@ -3,6 +3,7 @@
 import { useEffect } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
+import { LoaderCircleIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -24,6 +25,7 @@ import {
   scheduleQuestionsPayload,
   type ScheduleFormInput,
 } from "@/features/data-sources/schemas"
+import { apiErrorMessage } from "@/lib/api-error-message"
 
 const DEFAULTS: ScheduleFormInput = {
   name: "Weekly digest",
@@ -60,7 +62,7 @@ export function CreateScheduleDialog({
   }, [open, form])
 
   const handleOpenChange = (next: boolean) => {
-    if (createSchedule.isPending) return
+    if (isBusy) return
     onOpenChange(next)
   }
 
@@ -82,7 +84,8 @@ export function CreateScheduleDialog({
           form.reset(DEFAULTS)
           onOpenChange(false)
         },
-        onError: () => toast.error("Could not create schedule"),
+        onError: (err) =>
+          toast.error(apiErrorMessage(err, "Could not create schedule")),
       }
     )
   })
@@ -100,7 +103,8 @@ export function CreateScheduleDialog({
         })
         toast.success("Suggested questions added")
       },
-      onError: () => toast.error("Suggest failed"),
+      onError: (err) =>
+        toast.error(apiErrorMessage(err, "Suggest failed")),
     })
   }
 
@@ -136,6 +140,9 @@ export function CreateScheduleDialog({
             Cancel
           </Button>
           <Button type="submit" form={FORM_ID} disabled={isBusy}>
+            {createSchedule.isPending ? (
+              <LoaderCircleIcon className="animate-spin" />
+            ) : null}
             {createSchedule.isPending ? "Creating…" : "Create schedule"}
           </Button>
         </DialogFooter>
