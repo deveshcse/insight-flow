@@ -41,7 +41,8 @@ export function ConnectDataSourceFields({ form }: ConnectDataSourceFieldsProps) 
         <FieldLabel htmlFor="connect-port">Port</FieldLabel>
         <Input
           id="connect-port"
-          type="number"
+          type="text"
+          inputMode="numeric"
           aria-invalid={Boolean(errors.port)}
           {...form.register("port", { valueAsNumber: true })}
         />
