@@ -81,7 +81,11 @@ async def has_prior_analysis(
 async def find_reusable_answer(
     session: AsyncSession, *, conversation_id: UUID, question: str
 ) -> dict[str, Any] | None:
-    """Return a prior assistant payload when the user repeats an analysis ask."""
+    """Return prior evidence (meta + query_result) for a repeated analysis ask.
+
+    Callers re-verify and rewrite; they must not paste failure prose. Skips
+    lightweight / reused / failed turns and answers without a usable result.
+    """
     target = (question or "").strip()
     if not target or classify_question_intent(target) != "analysis":
         return None

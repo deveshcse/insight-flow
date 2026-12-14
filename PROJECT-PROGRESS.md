@@ -254,7 +254,7 @@ Goal: natural-language question runs a multi-agent graph for an owned document/s
 - [x] Human-in-the-loop approval for large-scope runs (`approval_gate` + AG-UI interrupt/resume)
 - [x] Intent routing: “suggest questions” etc. skip full STEP 0 / explorer pipeline
 - [x] Conversational intent (`hi` / abuse / idk) → lightweight reply, no analysis
-- [x] Exact repeated analysis question → reuse prior answer + charts (`reuse_path`)
+- [x] Exact repeated analysis question → reuse prior `query_result` evidence (re-critic + synth; fall through on redo; fresh `thread_id` per ask)
 - [x] Follow-up denylist: add live ask without embedding self-compare (`current ~ current`)
 - [x] STEP 0 `data_handling` preamble only on first analysis turn in a thread
 - [x] Live `data_prep` + `step_progress` events so Discovery is not a black box during STEP 0

@@ -12,6 +12,7 @@ from app.analysis.agui.context import AguiRunContext
 from app.analysis.agui.parse import latest_user_text
 from app.analysis.service import _title_from_question
 from app.analysis.conversation_docs import attach_and_set_active
+from app.core.api_read_cache import invalidate_conversations
 
 
 async def prepare_new_ask(ctx: AguiRunContext) -> None:
@@ -52,6 +53,14 @@ async def prepare_new_ask(ctx: AguiRunContext) -> None:
     await attach_and_set_active(
         ctx.session, conversation=conversation, docs=ctx.docs
     )
+    # Fresh LangGraph thread per ask so prior checkpoint channels cannot leak
+    # (HITL resume keeps the same thread via prepare_resume).
+    if not ctx.created_new:
+        conversation.thread_id = str(uuid4())
+        ctx.session.add(conversation)
+        invalidate_conversations(
+            conversation.user_id, conversation_id=conversation.id
+        )
     await ctx.session.commit()
     await conversation_repo.add_message(
         ctx.session,

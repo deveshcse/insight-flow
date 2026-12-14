@@ -99,7 +99,13 @@ async def dispatch_agui_run(ctx: AguiRunContext) -> AsyncIterator[str]:
             set_usage_ask_path("reuse")
             async for chunk in stream_reuse_path(ctx, prior):
                 yield chunk
-            return
+            if ctx.reuse_completed:
+                return
+            # Critic asked for redo or seed invalid — full CSV recalculation.
+            set_usage_ask_path("csv")
+            ctx.final_state = {}
+            ctx.merged_ui_state = {}
+            ctx.answer_prefix = ""
         if ask_mode == "pdf":
             set_usage_ask_path("pdf")
             async for chunk in stream_pdf_rag_path(ctx):

@@ -43,6 +43,10 @@ class AguiRunContext:
     interrupt_payload: dict[str, Any] | None = None
     # Set when a helper already emitted RunFinished (e.g. user stop).
     run_completed: bool = False
+    # Evidence reuse finished successfully (False → fall through to full CSV run).
+    reuse_completed: bool = False
+    # Prepended to streamed + persisted synthesizer answer (e.g. reuse note).
+    answer_prefix: str = ""
     # Optional per-ask LLM override from forwardedProps.
     llm_provider: str | None = None
     llm_model: str | None = None

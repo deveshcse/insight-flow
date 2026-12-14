@@ -42,6 +42,11 @@ async def stream_synthesizer(ctx: AguiRunContext) -> AsyncIterator[str]:
 
     message_id = str(uuid4())
     yield encode(TextMessageStartEvent(message_id=message_id, role="assistant"))
+    answer_prefix = str(ctx.answer_prefix or "")
+    if answer_prefix:
+        yield encode(
+            TextMessageContentEvent(message_id=message_id, delta=answer_prefix)
+        )
     synth_queue: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue()
     # Follow-ups omit the STEP 0 preamble unless status is blocked/partial.
     final_state["include_data_handling"] = bool(ctx.include_data_handling)
@@ -131,6 +136,9 @@ async def stream_synthesizer(ctx: AguiRunContext) -> AsyncIterator[str]:
             raise RuntimeError(str(payload) or "Synthesizer failed")
 
     await synth_producer
+    if answer_prefix:
+        answer = f"{answer_prefix}{answer}"
+        final_state["answer"] = answer
     if charts:
         yield encode(CustomEvent(name="charts", value={"charts": charts}))
     if next_question:

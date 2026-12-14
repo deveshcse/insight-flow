@@ -167,6 +167,8 @@ def _initial_state(
     if current and current not in asked:
         asked = [*asked, current]
     primary = frame_metas[0]
+    # Explicit empty analysis channels so a reused checkpointer thread cannot
+    # carry stale explorer/critic/synth values into a new ask.
     return {
         "question": current,
         "document_id": str(primary.get("document_id") or ""),
@@ -176,6 +178,25 @@ def _initial_state(
         "frames": frame_metas,
         "asked_questions": asked,
         "auto_approve_hitl": auto_approve_hitl,
+        "plan_steps": [],
+        "explorer_code": "",
+        "filters_used": [],
+        "query_result": {},
+        "critic_ok": False,
+        "critic_issues": [],
+        "critic_notes": "",
+        "critic_revision_hint": None,
+        "critic_pass": 0,
+        "hitl_required": False,
+        "hitl_approved": None,
+        "hitl_request": None,
+        "agent_action": "",
+        "agent_round": 0,
+        "answer": "",
+        "charts": [],
+        "next_question": None,
+        "used_documents": [],
+        "error": "",
         "steps": [],
     }
 

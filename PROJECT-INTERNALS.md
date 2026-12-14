@@ -666,7 +666,7 @@ flowchart LR
 Node-by-node handoff:
 
 1. **discovery** — Reads `prep_profile` / `profile`, publishes `schema_columns` for the AG-UI timeline.
-2. **agent** — LLM picks `plan_analysis` / `pandas_explore` / `critique_result` / `done` (`agents/agent_decision.py`). **Hard guard:** `done` is rejected until `has_usable_query_result` (non-empty nested `query_result.result`) or a hard explore `error` — prevents synthesizer inventing “tool output missing” after premature `done`. Repeated asks reuse prior answers only when meta has a usable `query_result` and is not `analysis_failed` / error / cancelled (`analysis/memory.find_reusable_answer`).
+2. **agent** — LLM picks `plan_analysis` / `pandas_explore` / `critique_result` / `done` (`agents/agent_decision.py`). **Hard guard:** `done` is rejected until `has_usable_query_result` (non-empty nested `query_result.result`) or a hard explore `error` — prevents synthesizer inventing “tool output missing” after premature `done`. Repeated asks reuse **stored evidence** (`query_result` + explorer meta) via `find_reusable_answer` → `reuse_path` (re-critic + fresh synthesizer); never paste prior failure prose. Critic redo / bad seed falls through to a full CSV run.
 3. **planner** (optional) — LLM + `AnalysisPlan` when chosen.
 4. **approval_gate** (conditional) — Only if rows ≥ `HITL_ROW_THRESHOLD`; LangGraph `interrupt`; AG-UI resume via `resume[]`.
 5. **csv_explorer** — LLM + `PandasAnalysis` sandbox; returns to agent.
@@ -715,7 +715,7 @@ Side modules (not separate graph nodes, but part of the agent system):
 | `agents/suggestions.py` | Starter / follow-up question suggestions from a profile (slim profile + capped `already_asked`) |
 | `agents/intent.py` | Deterministic chat intent (`suggest_questions` / `conversational` / `analysis`) |
 | `agents/question_similarity.py` | Help suggestions avoid near-duplicate asks (candidates only — never self-compare the live ask) |
-| `analysis/memory.py` | Asked denylist (skips chitchat), prior-answer reuse lookup, STEP 0 preamble flag |
+| `analysis/memory.py` | Asked denylist (skips chitchat), evidence reuse lookup (`query_result`), STEP 0 preamble flag |
 | `connectors/pandas_explorer.py` | Load DF + sandboxed exec + boolean-context AST lint |
 | `connectors/jsonable.py` | Coerce numpy/pandas scalars → builtins for checkpoint/JSON safety |
 | `connectors/llm_file_profile.py` | Full-file markdown Documents → LLM usability verdict |
@@ -747,7 +747,7 @@ sequenceDiagram
   else suggest_questions intent
     AG-->>UI: discovery + synthesizer (lightweight, saved profiles)
   else repeated analysis question
-    AG-->>UI: replay prior answer + charts (reuse_path)
+    AG-->>UI: reuse evidence → critic → synthesizer (or fall through)
   else analysis intent
     AG-->>UI: StepStarted(data_prep) + step_progress
     AG->>G: stream_csv_qa (STEP 0 then nodes)
@@ -780,7 +780,7 @@ sequenceDiagram
 
 **Prepare data sheet:** `document-column-review-sheet` + `useColumnReview` / `ColumnReviewFileContext` / `ColumnReviewColumnCard` — structure STEP 0 + column descriptions, **About this file** (`user_context`), per-column empty-fill policies, read-only ignore summary (no Data tab / no per-row toggles).
 
-**Package layout (`app/analysis/agui/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `chat_path.py` (conversational), `suggest_path.py`, `reuse_path.py` (repeat-question replay), `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.analysis.agui import stream_agui_run`.
+**Package layout (`app/analysis/agui/`):** split so no module exceeds ~200 lines — `run.py` (orchestrator), `prepare.py`, `parse.py`, `steps.py` (`StepTracker`), `chat_path.py` (conversational), `suggest_path.py`, `reuse_path.py` (evidence re-verify + rewrite), `graph_stream.py`, `stopped.py`, `finalize.py` (HITL interrupt / gate cancel), `synthesizer.py`, `persist.py`, `context.py`. Public import stays `from app.analysis.agui import stream_agui_run`.
 
 **Client package layout (`features/analysis/hooks/agui/`):** same ≤200-line rule — `types.ts`, `helpers.ts`, `create-http-agent.ts`, `run-ask.ts` / `settle-ask-result.ts`, `run-resume.ts`, `seed-conversation-cache.ts`, `build-agui-subscriber.ts` + `subscriber-steps-tools.ts` / `subscriber-custom.ts` / `subscriber-lifecycle.ts`. Public import stays `useAguiRun` from `hooks/use-agui-run`.
 
@@ -791,7 +791,7 @@ sequenceDiagram
 **Intent routing (`agents/intent.py` → `run.py`):**
 - **`conversational`** — greetings, abuse, “idk”, short non-data blurbs → `chat_path` (fixed short reply; no STEP 0 / planner / explorer).
 - **`suggest_questions`** — “suggest questions” / “what should I ask” → `suggest_path` (saved profiles → starter list; no full graph).
-- **`analysis`** — default. Before the graph, `find_reusable_answer` replays a prior non-lightweight assistant answer when the user repeats the same analytical question (`reuse_path`). Otherwise full prep + LangGraph.
+- **`analysis`** — default. Before the graph, `find_reusable_answer` loads a prior usable `query_result` when the user repeats the same analytical question; `reuse_path` re-runs critic + synthesizer (sets `meta.reused`). If verification requests redo, dispatch falls through to full CSV prep + LangGraph.
 - Follow-up denylist adds the live ask by exact text only; embedding duplicate checks apply to **suggested candidates**, not `current ~ current`.
 - Synthesizer STEP 0 `data_handling` preamble runs on the **first** analysis answer in a thread (`include_data_handling`); later ready-status answers skip it (blocked/partial still disclose).
 
@@ -867,14 +867,14 @@ Guest or logged-in visitor sees the same sidebar chrome — `AppSidebar mode="sh
 - Composer holds **multiple** attachment chips (no single-file lock); each ask sends configured `document_ids`  
 - After AG-UI finish: optimistic cache seed so navigation doesn’t wait on refetch  
 
-**Short-term graph memory:** LangGraph checkpointer keyed by `conversation.thread_id` (Postgres preferred; MemorySaver fallback). Powers HITL interrupt/resume across the AG-UI round-trip.
+**Short-term graph memory:** LangGraph checkpointer keyed by `conversation.thread_id` (Postgres preferred; MemorySaver fallback). Powers HITL interrupt/resume across the AG-UI round-trip. **`prepare_new_ask` rotates `conversation.thread_id` on every new ask** (resume keeps the current id) so prior checkpoint channels cannot leak into the next question; `_initial_state` also clears analysis channels defensively.
 
 **Thread memory helpers (`analysis/memory.py`):**
 - `list_asked_questions` — denylist for follow-up chips; **excludes** conversational user turns
-- `find_reusable_answer` — exact normalized match to an earlier analysis ask → replay answer + charts
+- `find_reusable_answer` — exact normalized match → prior evidence (`query_result` + meta); skips lightweight / `reused` / failed turns; `reuse_path` re-verifies + rewrites (does not paste old prose)
 - `has_prior_analysis` — drives `include_data_handling` so STEP 0 caveats are not repeated every turn
 
-**Not yet built:** long-term analytical preference memory (`memories`); cross-question result caching beyond exact-question reuse (each new analytical ask still runs planner/explorer). Per-user LLM API keys (BYOK) are built — see Settings + `user_llm_credentials`.
+**Not yet built:** long-term analytical preference memory (`memories`); cross-question result caching beyond exact-question evidence reuse. Per-user LLM API keys (BYOK) are built — see Settings + `user_llm_credentials`.
 
 ---
 
@@ -1340,7 +1340,7 @@ flowchart TB
 | User reports CRUD + Add to Report (chart snapshot + `chart_id` + source document name/id + question above title; duplicate `message_id`+`chart_id` → toast Already added / API 409); report Page/Slide view (slide auto-collapses sidebar); sidebar ⋯ Delete (name confirm) + Export dialog → PDF with live chart images (`ExportChartFrame` + `html2canvas-pro` + `jspdf`) | Additional export formats; item drag-reorder |
 | AG-UI SSE + conversation history + HITL interrupt/resume | |
 | Conversation share links (`conversation_shares` + `/share/c/:token` view/ask + pin to owner reports; mint keeps prior links; 410 expiry/revoked UX) | Owner-set `expires_at` UI; rate limits; public report *view* links; guest accounts |
-| Intent routing (conversational / suggest / analysis) + exact-question reuse + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
+| Intent routing (conversational / suggest / analysis) + exact-question **evidence** reuse (re-critic + synth; thread_id rotate per ask) + live `data_prep` / `step_progress` | Cross-question result cache beyond exact reuse |
 | Follow-up denylist without self-compare; STEP 0 preamble only on first analysis turn | |
 | Stop agents (composer Stop + server cancel on disconnect) | |
 | LangGraph checkpointer (Postgres / Memory) | |

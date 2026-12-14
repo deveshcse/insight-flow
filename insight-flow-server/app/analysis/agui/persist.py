@@ -29,6 +29,7 @@ async def persist_assistant_and_finish(
     meta = {
         "plan_steps": final_state.get("plan_steps") or [],
         "explorer_code": final_state.get("explorer_code") or None,
+        "filters_used": final_state.get("filters_used") or [],
         "query_result": final_state.get("query_result") or None,
         "charts": charts,
         "steps": final_state.get("steps") or [],
@@ -44,6 +45,8 @@ async def persist_assistant_and_finish(
         "used_documents": used_documents,
         "next_question": next_question,
         "pdf_citations": final_state.get("pdf_citations") or [],
+        # Skip chaining: next reuse matches the original evidence-bearing turn.
+        "reused": bool(final_state.get("reuse_evidence")),
     }
     await conversation_repo.add_message(
         ctx.session,
