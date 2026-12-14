@@ -13,14 +13,6 @@ from app.agents.intent import classify_question_intent
 from app.agents.question_similarity import normalize_question
 from app.analysis.models import ConversationMessage
 
-_FAILED_ANSWER_MARKERS = (
-    "no pandas result was produced",
-    "could not complete the analysis",
-    "tool execution results",
-    "omitted from the execution payload",
-    "was not executed in the final tool output",
-)
-
 
 async def list_asked_questions(
     session: AsyncSession, *, conversation_id: UUID
@@ -129,9 +121,6 @@ async def find_reusable_answer(
             continue
         content = (assistant.content or "").strip()
         if not content:
-            continue
-        lowered = content.casefold()
-        if any(marker in lowered for marker in _FAILED_ANSWER_MARKERS):
             continue
         return {
             "content": content,
