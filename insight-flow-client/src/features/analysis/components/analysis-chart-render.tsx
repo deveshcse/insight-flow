@@ -3,9 +3,6 @@
 import {
   Area,
   AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
   Cell,
   Legend,
   Line,
@@ -15,14 +12,15 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  CartesianGrid,
 } from "recharts"
 
 import {
   ChartTooltip,
-  TruncatedTick,
   cartesianMargin,
   xAxisProps,
 } from "@/features/analysis/components/analysis-chart-axis"
+import { renderBarChart } from "@/features/analysis/components/analysis-chart-bars"
 import { renderScatterChart } from "@/features/analysis/components/analysis-chart-scatter"
 import { ChartDataTable } from "@/features/analysis/components/analysis-chart-table"
 import { renderWaterfallChart } from "@/features/analysis/components/analysis-chart-waterfall"
@@ -46,6 +44,14 @@ export function renderChart(
   }
   if (chart.type === "waterfall") {
     return renderWaterfallChart(chart, options)
+  }
+  if (
+    chart.type === "bar" ||
+    chart.type === "stacked_bar" ||
+    chart.type === "horizontal_bar" ||
+    chart.type === "histogram"
+  ) {
+    return renderBarChart(chart, options)
   }
 
   const { data, xKey, yKeys } = chartSeriesKeys(chart)
@@ -132,67 +138,5 @@ export function renderChart(
     )
   }
 
-  const horizontal = chart.type === "horizontal_bar"
-  const stacked = chart.type === "stacked_bar"
-  const labelWidths = data.map(
-    (row) => Math.min(String(row[xKey] ?? "").length, 18) * 7
-  )
-  const horizontalLabelWidth = Math.min(
-    160,
-    Math.max(112, ...(labelWidths.length ? labelWidths : [112]))
-  )
-  // histogram uses the same bar geometry as bar
-  return (
-    <BarChart
-      data={data}
-      margin={
-        horizontal ? { ...margin, left: 8 } : margin
-      }
-      layout={horizontal ? "vertical" : "horizontal"}
-      barCategoryGap="18%"
-    >
-      <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-      {horizontal ? (
-        <>
-          <XAxis type="number" tick={{ fontSize: 12 }} />
-          <YAxis
-            type="category"
-            dataKey={xKey}
-            width={horizontalLabelWidth}
-            interval={0}
-            tick={(props: {
-              x?: string | number
-              y?: string | number
-              payload?: { value?: unknown }
-            }) => (
-              <TruncatedTick
-                x={props.x}
-                y={props.y}
-                payload={props.payload}
-                maxChars={18}
-              />
-            )}
-          />
-        </>
-      ) : (
-        <>
-          <XAxis {...axis} />
-          <YAxis tick={{ fontSize: 12 }} width={48} />
-        </>
-      )}
-      <Tooltip content={<ChartTooltip />} />
-      {showLegend ? <Legend /> : null}
-      {yKeys.map((key, index) => (
-        <Bar
-          key={key}
-          dataKey={key}
-          fill={resolveChartColor(chart.series_colors, key, index)}
-          stackId={stacked ? "stack" : undefined}
-          radius={horizontal ? [0, 6, 6, 0] : [6, 6, 0, 0]}
-          maxBarSize={horizontal ? 36 : 64}
-          isAnimationActive={animate}
-        />
-      ))}
-    </BarChart>
-  )
+  return renderBarChart(chart, options)
 }

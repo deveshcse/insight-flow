@@ -21,27 +21,31 @@ export function TruncatedTick({
   y = 0,
   payload,
   angled = false,
+  /** Category Y-axis (horizontal bars): end-align left of the plot. */
+  side = "bottom",
   maxChars = 12,
 }: {
   x?: string | number
   y?: string | number
   payload?: { value?: unknown }
   angled?: boolean
+  side?: "bottom" | "left"
   maxChars?: number
 }) {
   const full = String(payload?.value ?? "")
   const label = trimLabel(full, maxChars)
   const tx = typeof x === "number" ? x : Number(x) || 0
   const ty = typeof y === "number" ? y : Number(y) || 0
+  const isLeft = side === "left"
 
   return (
     <g transform={`translate(${tx},${ty})`}>
       <title>{full}</title>
       <text
-        dy={angled ? 4 : 12}
-        dx={angled ? -2 : 0}
-        textAnchor={angled ? "end" : "middle"}
-        transform={angled ? "rotate(-35)" : undefined}
+        dy={isLeft ? 4 : angled ? 4 : 12}
+        dx={isLeft ? -6 : angled ? -2 : 0}
+        textAnchor={isLeft || angled ? "end" : "middle"}
+        transform={angled && !isLeft ? "rotate(-35)" : undefined}
         fontSize={11}
         className="fill-muted-foreground"
         style={{ cursor: full.length > maxChars ? "help" : "default" }}
@@ -50,6 +54,19 @@ export function TruncatedTick({
       </text>
     </g>
   )
+}
+
+/** Width reserved for horizontal-bar category labels (px). */
+export function horizontalCategoryWidth(data: ChartSpec["data"], xKey: string) {
+  const lengths = (data || []).map((row) => String(row[xKey] ?? "").length)
+  const longest = lengths.length ? Math.max(...lengths) : 12
+  // ~7.2px per char at 11px font; keep readable without eating the plot.
+  const estimated = Math.ceil(Math.min(longest, 36) * 7.2) + 16
+  return Math.min(280, Math.max(140, estimated))
+}
+
+export function horizontalCategoryMaxChars(labelWidth: number) {
+  return Math.max(16, Math.min(36, Math.floor((labelWidth - 16) / 7.2)))
 }
 
 export function ChartTooltip({

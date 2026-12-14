@@ -31,9 +31,11 @@ export function ChartBody({
     chart.type === "pie"
       ? "aspect-square max-h-80 w-full max-w-sm mx-auto"
       : horizontal
-        ? crowded
-          ? "h-80 md:h-96"
-          : "h-72 md:h-80"
+        ? pointCount > 8
+          ? "h-[28rem] md:h-[32rem]"
+          : crowded
+            ? "h-96 md:h-[28rem]"
+            : "h-80 md:h-96"
         : crowded
           ? "aspect-[16/9] min-h-72 max-h-[28rem]"
           : "aspect-[2/1] min-h-64 max-h-96"
