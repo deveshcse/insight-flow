@@ -124,5 +124,8 @@ async def dispatch_agui_run(ctx: AguiRunContext) -> AsyncIterator[str]:
         async for chunk in stream_gate_cancelled(ctx):
             yield chunk
         return
+    # Ensure synthesizer sees explorer output even if __end__ was sparse.
+    if ctx.merged_ui_state:
+        ctx.final_state = {**ctx.merged_ui_state, **ctx.final_state}
     async for chunk in stream_synthesizer(ctx):
         yield chunk

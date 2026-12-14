@@ -159,7 +159,9 @@ async def stream_graph_updates(ctx: AguiRunContext) -> AsyncIterator[str]:
             ctx.interrupt_payload = node_state
             continue
         if node_name == "__end__":
-            ctx.final_state = node_state
+            # Prefer stream merged state, but keep any UI-accumulated fields
+            # (explorer result) if the end payload is sparse.
+            ctx.final_state = {**ctx.merged_ui_state, **(node_state or {})}
             continue
         if node_name == "__prep__":
             detail = str(node_state.get("detail") or "Preparing data…")

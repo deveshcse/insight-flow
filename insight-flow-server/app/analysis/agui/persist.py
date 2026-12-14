@@ -8,6 +8,7 @@ from uuid import UUID
 
 from ag_ui.core import RunFinishedEvent, RunFinishedSuccessOutcome
 
+from app.agents.agent_decision import has_usable_query_result
 from app.analysis import repository as conversation_repo
 from app.analysis.agui.context import AguiRunContext
 
@@ -22,6 +23,9 @@ async def persist_assistant_and_finish(
 ) -> AsyncIterator[str]:
     final_state = ctx.final_state
     used_documents = list(final_state.get("used_documents") or [])
+    analysis_failed = bool(final_state.get("error")) or not has_usable_query_result(
+        final_state
+    )
     meta = {
         "plan_steps": final_state.get("plan_steps") or [],
         "explorer_code": final_state.get("explorer_code") or None,
@@ -29,6 +33,7 @@ async def persist_assistant_and_finish(
         "charts": charts,
         "steps": final_state.get("steps") or [],
         "error": final_state.get("error") or None,
+        "analysis_failed": analysis_failed,
         "critic_ok": final_state.get("critic_ok"),
         "critic_issues": final_state.get("critic_issues") or [],
         "critic_notes": final_state.get("critic_notes") or None,

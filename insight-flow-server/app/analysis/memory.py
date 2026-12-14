@@ -8,9 +8,18 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.agent_decision import has_usable_query_result
 from app.agents.intent import classify_question_intent
 from app.agents.question_similarity import normalize_question
 from app.analysis.models import ConversationMessage
+
+_FAILED_ANSWER_MARKERS = (
+    "no pandas result was produced",
+    "could not complete the analysis",
+    "tool execution results",
+    "omitted from the execution payload",
+    "was not executed in the final tool output",
+)
 
 
 async def list_asked_questions(
@@ -114,8 +123,15 @@ async def find_reusable_answer(
         # Only replay full analysis answers (not chat / suggest / prior reuse).
         if meta.get("lightweight") or meta.get("reused"):
             continue
+        if meta.get("analysis_failed") or meta.get("cancelled") or meta.get("error"):
+            continue
+        if not has_usable_query_result({"query_result": meta.get("query_result")}):
+            continue
         content = (assistant.content or "").strip()
         if not content:
+            continue
+        lowered = content.casefold()
+        if any(marker in lowered for marker in _FAILED_ANSWER_MARKERS):
             continue
         return {
             "content": content,

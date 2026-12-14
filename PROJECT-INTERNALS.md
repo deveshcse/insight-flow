@@ -666,7 +666,7 @@ flowchart LR
 Node-by-node handoff:
 
 1. **discovery** — Reads `prep_profile` / `profile`, publishes `schema_columns` for the AG-UI timeline.
-2. **agent** — LLM picks `plan_analysis` / `pandas_explore` / `critique_result` / `done` (`agents/agent_decision.py`). **Hard guard:** `done` is rejected until `has_usable_query_result` (non-empty nested `query_result.result`) or a hard explore `error` — prevents synthesizer inventing “tool output missing” after premature `done`.
+2. **agent** — LLM picks `plan_analysis` / `pandas_explore` / `critique_result` / `done` (`agents/agent_decision.py`). **Hard guard:** `done` is rejected until `has_usable_query_result` (non-empty nested `query_result.result`) or a hard explore `error` — prevents synthesizer inventing “tool output missing” after premature `done`. Repeated asks reuse prior answers only when meta has a usable `query_result` and is not `analysis_failed` / error / cancelled (`analysis/memory.find_reusable_answer`).
 3. **planner** (optional) — LLM + `AnalysisPlan` when chosen.
 4. **approval_gate** (conditional) — Only if rows ≥ `HITL_ROW_THRESHOLD`; LangGraph `interrupt`; AG-UI resume via `resume[]`.
 5. **csv_explorer** — LLM + `PandasAnalysis` sandbox; returns to agent.
