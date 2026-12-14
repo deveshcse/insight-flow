@@ -202,7 +202,7 @@ Feature packages co-locate `router` / `service` / `repository` / `schemas` / `mo
 | `usage/` | Non-blocking per-ask LLM COGS (`llm_usage_runs` + `llm_usage_events`); factory meters + AG-UI flush + admin aggregations |
 | `settings/` | BYOK LLM credentials (`/api/settings/llm-credentials`) |
 | `agents/` | LangGraph tool-loop graph, nodes, HITL helpers, state, prompts, charts, suggestions |
-| `data_sources/` | Postgres connectors CRUD, schema browse + table profile cache, schedules, UTC poller, SQL Q&A for scheduled reports (`sql_charts` picks bar/line/pie/table; Decimal/interval numeric; durations → hours) |
+| `data_sources/` | Postgres connectors CRUD, schema browse + table profile cache, schedules, UTC poller, SQL Q&A for scheduled reports (`sql_charts` + `decide_chart_type` + color tokens; Decimal/interval numeric; durations → hours) |
 | `connectors/` | CSV prep (`csv_prep` + `empty_fill` + structure STEP 0), optional legacy **llm_file_profile** / **quality/**, pandas sandbox, Postgres connector + **table profiler** (`postgres_table_profiler`), (unused live) DuckDB SQL connector |
 | `llm/` | Chat model factory + BYOK runtime (Google / OpenAI / Anthropic / Groq / OpenRouter / Mistral / Azure); meters via `usage/` wrappers |
 | `core/` | Settings, JWT/password, cookies, deps, Neon S3 object-storage client, **file logging** (`logging_setup` → `logs/insight-flow.log`), **API read cache** (`ttl_memory_cache` + `api_read_cache` + `auth_user_cache`), **API errors** (`problem_details.py` + `errors.py` + `db_connectivity.py`: RFC 9457–style envelope) |
@@ -886,22 +886,26 @@ Backend never draws matplotlib images. It emits **chart specs** (JSON):
 
 ```ts
 {
-  type: "bar" | "line" | "area" | "pie" | "table",
+  type: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "pie"
+     | "scatter" | "histogram" | "waterfall" | "table",
   title?, x_key?, y_keys?, name_key?, value_key?,
+  series_colors?: Record<string, "positive"|"negative"|"warning"|"info"|"chart-1"…|"chart-5">,
   data: Record<string, unknown>[]
 }
 ```
 
-Resolution order (`chart_rules` / synthesizer path):
+Resolution order (`resolve_charts`):
 
 1. Prefer deterministic extraction from explorer `query_result` / `chart_spec(...)`  
 2. Else, if the question/result warrants viz → LLM structured `ChartsPayload` fallback  
+3. Normalize type via **`decide_chart_type`** (`app/agents/chart_type_decision.py`) — situation matrix (waterfall → histogram → scatter → line/area → horizontal_bar/ranking → pie → stacked_bar → bar); honor explicit supported types; `grouped_bar` → `bar`  
+4. LLM **`assign_chart_colors`** attaches allowlisted Tailwind theme tokens (`series_colors`); client paints Recharts with `var(--chart-*)` (never class strings / hex from the model)
 
-**Scheduled Postgres reports** use `data_sources/sql_charts.chart_from_sql_rows` (not the CSV synthesizer): numeric columns (Postgres `Decimal` → `float`; `INTERVAL`/`timedelta` → seconds in `postgres_connector._jsonable`) become bar/line/pie; duration-named / interval-string columns are rewritten to `*_hours` via `sql_chart_durations` so resolution-time style results chart; long/categorical or non-numeric results stay `table`. Month×segment-style results (2 categorical + 1 numeric) are wide-pivoted so each segment is a line series.
+Sandbox exposes `chart_spec` + `decide_chart_type` (`pandas_chart_spec.py`). `chart_spec("auto", …)` uses the decision tool.
 
-Type pick (`chart_rules_util.pick_chart_type`): temporal x → `line`; small categorical part-to-whole (2–6 rows, one metric, e.g. Gender / “each …”) → `pie` with `name_key`/`value_key`; otherwise `bar`.
+**Scheduled Postgres reports** use `data_sources/sql_charts.chart_from_sql_rows` (not the CSV synthesizer): numeric columns (Postgres `Decimal` → `float`; `INTERVAL`/`timedelta` → seconds in `postgres_connector._jsonable`) become charts via the same decision tool; duration-named / interval-string columns are rewritten to `*_hours` via `sql_chart_durations`; long/categorical or non-numeric results stay `table`. Month×segment-style results (2 categorical + 1 numeric) are wide-pivoted so each segment is a line series. Colors are assigned after build.
 
-Frontend `AnalysisVisuals` maps specs → Recharts (or HTML table). Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` (with stable `id` from `stamp_chart_ids` / client legacy fallback) + explainable title + associated user question + explorer `explorer_code` + source `document_id` / `document_name` into a user-owned report. Dedupe key is **`message_id` + `chart_id`**: **Add to Report** always stays available and every report stays selectable; if that pair is already on the chosen report, the client (via list `chart_refs`) or API **409** shows a toast “Already added to …” instead of inserting a duplicate. Report page (`ReportShell`) defaults to **page view** (scrollable stack). **Slide view** (`ReportSlideView`) presents one `ReportItemCard` at a time with footer controls and arrow-key navigation. View mode + slide index live in `useReportUiStore` (Zustand). `ReportViewPanels` keeps page + slide trees mounted (absolute stack + opacity crossfade) so mode switches do not remount Recharts. Mode changes call `withInstantSidebar` (`data-sidebar-instant` disables the sidebar width tween for one paint) then `setOpen(false|true)`. Slide mode hides **Remove**. Each item shows the question (larger/darker) above the chart title, optional **From {document_name}** / **From {data_source_name}**, then the chart, with collapsible **Verification code** labeled `sql` for data-source items and `pandas` for CSV chat pins.
+Frontend `AnalysisVisuals` maps specs → Recharts (horizontal/stacked bar, scatter, histogram-as-bar, waterfall via stacked invisible base + rise/fall) or HTML table. Chart cards expose **Add to Report** (when not streaming): snapshots `ChartSpec` (with stable `id` from `stamp_chart_ids` / client legacy fallback) + explainable title + associated user question + explorer `explorer_code` + source `document_id` / `document_name` into a user-owned report. Dedupe key is **`message_id` + `chart_id`**: **Add to Report** always stays available and every report stays selectable; if that pair is already on the chosen report, the client (via list `chart_refs`) or API **409** shows a toast “Already added to …” instead of inserting a duplicate. Report page (`ReportShell`) defaults to **page view** (scrollable stack). **Slide view** (`ReportSlideView`) presents one `ReportItemCard` at a time with footer controls and arrow-key navigation. View mode + slide index live in `useReportUiStore` (Zustand). `ReportViewPanels` keeps page + slide trees mounted (absolute stack + opacity crossfade) so mode switches do not remount Recharts. Mode changes call `withInstantSidebar` (`data-sidebar-instant` disables the sidebar width tween for one paint) then `setOpen(false|true)`. Slide mode hides **Remove**. Each item shows the question (larger/darker) above the chart title, optional **From {document_name}** / **From {data_source_name}**, then the chart, with collapsible **Verification code** labeled `sql` for data-source items and `pandas` for CSV chat pins.
 
 ### Suggestions
 

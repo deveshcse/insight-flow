@@ -74,9 +74,18 @@ class PandasAnalysis(BaseModel):
 
 
 class ChartSpec(BaseModel):
-    type: Literal["bar", "line", "area", "pie", "table"] = Field(
-        description="Chart type for the frontend renderer"
-    )
+    type: Literal[
+        "bar",
+        "horizontal_bar",
+        "stacked_bar",
+        "line",
+        "area",
+        "pie",
+        "scatter",
+        "histogram",
+        "waterfall",
+        "table",
+    ] = Field(description="Chart type for the frontend renderer")
     title: str | None = Field(default=None, description="Optional chart title")
     x_key: str | None = Field(
         default=None, description="Category / x-axis field name in data rows"
@@ -94,6 +103,13 @@ class ChartSpec(BaseModel):
     data: list[dict[str, Any]] = Field(
         default_factory=list,
         description="Row objects the frontend will plot (max ~50 rows)",
+    )
+    series_colors: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Series or category name → Tailwind chart token "
+            "(positive|negative|warning|info|chart-1…chart-5)"
+        ),
     )
 
 
@@ -500,6 +516,8 @@ def csv_explorer_node(
 
 
 def _normalize_charts(charts: list[ChartSpec]) -> list[dict[str, Any]]:
+    from app.agents.chart_colors import sanitize_series_colors
+
     normalized: list[dict[str, Any]] = []
     for chart in charts:
         payload = chart.model_dump()
@@ -507,6 +525,9 @@ def _normalize_charts(charts: list[ChartSpec]) -> list[dict[str, Any]]:
         if not isinstance(rows, list):
             continue
         payload["data"] = rows[:50]
+        payload["series_colors"] = sanitize_series_colors(
+            payload.get("series_colors")
+        )
         if payload["type"] == "pie":
             if not payload.get("name_key"):
                 payload["name_key"] = payload.get("x_key")
@@ -834,6 +855,9 @@ def iter_synthesizer_answer(state: CsvQAState) -> Iterator[str]:
 
 def resolve_charts(state: CsvQAState) -> list[dict[str, Any]]:
     """Build charts one-shot: deterministic rules first, LLM fallback."""
+    from app.agents.chart_colors import assign_chart_colors
+    from app.agents.chart_type_decision import decide_chart_type
+
     if _analysis_failed(state):
         return []
 
@@ -842,34 +866,49 @@ def resolve_charts(state: CsvQAState) -> list[dict[str, Any]]:
     charts = charts_from_query_result(
         result, title=_chart_title(question), question=question
     )
-    if charts:
-        return charts
-    if not should_emit_charts(question=question, query_result=result, existing=[]):
-        return []
+    if not charts:
+        if not should_emit_charts(question=question, query_result=result, existing=[]):
+            return []
+        profile = _active_profile(state)
+        try:
+            llm = get_chat_model(temperature=0)
+            structured = llm.with_structured_output(ChartsPayload)
+            payload: ChartsPayload = structured.invoke(
+                [
+                    SystemMessage(content=CHART_PLANNER_SYSTEM),
+                    HumanMessage(
+                        content=json.dumps(
+                            {
+                                "question": question,
+                                "filename": state.get("filename"),
+                                "result": slim_query_result(result),
+                                "warnings": (profile.get("warnings") or [])[:12],
+                            },
+                            default=str,
+                        )
+                    ),
+                ]
+            )
+            charts = _normalize_charts(payload.charts)
+        except Exception:  # noqa: BLE001
+            return []
 
-    profile = _active_profile(state)
-    try:
-        llm = get_chat_model(temperature=0)
-        structured = llm.with_structured_output(ChartsPayload)
-        payload: ChartsPayload = structured.invoke(
-            [
-                SystemMessage(content=CHART_PLANNER_SYSTEM),
-                HumanMessage(
-                    content=json.dumps(
-                        {
-                            "question": question,
-                            "filename": state.get("filename"),
-                            "result": slim_query_result(result),
-                            "warnings": (profile.get("warnings") or [])[:12],
-                        },
-                        default=str,
-                    )
-                ),
-            ]
+    normalized: list[dict[str, Any]] = []
+    for chart in charts:
+        if not isinstance(chart, dict):
+            continue
+        rows = chart.get("data") if isinstance(chart.get("data"), list) else []
+        x_key = str(chart.get("x_key") or "")
+        y_keys = [str(k) for k in (chart.get("y_keys") or []) if k]
+        decided = decide_chart_type(
+            question=question,
+            x_key=x_key,
+            y_keys=y_keys,
+            rows=[r for r in rows if isinstance(r, dict)],
+            requested_type=str(chart.get("type") or "") or None,
         )
-        return _normalize_charts(payload.charts)
-    except Exception:  # noqa: BLE001
-        return []
+        normalized.append({**chart, "type": decided.type})
+    return assign_chart_colors(normalized, question=question)
 
 
 def _follow_up(state: CsvQAState, *, answer: str) -> dict[str, Any] | None:

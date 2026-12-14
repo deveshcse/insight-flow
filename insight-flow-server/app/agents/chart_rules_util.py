@@ -47,14 +47,18 @@ def pick_chart_type(
     y_keys: list[str],
     rows: list[dict[str, Any]],
     question: str | None = None,
+    requested_type: str | None = None,
 ) -> str:
-    """Prefer pie for small part-to-whole categorical totals."""
-    if looks_temporal(x_key, rows):
-        return "line"
-    n = len(rows)
-    if len(y_keys) == 1 and 2 <= n <= 6 and wants_pie(question, x_key, n):
-        return "pie"
-    return "bar"
+    """Deprecated wrapper — use decide_chart_type. Kept for import stability."""
+    from app.agents.chart_type_decision import decide_chart_type
+
+    return decide_chart_type(
+        question=question,
+        x_key=x_key,
+        y_keys=y_keys,
+        rows=rows,
+        requested_type=requested_type,
+    ).type
 
 
 def wants_pie(question: str | None, x_key: str, n: int) -> bool:

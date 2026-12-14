@@ -13,6 +13,10 @@ import pandas as pd
 from langsmith import traceable
 
 from app.connectors.jsonable import to_jsonable
+from app.connectors.pandas_chart_spec import (
+    chart_spec,
+    decide_chart_type_tool,
+)
 from app.observability.tracing import redact_trace_inputs
 
 FORBIDDEN_NODES = (
@@ -182,56 +186,6 @@ def _boolean_dataframe_hint(node: ast.AST) -> str | None:
     return None
 
 
-def chart_spec(
-    kind: str,
-    title: str,
-    wide: Any,
-    x_label: str = "",
-    y_label: str = "",
-    unit: str = "",
-    notes: list[str] | None = None,
-) -> dict[str, Any]:
-    """Build a frontend chart dict from a wide DataFrame (index = x, cols = series).
-
-    Provided in the sandbox so explorer code must not define helpers itself.
-    """
-    frame = wide
-    if isinstance(frame, pd.Series):
-        frame = frame.to_frame(name=str(frame.name or "value"))
-    if not isinstance(frame, pd.DataFrame):
-        raise PandasExplorerError("chart_spec expects a DataFrame or Series")
-
-    chart_type = str(kind or "bar").lower()
-    if chart_type in {"horizontal_bar", "grouped_bar", "histogram"}:
-        chart_type = "bar"
-    if chart_type not in {"bar", "line", "area", "pie", "table"}:
-        chart_type = "bar"
-
-    reset = frame.reset_index()
-    x_key = str(reset.columns[0])
-    y_keys = [str(c) for c in reset.columns[1:]]
-    rows = reset.where(pd.notnull(reset), None).to_dict(orient="records")
-    data = [{str(k): to_jsonable(v) for k, v in row.items()} for row in rows][:50]
-
-    payload: dict[str, Any] = {
-        "type": chart_type,
-        "title": title or None,
-        "x_key": x_key,
-        "y_keys": y_keys,
-        "data": data,
-        "notes": notes or [],
-    }
-    if x_label:
-        payload["x_label"] = x_label
-    if y_label or unit:
-        payload["y_label"] = y_label
-        payload["unit"] = unit
-    if chart_type == "pie" and y_keys:
-        payload["name_key"] = x_key
-        payload["value_key"] = y_keys[0]
-    return payload
-
-
 @traceable(
     name="pandas_sandbox",
     run_type="tool",
@@ -283,6 +237,7 @@ def execute_pandas_code(
             "np": np,
             "re": re,
             "chart_spec": chart_spec,
+            "decide_chart_type": decide_chart_type_tool,
             "result": None,
             **frames,
         }
@@ -296,6 +251,7 @@ def execute_pandas_code(
             "np": np,
             "re": re,
             "chart_spec": chart_spec,
+            "decide_chart_type": decide_chart_type_tool,
             "result": None,
         }
         fallback_df = df

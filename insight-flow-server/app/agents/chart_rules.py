@@ -10,10 +10,10 @@ from app.agents.chart_rules_util import (
     column_mostly_numeric,
     is_number,
     pick_category_key,
-    pick_chart_type,
     rows_from_result,
     with_pie_keys,
 )
+from app.agents.chart_type_decision import decide_chart_type
 
 
 def stamp_chart_ids(charts: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -115,9 +115,12 @@ def charts_from_query_result(
         rows = [r for r in rows if is_number(r.get("value"))][:50]
         if len(rows) < 2:
             return []
-        chart_type = pick_chart_type(
-            x_key="category", y_keys=["value"], rows=rows, question=question
-        )
+        chart_type = decide_chart_type(
+            question=question,
+            x_key="category",
+            y_keys=["value"],
+            rows=rows,
+        ).type
         return stamp_chart_ids(
             [
                 with_pie_keys(
@@ -194,9 +197,12 @@ def _charts_from_tabular(
                 "data": raw_rows[:10],
             }
         ]
-    chart_type = pick_chart_type(
-        x_key=x_key, y_keys=y_keys[:3], rows=raw_rows, question=question
-    )
+    chart_type = decide_chart_type(
+        question=question,
+        x_key=x_key,
+        y_keys=y_keys[:3],
+        rows=raw_rows,
+    ).type
     return [
         with_pie_keys(
             {

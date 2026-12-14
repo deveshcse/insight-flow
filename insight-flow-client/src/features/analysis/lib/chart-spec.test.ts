@@ -67,6 +67,27 @@ describe("parseCharts", () => {
     expect(parseCharts(undefined)).toEqual([])
     expect(parseCharts({ type: "bar" })).toEqual([])
   })
+
+  it("accepts new chart types and series_colors", () => {
+    const [chart] = parseCharts([
+      {
+        type: "horizontal_bar",
+        x_key: "name",
+        y_keys: ["sales"],
+        series_colors: { sales: "positive" },
+        data: [{ name: "A", sales: 1 }],
+      },
+    ])
+    expect(chart.type).toBe("horizontal_bar")
+    expect(chart.series_colors).toEqual({ sales: "positive" })
+    expect(
+      parseCharts([{ type: "waterfall", data: [{ step: "A", delta: 1 }] }])[0]
+        .type
+    ).toBe("waterfall")
+    expect(
+      parseCharts([{ type: "scatter", data: [{ x: 1, y: 2 }] }])[0].type
+    ).toBe("scatter")
+  })
 })
 
 describe("chartsFromMeta / nextQuestionFromMeta", () => {

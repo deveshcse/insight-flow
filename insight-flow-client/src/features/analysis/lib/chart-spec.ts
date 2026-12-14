@@ -4,7 +4,18 @@ import type {
   SuggestedQuestion,
 } from "@/features/analysis/types"
 
-const CHART_TYPES = new Set<ChartType>(["bar", "line", "area", "pie", "table"])
+const CHART_TYPES = new Set<ChartType>([
+  "bar",
+  "horizontal_bar",
+  "stacked_bar",
+  "line",
+  "area",
+  "pie",
+  "scatter",
+  "histogram",
+  "waterfall",
+  "table",
+])
 
 export function parseCharts(value: unknown): ChartSpec[] {
   if (!Array.isArray(value)) return []
@@ -39,6 +50,20 @@ function normalizeChart(value: unknown, index: number): ChartSpec | null {
     : Array.isArray(raw.yKeys)
       ? raw.yKeys.map(String)
       : []
+  const seriesColorsRaw =
+    raw.series_colors && typeof raw.series_colors === "object"
+      ? (raw.series_colors as Record<string, unknown>)
+      : raw.seriesColors && typeof raw.seriesColors === "object"
+        ? (raw.seriesColors as Record<string, unknown>)
+        : null
+  const series_colors = seriesColorsRaw
+    ? Object.fromEntries(
+        Object.entries(seriesColorsRaw).map(([key, value]) => [
+          String(key),
+          String(value),
+        ])
+      )
+    : undefined
 
   return {
     id: resolveChartId(raw, type, index),
@@ -54,6 +79,7 @@ function normalizeChart(value: unknown, index: number): ChartSpec | null {
     value_key: (raw.value_key as string | null | undefined) ??
       (raw.valueKey as string | null | undefined) ??
       null,
+    series_colors,
     data: data.slice(0, 50),
   }
 }

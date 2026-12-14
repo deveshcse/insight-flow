@@ -9,9 +9,9 @@ from app.agents.chart_rules_util import (
     column_mostly_numeric,
     looks_temporal,
     pick_category_key,
-    pick_chart_type,
     with_pie_keys,
 )
+from app.agents.chart_type_decision import decide_chart_type
 from app.data_sources.sql_chart_durations import normalize_duration_columns
 
 
@@ -44,10 +44,12 @@ def chart_from_sql_rows(
     if not y_keys:
         return _table_chart(title=title, rows=data)
 
-    chart_type = pick_chart_type(
-        x_key=x_key, y_keys=y_keys, rows=data, question=question
-    )
-    return stamp_chart_ids(
+    from app.agents.chart_colors import assign_chart_colors
+
+    chart_type = decide_chart_type(
+        question=question, x_key=x_key, y_keys=y_keys, rows=data
+    ).type
+    charts = stamp_chart_ids(
         [
             with_pie_keys(
                 {
@@ -61,7 +63,8 @@ def chart_from_sql_rows(
                 value_key=y_keys[0],
             )
         ]
-    )[0]
+    )
+    return assign_chart_colors(charts, question=question)[0]
 
 
 def _table_chart(*, title: str, rows: list[dict[str, Any]]) -> dict[str, Any]:

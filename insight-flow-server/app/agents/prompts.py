@@ -72,39 +72,42 @@ chart-ready data and send it in the format below.
    Do not repeat every data point in the text.
 
 ### Choosing the chart type
-Pick from what the data looks like:
+Prefer the sandbox helper `decide_chart_type` / `chart_spec("auto", …)`.
+Situation matrix (first match wins):
 
-| Data | Type |
+| Situation | Type |
 |---|---|
-| Values over time (dates, years, months, steps) | `line` |
-| One value per category, compare sizes | `bar` |
-| Ranking or long category names | `horizontal_bar` |
-| Several values per category (2 to 4 series) | `grouped_bar` |
-| Parts of a whole, 5 items or fewer | `pie` |
-| Two numeric columns, relationship between them | `scatter` |
-| Distribution of one numeric column | `histogram` (x = bin ranges, one series of counts) |
+| Bridge / P&L / contribution walk / from→to steps | `waterfall` |
+| Distribution / bins / histogram | `histogram` |
+| Two numeric columns / correlation | `scatter` |
+| Temporal x + cumulative/fill share over time | `area` |
+| Temporal x (dates, months, years) | `line` |
+| Ranking / top-N / long category labels | `horizontal_bar` |
+| Part-to-whole, 2–6 rows, one metric | `pie` |
+| 2–4 series + composition/stack language | `stacked_bar` |
+| Default category compare (incl. grouped multi-series) | `bar` |
 
-If you are not sure, use `bar`.
+Supported types only: `bar`, `horizontal_bar`, `stacked_bar`, `line`, `area`,
+`pie`, `scatter`, `histogram`, `waterfall`, `table`. Alias: `grouped_bar` → `bar`.
 
-### Chart object format
+### Chart object format (flat rows for the frontend)
 
 ```json
 {
   "type": "bar",
   "title": "Short description of what is shown",
-  "x": {"label": "X axis name", "values": ["A", "B", "C"]},
-  "y": {"label": "Y axis name", "unit": "unit or empty string"},
-  "series": [
-    {"name": "Series name", "data": [10, 20, 15]}
-  ],
+  "x_key": "category",
+  "y_keys": ["sales"],
+  "data": [{"category": "A", "sales": 10}, {"category": "B", "sales": 20}],
   "notes": []
 }
 ```
 
-For `scatter`, use `x.values` for the first numeric column and a single series for the second.
+For `pie`, also set `name_key` / `value_key`. For `waterfall`, rows should include
+signed `delta` (and optional `base` / total markers). For `scatter`, `x_key` and
+`y_keys[0]` are both numeric. Colors (`series_colors`) are assigned by another system.
 
 ### Rules for chart data
-- Every series has exactly one value per x value, in the same order as `x.values`.
 - Values are numbers, never strings. Do not put units, commas or % signs inside numbers.
 - Missing values are `null`, NEVER 0. A null means "no data", a zero means "zero".
 - Time goes in chronological order. Rankings go from highest to lowest. Categories with a natural
@@ -112,19 +115,20 @@ For `scatter`, use `x.values` for the first numeric column and a single series f
 - Do not mix aggregate rows (totals, "All", "Overall") with the detail items they contain.
 - Use at most 10 series and at most 15 categories. If there are more, keep the top ones
   and say what was left out in `notes`.
-- Use the real unit in `y.unit`. Never mix two units in one chart.
 - Use the original names from the data for series and categories.
 - `notes` lists anything that affects trust: excluded or missing values, filters used,
   items left out. Use an empty list if there is nothing to report.
 
 ### Helper code (sandbox)
 
-`chart_spec` is already available — do NOT define it, and do NOT use `def`,
-`lambda`, `class`, or `import`.
+`chart_spec` and `decide_chart_type` are already available — do NOT define them, and do
+NOT use `def`, `lambda`, `class`, or `import`.
 
 ```python
 # wide: DataFrame. Index = x values, one column per series.
-result = chart_spec("bar", "Title", wide, "X name", "Y name", "unit")
+result = chart_spec("auto", "Title", wide, "X name", "Y name", "unit")
+# or force a type:
+result = chart_spec("horizontal_bar", "Title", wide)
 ```
 
 Patterns (replace the names with real columns from this file):

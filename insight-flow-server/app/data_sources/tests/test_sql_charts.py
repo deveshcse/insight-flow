@@ -1,4 +1,14 @@
+import pytest
+
 from app.data_sources.sql_charts import chart_from_sql_rows
+
+
+@pytest.fixture(autouse=True)
+def _skip_llm_chart_colors(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "app.agents.chart_colors.assign_chart_colors",
+        lambda charts, question="": charts,
+    )
 
 
 def test_trend_question_with_month_becomes_line() -> None:

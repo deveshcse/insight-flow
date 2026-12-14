@@ -4,7 +4,17 @@ export type AgentStep = {
   detail: string
 }
 
-export type ChartType = "bar" | "line" | "area" | "pie" | "table"
+export type ChartType =
+  | "bar"
+  | "horizontal_bar"
+  | "stacked_bar"
+  | "line"
+  | "area"
+  | "pie"
+  | "scatter"
+  | "histogram"
+  | "waterfall"
+  | "table"
 
 export type ChartSpec = {
   /** Stable id for report dedupe (message_id + chart id). */
@@ -15,6 +25,8 @@ export type ChartSpec = {
   y_keys?: string[]
   name_key?: string | null
   value_key?: string | null
+  /** Series/category name → Tailwind chart token id. */
+  series_colors?: Record<string, string> | null
   data: Record<string, unknown>[]
 }
 

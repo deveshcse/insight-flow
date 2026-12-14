@@ -20,32 +20,39 @@ import {
 import {
   ChartTooltip,
   cartesianMargin,
-  formatChartCell,
   xAxisProps,
 } from "@/features/analysis/components/analysis-chart-axis"
+import { renderScatterChart } from "@/features/analysis/components/analysis-chart-scatter"
+import { ChartDataTable } from "@/features/analysis/components/analysis-chart-table"
+import { renderWaterfallChart } from "@/features/analysis/components/analysis-chart-waterfall"
+import {
+  chartSeriesKeys,
+  shouldShowLegend,
+} from "@/features/analysis/lib/chart-series"
+import { resolveChartColor } from "@/features/analysis/lib/resolve-chart-color"
 import type { ChartSpec } from "@/features/analysis/types"
 
-const COLORS = [
-  "var(--chart-1, #2563eb)",
-  "var(--chart-2, #16a34a)",
-  "var(--chart-3, #ea580c)",
-  "var(--chart-4, #9333ea)",
-  "var(--chart-5, #0891b2)",
-]
+export { ChartDataTable }
 
 export function renderChart(
   chart: ChartSpec,
   options?: { animate?: boolean }
 ) {
   const animate = options?.animate !== false
-  const data = chart.data
-  const xKey = chart.x_key || Object.keys(data[0] || {})[0] || "name"
-  const yKeys =
-    chart.y_keys && chart.y_keys.length > 0
-      ? chart.y_keys
-      : Object.keys(data[0] || {}).filter((key) => key !== xKey).slice(0, 3)
+
+  if (chart.type === "scatter") {
+    return renderScatterChart(chart, options)
+  }
+  if (chart.type === "waterfall") {
+    return renderWaterfallChart(chart, options)
+  }
+
+  const { data, xKey, yKeys } = chartSeriesKeys(chart)
   const axis = xAxisProps(data, xKey)
   const margin = cartesianMargin(data)
+  const showLegend = shouldShowLegend(
+    chart.type === "pie" ? data.length : yKeys.length
+  )
 
   if (chart.type === "pie") {
     const nameKey = chart.name_key || xKey
@@ -58,16 +65,22 @@ export function renderChart(
           nameKey={nameKey}
           cx="50%"
           cy="50%"
-          outerRadius={90}
-          label
+          outerRadius="75%"
           isAnimationActive={animate}
         >
-          {data.map((_, index) => (
-            <Cell key={index} fill={COLORS[index % COLORS.length]} />
+          {data.map((row, index) => (
+            <Cell
+              key={index}
+              fill={resolveChartColor(
+                chart.series_colors,
+                String(row[nameKey] ?? index),
+                index
+              )}
+            />
           ))}
         </Pie>
         <Tooltip content={<ChartTooltip />} />
-        <Legend />
+        {showLegend ? <Legend /> : null}
       </PieChart>
     )
   }
@@ -79,13 +92,13 @@ export function renderChart(
         <XAxis {...axis} />
         <YAxis tick={{ fontSize: 12 }} width={48} />
         <Tooltip content={<ChartTooltip />} />
-        <Legend />
+        {showLegend ? <Legend /> : null}
         {yKeys.map((key, index) => (
           <Line
             key={key}
             type="monotone"
             dataKey={key}
-            stroke={COLORS[index % COLORS.length]}
+            stroke={resolveChartColor(chart.series_colors, key, index)}
             strokeWidth={2}
             dot={false}
             isAnimationActive={animate}
@@ -102,14 +115,14 @@ export function renderChart(
         <XAxis {...axis} />
         <YAxis tick={{ fontSize: 12 }} width={48} />
         <Tooltip content={<ChartTooltip />} />
-        <Legend />
+        {showLegend ? <Legend /> : null}
         {yKeys.map((key, index) => (
           <Area
             key={key}
             type="monotone"
             dataKey={key}
-            stroke={COLORS[index % COLORS.length]}
-            fill={COLORS[index % COLORS.length]}
+            stroke={resolveChartColor(chart.series_colors, key, index)}
+            fill={resolveChartColor(chart.series_colors, key, index)}
             fillOpacity={0.25}
             isAnimationActive={animate}
           />
@@ -118,64 +131,46 @@ export function renderChart(
     )
   }
 
+  const horizontal = chart.type === "horizontal_bar"
+  const stacked = chart.type === "stacked_bar"
+  // histogram uses the same bar geometry as bar
   return (
-    <BarChart data={data} margin={margin} barCategoryGap="18%">
+    <BarChart
+      data={data}
+      margin={margin}
+      layout={horizontal ? "vertical" : "horizontal"}
+      barCategoryGap="18%"
+    >
       <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-      <XAxis {...axis} />
-      <YAxis tick={{ fontSize: 12 }} width={48} />
+      {horizontal ? (
+        <>
+          <XAxis type="number" tick={{ fontSize: 12 }} />
+          <YAxis
+            type="category"
+            dataKey={xKey}
+            width={96}
+            tick={{ fontSize: 11 }}
+          />
+        </>
+      ) : (
+        <>
+          <XAxis {...axis} />
+          <YAxis tick={{ fontSize: 12 }} width={48} />
+        </>
+      )}
       <Tooltip content={<ChartTooltip />} />
-      <Legend />
+      {showLegend ? <Legend /> : null}
       {yKeys.map((key, index) => (
         <Bar
           key={key}
           dataKey={key}
-          fill={COLORS[index % COLORS.length]}
-          radius={[4, 4, 0, 0]}
+          fill={resolveChartColor(chart.series_colors, key, index)}
+          stackId={stacked ? "stack" : undefined}
+          radius={horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]}
           maxBarSize={48}
           isAnimationActive={animate}
         />
       ))}
     </BarChart>
-  )
-}
-
-export function ChartDataTable({ chart }: { chart: ChartSpec }) {
-  const rows = chart.data
-  if (!rows.length) {
-    return <p className="text-sm text-muted-foreground">No rows to display.</p>
-  }
-  const columns =
-    chart.y_keys && chart.y_keys.length
-      ? [chart.x_key, ...chart.y_keys].filter(Boolean).map(String)
-      : Object.keys(rows[0])
-
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[320px] border-collapse text-left text-sm">
-        <thead>
-          <tr className="border-b border-border">
-            {columns.map((column) => (
-              <th
-                key={column}
-                className="px-2 py-1.5 font-medium text-muted-foreground"
-              >
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={index} className="border-b border-border/60">
-              {columns.map((column) => (
-                <td key={column} className="px-2 py-1.5 text-foreground">
-                  {formatChartCell(row[column])}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   )
 }
