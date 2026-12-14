@@ -9,6 +9,26 @@ import {
 import type { ChartSpec } from "@/features/analysis/types"
 import { cn } from "@/lib/utils"
 
+function plotSizeClass(chart: ChartSpec) {
+  const pointCount = chart.data?.length || 0
+  const crowded = pointCount > 6
+  const many = pointCount > 8
+
+  if (chart.type === "pie") {
+    return "aspect-square h-64 w-64 md:h-72 md:w-72"
+  }
+  if (chart.type === "horizontal_bar") {
+    // Height scales with rows; width stays wide enough for category labels.
+    if (many) return "h-[22rem] min-w-[36rem] md:h-80 md:min-w-0"
+    if (crowded) return "h-72 min-w-[34rem] md:h-72 md:min-w-0"
+    return "h-64 min-w-[32rem] md:h-64 md:min-w-0"
+  }
+  if (crowded) {
+    return "h-64 min-w-[28rem] md:h-72 md:min-w-0 md:aspect-[16/9] md:max-h-80"
+  }
+  return "h-56 min-w-[26rem] md:h-64 md:min-w-0 md:aspect-[2/1] md:max-h-72"
+}
+
 /** Renders chart or table body (no card chrome / title). */
 export function ChartBody({
   chart,
@@ -17,34 +37,29 @@ export function ChartBody({
   chart: ChartSpec
   className?: string
 }) {
-  const pointCount = chart.data?.length || 0
-  const crowded = pointCount > 6
-  const horizontal = chart.type === "horizontal_bar"
-
   if (chart.type === "table") {
     return <ChartDataTable chart={chart} />
   }
 
-  // Wide chat column: prefer aspect height so bars/lines don’t look flat.
-  // Pie stays nearer square so the plot doesn’t float in a wide strip.
-  const heightClass =
-    chart.type === "pie"
-      ? "aspect-square max-h-80 w-full max-w-sm mx-auto"
-      : horizontal
-        ? pointCount > 8
-          ? "h-[28rem] md:h-[32rem]"
-          : crowded
-            ? "h-96 md:h-[28rem]"
-            : "h-80 md:h-96"
-        : crowded
-          ? "aspect-[16/9] min-h-72 max-h-[28rem]"
-          : "aspect-[2/1] min-h-64 max-h-96"
+  const plotClass = plotSizeClass(chart)
+  const isPie = chart.type === "pie"
 
   return (
-    <div className={cn("w-full", heightClass, className)}>
-      <ResponsiveContainer width="100%" height="100%">
-        {renderChart(chart)}
-      </ResponsiveContainer>
+    <div
+      className={cn(
+        // Mobile: scroll X+Y inside a viewport-capped frame.
+        // Desktop: natural size, no forced min-width.
+        "w-full overflow-auto overscroll-contain",
+        "max-h-[55vh] touch-pan-x touch-pan-y md:max-h-none",
+        isPie && "flex justify-center md:block",
+        className
+      )}
+    >
+      <div className={cn("relative", plotClass)}>
+        <ResponsiveContainer width="100%" height="100%">
+          {renderChart(chart)}
+        </ResponsiveContainer>
+      </div>
     </div>
   )
 }
