@@ -119,5 +119,11 @@ export function xAxisProps(data: ChartSpec["data"], xKey: string) {
 
 export function cartesianMargin(data: ChartSpec["data"]) {
   const crowded = categoryCount(data) > 6
-  return { top: 8, right: 12, left: 4, bottom: crowded ? 8 : 4 }
+  return {
+    top: 12,
+    right: 16,
+    left: 8,
+    // Room for angled category ticks under a wide plot.
+    bottom: crowded ? 16 : 8,
+  }
 }

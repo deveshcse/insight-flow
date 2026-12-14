@@ -57,8 +57,8 @@ export const ChatComposerDock = memo(function ChatComposerDock({
   onSuggestion,
 }: ChatComposerDockProps) {
   return (
-    <div className="absolute inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 backdrop-blur">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+    <div className="absolute inset-x-0 bottom-0 z-20 border-t bg-background/95 py-3 backdrop-blur">
+      <div className="mx-6 flex flex-col gap-2 md:mx-32">
         {canRetry && retryQuestion ? (
           <AskRetryBanner
             question={retryQuestion}

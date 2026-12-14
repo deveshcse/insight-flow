@@ -188,8 +188,8 @@ export function renderChart(
           dataKey={key}
           fill={resolveChartColor(chart.series_colors, key, index)}
           stackId={stacked ? "stack" : undefined}
-          radius={horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]}
-          maxBarSize={48}
+          radius={horizontal ? [0, 6, 6, 0] : [6, 6, 0, 0]}
+          maxBarSize={horizontal ? 36 : 64}
           isAnimationActive={animate}
         />
       ))}

@@ -87,7 +87,7 @@ export function ChatThread({
     <MessageScrollerProvider>
       <MessageScroller className="h-full">
         <MessageScrollerViewport>
-          <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-6">
+          <MessageScrollerContent className="mx-6 gap-6 py-6 md:mx-32">
             {messages.map((message, index) => (
               <MessageScrollerItem
                 key={message.id}

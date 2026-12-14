@@ -8,7 +8,7 @@ export function ChatThreadSkeleton() {
       role="status"
       aria-label="Loading conversation"
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6">
+      <div className="mx-6 flex flex-col gap-6 py-6 md:mx-32">
         <div className="flex justify-end">
           <Skeleton className="h-10 w-56 rounded-2xl" />
         </div>

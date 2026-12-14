@@ -69,10 +69,12 @@ function ChartCard({
   enableAddToReport?: boolean
 }) {
   return (
-    <div className="rounded-xl border border-border/70 bg-background p-3">
-      <div className="mb-3 flex items-start justify-between gap-2">
+    <div className="rounded-xl border border-border/70 bg-background p-4 md:p-5">
+      <div className="mb-4 flex items-start justify-between gap-2">
         {chart.title ? (
-          <p className="text-sm font-medium text-foreground">{chart.title}</p>
+          <p className="text-sm font-medium leading-snug text-foreground md:text-base">
+            {chart.title}
+          </p>
         ) : (
           <span />
         )}
