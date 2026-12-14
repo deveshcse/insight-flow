@@ -34,32 +34,34 @@ TYPE_ALIASES = {
 }
 
 WATERFALL_HINT = re.compile(
-    r"waterfall|bridge|contribution|p\s*&\s*l|pnl|"
-    r"from\s+.+\s+to\s+|walk(?:down|through)|reconciliation|"
-    r"increase(?:s|d)?\s+and\s+decrease|step\s*change",
+    r"\bwaterfall\b|\bbridge\b|\bcontribution\s+walk\b|"
+    r"\bp\s*&\s*l\b|\bpnl\b|\bwalk(?:down|through)\b|\breconciliation\b|"
+    r"\bincrease(?:s|d)?\s+and\s+decrease|\bstep\s*change\b",
     re.I,
 )
 HISTOGRAM_HINT = re.compile(
-    r"histogram|distribution\s+of|bin(?:ned|s)?|frequency\s+dist",
+    r"\bhistogram\b|\bbinned\b|\bbins\b|\bfrequency\s+dist(?:ribution)?\b|"
+    r"\bdistribution of\b(?!.+\bby\b)",
     re.I,
 )
 SCATTER_HINT = re.compile(
-    r"scatter|correlation|relationship\s+between|vs\.?\s+\w+\s+plot",
+    r"\bscatter\b|\bcorrelation\b|\brelationship between\b|"
+    r"\bvs\.?\s+\w+\s+plot\b",
     re.I,
 )
 AREA_HINT = re.compile(
-    r"cumulative|stacked\s+area|filled\s+area|share\s+over\s+time|"
-    r"area\s+chart",
+    r"\bcumulative\b|\bstacked\s+area\b|\bfilled\s+area\b|"
+    r"\bshare\s+over\s+time\b|\barea\s+chart\b",
     re.I,
 )
 STACKED_HINT = re.compile(
-    r"stack(?:ed)?|composition|share\s+by|breakdown\s+by\s+series|"
-    r"part(?:s)?\s+of\s+each",
+    r"\bstack(?:ed)?\b|\bcomposition\b|\bshare\s+by\b|"
+    r"\bbreakdown\s+by\s+series\b|\bpart(?:s)?\s+of\s+each\b",
     re.I,
 )
 RANK_HINT = re.compile(
     r"\brank(?:ing)?\b|\btop\s+\d+\b|\bbottom\s+\d+\b|"
-    r"highest|lowest|leaderboard|sorted\s+by",
+    r"\bhighest\b|\blowest\b|\bleaderboard\b|\bsorted\s+by\b",
     re.I,
 )
 
@@ -109,15 +111,15 @@ def decide_chart_type(
     if HISTOGRAM_HINT.search(blob):
         return ChartTypeDecision("histogram", "histogram_language")
 
-    if _wants_scatter(blob, x_key, y_keys, rows):
-        return ChartTypeDecision("scatter", "scatter_or_two_numeric")
-
+    # Temporal before scatter so year/month numeric axes stay line/area.
     if looks_temporal(x_key, rows):
         if AREA_HINT.search(blob):
             return ChartTypeDecision("area", "temporal_area_hint")
         return ChartTypeDecision("line", "temporal_x")
 
-    # Ranking before pie: "top N by X" must not become pie via broad "by …" hints.
+    if _wants_scatter(blob, x_key, y_keys, rows):
+        return ChartTypeDecision("scatter", "scatter_language_numeric")
+
     if RANK_HINT.search(blob) or _long_category_labels(x_key, rows):
         return ChartTypeDecision("horizontal_bar", "ranking_or_long_labels")
 
@@ -136,8 +138,9 @@ def _wants_scatter(
     y_keys: list[str],
     rows: list[dict[str, Any]],
 ) -> bool:
-    if SCATTER_HINT.search(question):
-        return True
+    """Scatter only with explicit language AND two numeric axes."""
+    if not SCATTER_HINT.search(question):
+        return False
     if len(y_keys) < 1 or len(rows) < 3:
         return False
     if not column_mostly_numeric(rows, x_key):

@@ -122,3 +122,62 @@ def test_default_bar() -> None:
         rows=rows,
     )
     assert decision.type == "bar"
+
+
+def test_from_to_range_is_not_waterfall() -> None:
+    rows = [
+        {"month": "Jan", "sales": 10},
+        {"month": "Feb", "sales": 12},
+        {"month": "Mar", "sales": 9},
+    ]
+    decision = decide_chart_type(
+        question="Sales from Jan to Mar",
+        x_key="month",
+        y_keys=["sales"],
+        rows=rows,
+    )
+    assert decision.type != "waterfall"
+
+
+def test_combine_word_is_not_histogram() -> None:
+    rows = [{"cat": "A", "value": 1}, {"cat": "B", "value": 2}]
+    decision = decide_chart_type(
+        question="Combine revenue by category",
+        x_key="cat",
+        y_keys=["value"],
+        rows=rows,
+    )
+    assert decision.type != "histogram"
+
+
+def test_distribution_by_category_is_not_histogram() -> None:
+    rows = [{"region": "East", "revenue": 10}, {"region": "West", "revenue": 12}]
+    decision = decide_chart_type(
+        question="Distribution of revenue by region",
+        x_key="region",
+        y_keys=["revenue"],
+        rows=rows,
+    )
+    assert decision.type != "histogram"
+
+
+def test_numeric_year_without_scatter_language_is_line() -> None:
+    rows = [{"year": 2022, "sales": 10}, {"year": 2023, "sales": 12}, {"year": 2024, "sales": 11}]
+    decision = decide_chart_type(
+        question="Sales by year",
+        x_key="year",
+        y_keys=["sales"],
+        rows=rows,
+    )
+    assert decision.type == "line"
+
+
+def test_two_numeric_without_scatter_language_is_bar() -> None:
+    rows = [{"height": 140 + i, "weight": 40 + i} for i in range(8)]
+    decision = decide_chart_type(
+        question="Height and weight sample",
+        x_key="height",
+        y_keys=["weight"],
+        rows=rows,
+    )
+    assert decision.type == "bar"

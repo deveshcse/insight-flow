@@ -898,7 +898,7 @@ Resolution order (`resolve_charts`):
 
 1. Prefer deterministic extraction from explorer `query_result` / `chart_spec(...)`  
 2. Else, if the question/result warrants viz → LLM structured `ChartsPayload` fallback  
-3. Normalize type via **`decide_chart_type`** (`app/agents/chart_type_decision.py`) — situation matrix (waterfall → histogram → scatter → line/area → horizontal_bar/ranking → pie → stacked_bar → bar); honor explicit supported types; `grouped_bar` → `bar`  
+3. Normalize type via **`decide_chart_type`** (`app/agents/chart_type_decision.py`) — situation matrix (waterfall → histogram → line/area → scatter-only-with-language → horizontal_bar/ranking → pie → stacked_bar → bar); honor explicit supported types; `grouped_bar` → `bar`. Hints are word-bounded (no bare `from…to` / substring `bin`).  
 4. LLM **`assign_chart_colors`** attaches allowlisted Tailwind theme tokens (`series_colors`); client paints Recharts with `var(--chart-*)` (never class strings / hex from the model)
 
 Sandbox exposes `chart_spec` + `decide_chart_type` (`pandas_chart_spec.py`). `chart_spec("auto", …)` uses the decision tool.
