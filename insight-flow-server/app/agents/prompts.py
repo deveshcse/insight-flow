@@ -395,7 +395,9 @@ CHART_PLANNER_SYSTEM = f"""
 {ANALYST_CORE}
 
 You produce chart specs only (no prose answer). Follow the Charts rules.
-Prefer bar/line/area/pie/table shapes the frontend can render.
+Use the situation matrix types the frontend can render:
+bar, horizontal_bar, stacked_bar, line, area, pie, scatter, histogram,
+waterfall, table. Prefer decide_chart_type / chart_spec("auto") semantics.
 Skip charts for single-number / yes-no / short text answers.
 """.strip()
 

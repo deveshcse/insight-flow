@@ -19,6 +19,7 @@ import {
 
 import {
   ChartTooltip,
+  TruncatedTick,
   cartesianMargin,
   xAxisProps,
 } from "@/features/analysis/components/analysis-chart-axis"
@@ -133,11 +134,20 @@ export function renderChart(
 
   const horizontal = chart.type === "horizontal_bar"
   const stacked = chart.type === "stacked_bar"
+  const labelWidths = data.map(
+    (row) => Math.min(String(row[xKey] ?? "").length, 18) * 7
+  )
+  const horizontalLabelWidth = Math.min(
+    160,
+    Math.max(112, ...(labelWidths.length ? labelWidths : [112]))
+  )
   // histogram uses the same bar geometry as bar
   return (
     <BarChart
       data={data}
-      margin={margin}
+      margin={
+        horizontal ? { ...margin, left: 8 } : margin
+      }
       layout={horizontal ? "vertical" : "horizontal"}
       barCategoryGap="18%"
     >
@@ -148,8 +158,20 @@ export function renderChart(
           <YAxis
             type="category"
             dataKey={xKey}
-            width={96}
-            tick={{ fontSize: 11 }}
+            width={horizontalLabelWidth}
+            interval={0}
+            tick={(props: {
+              x?: string | number
+              y?: string | number
+              payload?: { value?: unknown }
+            }) => (
+              <TruncatedTick
+                x={props.x}
+                y={props.y}
+                payload={props.payload}
+                maxChars={18}
+              />
+            )}
           />
         </>
       ) : (
