@@ -565,8 +565,23 @@ def _message_text(content: Any) -> str:
     return str(content)
 
 
+def _has_usable_query_result(state: CsvQAState) -> bool:
+    from app.agents.agent_decision import has_usable_query_result
+
+    return has_usable_query_result(state)
+
+
 def _analysis_failed(state: CsvQAState) -> bool:
-    return bool(state.get("error")) and not state.get("query_result")
+    """Explorer errored, or the graph finished with no usable result."""
+    if bool(state.get("error")) and not _has_usable_query_result(state):
+        return True
+    status = str(state.get("analysis_status") or "")
+    if status == "blocked":
+        return False
+    if state.get("hitl_approved") is False:
+        return False
+    # Agent/synth reached with neither a result nor an error (premature done).
+    return not _has_usable_query_result(state) and not bool(state.get("error"))
 
 
 def _error_answer(state: CsvQAState) -> str:
@@ -588,10 +603,17 @@ def _error_answer(state: CsvQAState) -> str:
             "safely analyzable."
         )
     else:
-        parts.append(
-            "I could not complete the analysis for this question. "
-            f"Error: {state.get('error')}"
-        )
+        err = str(state.get("error") or "").strip()
+        if err:
+            parts.append(
+                "I could not complete the analysis for this question. "
+                f"Error: {err}"
+            )
+        else:
+            parts.append(
+                "I could not complete the analysis because no pandas result "
+                "was produced for this question. Please try asking again."
+            )
     if cols:
         parts.append(f"Available columns: {', '.join(str(c) for c in cols)}.")
     return " ".join(parts)
