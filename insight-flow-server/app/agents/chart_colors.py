@@ -39,7 +39,9 @@ Allowed token ids ONLY (never hex, rgb, or CSS/Tailwind class names):
 - chart-1 … chart-5 — distinct unrelated categories/series
 
 Rules:
-- Keys in series_colors must match series names (y_keys) or pie/waterfall category labels.
+- Keys in series_colors must match series names (y_keys) or pie slice labels.
+- For type "waterfall", keys MUST be exactly: increase, decrease, total
+  (map to positive / negative / info unless the question implies otherwise).
 - Prefer valence tokens when meaning is clear; else chart-1…chart-5.
 - Reuse the same token for the same series name across charts in one response.
 - Skip type "table". Omit keys you cannot color confidently.
@@ -79,7 +81,10 @@ def _series_keys_for_chart(chart: dict[str, Any]) -> list[str]:
     if chart_type == "table":
         return []
     y_keys = [str(k) for k in (chart.get("y_keys") or []) if k]
-    if chart_type in {"pie", "waterfall"}:
+    # Waterfall renderer keys colors by role, not category labels.
+    if chart_type == "waterfall":
+        return ["increase", "decrease", "total"]
+    if chart_type == "pie":
         name_key = chart.get("name_key") or chart.get("x_key")
         rows = chart.get("data") or []
         labels: list[str] = []

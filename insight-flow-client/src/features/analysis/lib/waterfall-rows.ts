@@ -17,6 +17,15 @@ function asNumber(value: unknown): number | null {
   return null
 }
 
+function isTotalMarker(row: Record<string, unknown>, label: string): boolean {
+  if (row.is_total === true || row.isTotal === true) return true
+  if (row.kind === "total" || row.role === "total") return true
+  // Whole-label markers only — avoid "Startup" / "Open rate" substring traps.
+  return /^(total|sum|subtotal|opening|closing|start|end|open|close)$/i.test(
+    label.trim()
+  )
+}
+
 /** Expand chart rows into stacked invisible-base + rise/fall segments. */
 export function buildWaterfallRows(chart: ChartSpec): WaterfallRow[] {
   const xKey = chart.x_key || Object.keys(chart.data[0] || {})[0] || "name"
@@ -36,10 +45,7 @@ export function buildWaterfallRows(chart: ChartSpec): WaterfallRow[] {
       asNumber(row.delta) ??
       asNumber(row.value) ??
       0
-    const isTotal =
-      Boolean(row.is_total) ||
-      Boolean(row.total) ||
-      /total|sum|end|start|open|close/i.test(label)
+    const isTotal = isTotalMarker(row, label)
 
     if (isTotal && explicitBase == null) {
       const totalValue = asNumber(row[deltaKey]) ?? running
